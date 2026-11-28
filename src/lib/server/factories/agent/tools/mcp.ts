@@ -1,11 +1,5 @@
 import { ValidationError } from '$lib/errors';
-import type {
-	AgentTool,
-	McpToolSession,
-	PreparedAction,
-	RenderedResult,
-	ToolPreparation
-} from '$lib/models/agent-tool-protocol';
+import type { McpTool, McpToolSession, RenderedResult } from '$lib/models/agent-tool-protocol';
 import { agentPayloadResultSchema, type AgentPayload } from '$lib/models/agent/payload';
 import { toolFailure } from '$lib/models/agent/tool-failure';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -55,19 +49,27 @@ const serverIdentity = (origin: string) => ({
 	]
 });
 
-const ready = (action: PreparedAction): ToolPreparation => ({ kind: 'ready', action });
+/** What a call answers: a value the host reads as JSON text, or a report with its pictures. */
+type McpAnswer =
+	| { readonly kind: 'value'; readonly value: AgentPayload }
+	| { readonly kind: 'rendered'; readonly rendered: RenderedResult };
 
-/** What a call became before anything is written back: a drawing, or a preparation to run. */
-type McpCall =
-	| { readonly kind: 'rendered'; readonly rendered: RenderedResult }
-	| { readonly kind: 'prepared'; readonly preparation: ToolPreparation };
-
-/** An MCP host approves its own calls, so a reviewed change is applied as soon as it is prepared. */
-const prepareCall = async (entry: AgentTool, input: AgentPayload): Promise<ToolPreparation> => {
-	if (entry.kind === 'direct') return ready(entry.prepare(input));
+/**
+ * Runs one call. An MCP host approves its own calls, so a reviewed change is applied as soon as
+ * it is prepared, and a refused preparation is the answer.
+ */
+const answer = async (
+	entry: McpTool,
+	input: AgentPayload,
+	signal: AbortSignal
+): Promise<McpAnswer> => {
+	if (entry.kind === 'rendering')
+		return { kind: 'rendered', rendered: await entry.run(input, signal) };
+	if (entry.kind === 'direct')
+		return { kind: 'value', value: toolOutput(await entry.prepare(input).execute(signal)) };
 	const prepared = await entry.review.prepare(input, undefined);
-	if (prepared.kind === 'failure') return prepared.failure;
-	return ready({ arguments: prepared.arguments, execute: prepared.apply });
+	if (prepared.kind === 'failure') return { kind: 'value', value: prepared.failure };
+	return { kind: 'value', value: toolOutput(await prepared.apply()) };
 };
 
 export const createMcpServer = (session: McpToolSession): McpToolConnection => ({
@@ -102,25 +104,13 @@ export const createMcpServer = (session: McpToolSession): McpToolConnection => (
 						'Call only a tool this server lists, by its exact name.'
 					)
 				);
-			const call = await withToolFeedback(extra.signal, async (): Promise<McpCall> => {
+			const answered = await withToolFeedback(extra.signal, async () => {
 				const payload = agentPayloadResultSchema.parse(input);
 				if (payload.kind === 'corrupt') throw new ValidationError(payload.message);
-				if (entry.kind === 'rendering')
-					return {
-						kind: 'rendered',
-						rendered: await entry.prepare(payload.value).execute(extra.signal)
-					};
-				return { kind: 'prepared', preparation: await prepareCall(entry, payload.value) };
+				return answer(entry, payload.value, extra.signal);
 			});
-			if (call.kind === 'failure') return result(call);
-			if (call.kind === 'rendered') return pictures(call.rendered);
-			const prepared = call.preparation;
-			if (prepared.kind === 'failure') return result(prepared);
-			const { action } = prepared;
-			const value = await withToolFeedback(extra.signal, async () =>
-				toolOutput(await action.execute(extra.signal))
-			);
-			return result(value);
+			if (answered.kind === 'failure') return result(answered);
+			return answered.kind === 'rendered' ? pictures(answered.rendered) : result(answered.value);
 		});
 		return server;
 

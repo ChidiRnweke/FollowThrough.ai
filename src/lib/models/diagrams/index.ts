@@ -68,6 +68,9 @@ export type DiagramKind = 'mermaid' | 'drawio';
  */
 export const DIAGRAM_ICON_ORIGIN = 'https://api.iconify.design';
 
+/** How long one request to the icon origin may take, whether it searches or fetches an icon. */
+export const DIAGRAM_ICON_TIMEOUT_MS = 8000;
+
 interface DiagramBase {
 	readonly id: DiagramId;
 	readonly userId: UserId;

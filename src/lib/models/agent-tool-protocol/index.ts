@@ -178,20 +178,15 @@ export interface RenderedResult {
 	readonly images: readonly PreviewImage[];
 }
 
-/** A rendering call whose arguments are bound, ready to draw. */
-export interface PreparedRendering {
-	readonly arguments: AgentPayloadObject;
-	readonly execute: (signal: AbortSignal) => Promise<RenderedResult>;
-}
-
 /**
  * A tool only an MCP host is offered, because its result carries pictures and only MCP content
- * can (ADR 0054). It is not an {@link AgentTool}, so the in-app harness never meets one.
+ * can (ADR 0054). It is not an {@link AgentTool}, so the in-app harness never meets one. It only
+ * reads, so it has nothing to review: a call parses its arguments and draws.
  */
 export type RenderingTool = AgentToolDescription & {
 	readonly kind: 'rendering';
-	/** Binds the model's arguments. Invalid arguments throw a ValidationError. */
-	readonly prepare: (input: AgentPayload) => PreparedRendering;
+	/** Invalid arguments throw a ValidationError; `signal` stops the drawing with the call. */
+	readonly run: (input: AgentPayload, signal: AbortSignal) => Promise<RenderedResult>;
 };
 
 /** Everything an MCP host can call. */

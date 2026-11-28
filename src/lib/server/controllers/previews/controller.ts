@@ -1,9 +1,8 @@
 import { NotFoundError } from '$lib/errors';
-import type { Diagram, DiagramId } from '$lib/models/diagrams';
+import type { Diagram, DiagramId, DrawioDiagram } from '$lib/models/diagrams';
 import type { Note, NoteId } from '$lib/models/notes';
 import type {
 	DiagramPreview,
-	DiagramPreviewOutcome,
 	DiagramPreviewSource,
 	NoteEmbed,
 	NotePreview,
@@ -12,17 +11,21 @@ import type {
 	PreviewNoteInput
 } from '$lib/models/previews';
 import type { Widget, WidgetId } from '$lib/models/widgets';
-import type { DiagramPreviewRendering } from '$lib/server/services/deliverables/diagram-rendering';
+import type {
+	DiagramPreviewRendering,
+	DrawPreview
+} from '$lib/server/services/deliverables/diagram-rendering';
 import type { MermaidThemeRules } from '$lib/services/diagrams/mermaid-theme';
 import type { NoteEmbedInventory } from '$lib/services/notes/embeds';
 
 /**
  * How a note or a diagram renders, for a caller that cannot open the app (ADR 0054). Nothing
  * here is stored: a draw.io diagram's published preview stays the one its editor exported.
+ * `signal` is the caller's: drawing stops when the caller stops waiting.
  */
 export interface PreviewsController {
-	previewDiagram(input: PreviewDiagramInput): Promise<DiagramPreview>;
-	previewNote(input: PreviewNoteInput): Promise<NotePreview>;
+	previewDiagram(input: PreviewDiagramInput, signal: AbortSignal): Promise<DiagramPreview>;
+	previewNote(input: PreviewNoteInput, signal: AbortSignal): Promise<NotePreview>;
 }
 
 export interface PreviewsDependencies {
@@ -46,64 +49,52 @@ const lookup = async <T>(read: () => Promise<T>): Promise<Lookup<T>> => {
 	}
 };
 
-/** One embed, its record resolved, before anything is drawn. */
-type ResolvedEmbed =
-	| { readonly kind: 'draw'; readonly source: DiagramPreviewSource; readonly settle: Settle }
-	| { readonly kind: 'settled'; readonly entry: NotePreviewEntry };
-type Settle = (outcome: DiagramPreviewOutcome) => NotePreviewEntry;
+const sourceOf = (diagram: Diagram): DiagramPreviewSource =>
+	diagram.kind === 'drawio'
+		? { kind: 'drawio', xml: diagram.source }
+		: { kind: 'mermaid', source: diagram.source };
+
+/** Only draw.io has publication; a draft is drawn as the draft. */
+const isPublished = (diagram: DrawioDiagram): boolean =>
+	diagram.currentRevision === diagram.publishedRevision;
 
 export class Previews implements PreviewsController {
 	constructor(private readonly dependencies: PreviewsDependencies) {}
 
-	async previewDiagram(input: PreviewDiagramInput): Promise<DiagramPreview> {
+	async previewDiagram(input: PreviewDiagramInput, signal: AbortSignal): Promise<DiagramPreview> {
 		const diagram = await this.dependencies.diagramReader.get(input.diagramId);
-		const [outcome] = await this.dependencies.renderer.preview(
-			[this.sourceOf(diagram)],
-			this.mermaidConfig()
+		const outcome = await this.dependencies.renderer.preview(this.mermaidConfig(), signal, (draw) =>
+			draw(sourceOf(diagram))
 		);
-		if (!outcome) throw new Error('The renderer returned no outcome for the diagram');
 		const title = diagram.title ? { title: diagram.title } : {};
 		return diagram.kind === 'drawio'
 			? {
 					diagramId: diagram.id,
 					kind: 'drawio',
 					...title,
-					published: diagram.currentRevision === diagram.publishedRevision,
+					published: isPublished(diagram),
 					outcome
 				}
 			: { diagramId: diagram.id, kind: 'mermaid', ...title, outcome };
 	}
 
-	async previewNote(input: PreviewNoteInput): Promise<NotePreview> {
+	async previewNote(input: PreviewNoteInput, signal: AbortSignal): Promise<NotePreview> {
 		const note = await this.dependencies.noteReader.get(input.noteId);
-		const resolved = await Promise.all(
-			this.dependencies.embeds.embeds(note.document).map((embed) => this.resolve(note, embed))
-		);
-		const drawn = resolved.flatMap((entry) => (entry.kind === 'draw' ? [entry] : []));
-		const outcomes = await this.dependencies.renderer.preview(
-			drawn.map((entry) => entry.source),
-			this.mermaidConfig()
-		);
-		const settled = new Map(drawn.map((entry, index) => [entry, outcomes[index]]));
-		return {
-			noteId: note.id,
-			title: note.title,
-			entries: resolved.map((entry) => {
-				if (entry.kind === 'settled') return entry.entry;
-				const outcome = settled.get(entry);
-				if (!outcome) throw new Error('The renderer returned fewer outcomes than diagrams');
-				return entry.settle(outcome);
-			})
-		};
+		const embeds = this.dependencies.embeds.embeds(note.document);
+		return this.dependencies.renderer.preview(this.mermaidConfig(), signal, async (draw) => {
+			const entries: NotePreviewEntry[] = [];
+			// One page draws one diagram at a time, so the embeds are previewed in turn.
+			for (const embed of embeds) entries.push(await this.entry(note, embed, draw));
+			return { noteId: note.id, title: note.title, entries };
+		});
 	}
 
-	private async resolve(note: Note, embed: NoteEmbed): Promise<ResolvedEmbed> {
+	private async entry(note: Note, embed: NoteEmbed, draw: DrawPreview): Promise<NotePreviewEntry> {
 		switch (embed.kind) {
 			case 'mermaid':
 				return {
-					kind: 'draw',
-					source: { kind: 'mermaid', source: embed.source },
-					settle: (outcome) => ({ kind: 'mermaid', outcome })
+					kind: 'mermaid',
+					outcome: await draw({ kind: 'mermaid', source: embed.source })
 				};
 			case 'drawio': {
 				const found = await lookup(() => this.dependencies.diagramReader.get(embed.diagramId));
@@ -113,36 +104,28 @@ export class Previews implements PreviewsController {
 					found.value.kind !== 'drawio' ||
 					found.value.projectId !== note.projectId
 				)
-					return settled({
+					return {
 						kind: 'drawio',
 						diagramId: embed.diagramId,
 						resolution: { kind: 'unavailable' }
-					});
+					};
 				const diagram = found.value;
 				if (diagram.archivedAt)
-					return settled({
-						kind: 'drawio',
-						diagramId: diagram.id,
-						resolution: { kind: 'trashed' }
-					});
+					return { kind: 'drawio', diagramId: diagram.id, resolution: { kind: 'trashed' } };
 				return {
-					kind: 'draw',
-					source: { kind: 'drawio', xml: diagram.source },
-					settle: (outcome) => ({
-						kind: 'drawio',
-						diagramId: diagram.id,
-						resolution: {
-							kind: 'drawn',
-							...(diagram.title ? { title: diagram.title } : {}),
-							published: diagram.currentRevision === diagram.publishedRevision,
-							outcome
-						}
-					})
+					kind: 'drawio',
+					diagramId: diagram.id,
+					resolution: {
+						kind: 'drawn',
+						...(diagram.title ? { title: diagram.title } : {}),
+						published: isPublished(diagram),
+						outcome: await draw(sourceOf(diagram))
+					}
 				};
 			}
 			case 'widget': {
 				const found = await lookup(() => this.dependencies.widgetReader.get(embed.widgetId));
-				return settled({
+				return {
 					kind: 'widget',
 					widgetId: embed.widgetId,
 					outcome:
@@ -151,19 +134,12 @@ export class Previews implements PreviewsController {
 							: found.value.archivedAt
 								? { kind: 'trashed' }
 								: { kind: 'resolved', title: found.value.title }
-				});
+				};
 			}
 			case 'unidentified_embed':
-				return settled({ kind: 'unidentified_embed', embed: embed.embed });
 			case 'drawio_code_block':
-				return settled({ kind: 'drawio_code_block', language: embed.language });
+				return embed;
 		}
-	}
-
-	private sourceOf(diagram: Diagram): DiagramPreviewSource {
-		return diagram.kind === 'drawio'
-			? { kind: 'drawio', xml: diagram.source }
-			: { kind: 'mermaid', source: diagram.source };
 	}
 
 	/** Light, as a note first opens; an agent checks shapes and text, not the user's theme. */
@@ -171,5 +147,3 @@ export class Previews implements PreviewsController {
 		return this.dependencies.mermaidThemes.resolve(false).config;
 	}
 }
-
-const settled = (entry: NotePreviewEntry): ResolvedEmbed => ({ kind: 'settled', entry });

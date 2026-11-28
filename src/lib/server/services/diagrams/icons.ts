@@ -3,22 +3,11 @@ import {
 	iconSearchResponseSchema,
 	type DiagramIcon,
 	type IconSearchPage,
-	DIAGRAM_ICON_ORIGIN
+	DIAGRAM_ICON_ORIGIN,
+	DIAGRAM_ICON_TIMEOUT_MS
 } from '$lib/models/diagrams';
 import { ExternalServiceError, ValidationError } from '$lib/errors';
 
-/**
- * Icon lookup for diagrams, over Iconify's public API.
- *
- * The agent had no way to name a logo. Left to guess it produced stencil names
- * that do not exist, and a diagram full of broken boxes it could not see. Iconify
- * carries the brand marks — `logos:aws-s3`, `logos:kubernetes` — and serves each
- * one as an SVG over HTTPS with permissive CORS, which is exactly what draw.io
- * needs for `shape=image;image=<url>` and what `DrawioDocumentService` already
- * permits. No key, no account.
- */
-const ICON_ORIGIN = DIAGRAM_ICON_ORIGIN;
-const REQUEST_TIMEOUT_MS = 8000;
 // Provider request bounds: https://iconify.design/docs/api/search.html
 const PROVIDER_MIN_LIMIT = 32;
 // Product contract: icon search returns a small candidate set for diagram selection.
@@ -33,9 +22,19 @@ const iconUrl = (name: string): string | undefined => {
 	const [prefix, icon] = name.split(':');
 	if (!prefix || !icon || !/^[a-z0-9-]+$/i.test(prefix) || !/^[a-z0-9-]+$/i.test(icon))
 		return undefined;
-	return `${ICON_ORIGIN}/${prefix}/${icon}.svg`;
+	return `${DIAGRAM_ICON_ORIGIN}/${prefix}/${icon}.svg`;
 };
 
+/**
+ * Icon lookup for diagrams, over Iconify's public API.
+ *
+ * The agent had no way to name a logo. Left to guess it produced stencil names
+ * that do not exist, and a diagram full of broken boxes it could not see. Iconify
+ * carries the brand marks — `logos:aws-s3`, `logos:kubernetes` — and serves each
+ * one as an SVG over HTTPS with permissive CORS, which is exactly what draw.io
+ * needs for `shape=image;image=<url>` and what `DrawioDocumentService` already
+ * permits. No key, no account.
+ */
 export class IconifyIconSearch implements IconSearch {
 	constructor(private readonly provider: typeof fetch) {}
 
@@ -64,12 +63,12 @@ export class IconifyIconSearch implements IconSearch {
 	}
 
 	private async page(term: string, start: number): Promise<IconSearchPage> {
-		const url = new URL('/search', ICON_ORIGIN);
+		const url = new URL('/search', DIAGRAM_ICON_ORIGIN);
 		url.searchParams.set('query', term);
 		url.searchParams.set('start', String(start));
 		url.searchParams.set('limit', String(PROVIDER_MIN_LIMIT));
 		const response = await this.provider(url, {
-			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+			signal: AbortSignal.timeout(DIAGRAM_ICON_TIMEOUT_MS)
 		}).catch((cause) => {
 			throw new ExternalServiceError('The icon library could not be reached.', {
 				cause: cause instanceof Error ? cause.message : String(cause)

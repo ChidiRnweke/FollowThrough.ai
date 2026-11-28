@@ -105,16 +105,13 @@ const defineTool = <Name extends ToolName, Shape extends z.ZodRawShape, Result>(
 const defineRenderingTool = <Name extends ToolName, Shape extends z.ZodRawShape>(
 	name: Name,
 	parameters: z.ZodObject<Shape>,
-	execute: (input: z.infer<z.ZodObject<Shape>>) => Promise<RenderedResult>
+	execute: (input: z.infer<z.ZodObject<Shape>>, signal: AbortSignal) => Promise<RenderedResult>
 ): RenderingTool => ({
 	kind: 'rendering',
 	...described(name),
 	classification: 'read',
 	parameters: parameters.strict(),
-	prepare: (input) => {
-		const { data, payload } = parseToolArguments(parameters, input);
-		return { arguments: payload, execute: () => execute(data) };
-	}
+	run: (input, signal) => execute(parseToolArguments(parameters, input).data, signal)
 });
 
 const fileResult = (result: AgentLsResult | AgentGrepResult | AgentSedResult) => {
@@ -1061,12 +1058,14 @@ const mcpRenderingDefinitions = (controllers: ControllerFactory) => ({
 	preview_diagram: defineRenderingTool(
 		'preview_diagram',
 		agentToolInputSchemas.preview_diagram,
-		async (input) => diagramPreviewResult(await controllers.previews().previewDiagram(input))
+		async (input, signal) =>
+			diagramPreviewResult(await controllers.previews().previewDiagram(input, signal))
 	),
 	preview_note: defineRenderingTool(
 		'preview_note',
 		agentToolInputSchemas.preview_note,
-		async (input) => notePreviewResult(await controllers.previews().previewNote(input))
+		async (input, signal) =>
+			notePreviewResult(await controllers.previews().previewNote(input, signal))
 	)
 });
 type BuiltToolName =

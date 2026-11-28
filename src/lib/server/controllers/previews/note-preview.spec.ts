@@ -3,7 +3,11 @@ import { NoteMarkdownCodec } from '$lib/infrastructure/notes/markdown';
 import type { Diagram } from '$lib/models/diagrams';
 import type { DiagramPreviewOutcome, DiagramPreviewSource } from '$lib/models/previews';
 import type { Widget } from '$lib/models/widgets';
-import type { DiagramPreviewRendering } from '$lib/server/services/deliverables/diagram-rendering';
+import type { MermaidRenderConfig } from '$lib/models/diagrams/mermaid-theme';
+import type {
+	DiagramPreviewRendering,
+	DrawPreview
+} from '$lib/server/services/deliverables/diagram-rendering';
 import { MermaidThemeService } from '$lib/services/diagrams/mermaid-theme';
 import { NoteEmbedService } from '$lib/services/notes/embeds';
 import { drawioBuilder } from '$lib/testing/diagrams/fakes/in-memory-diagram-skills';
@@ -23,17 +27,21 @@ const image = { pngBase64: 'iVBORw0KGgo=', width: 120, height: 40 };
 /** Draws every source except Mermaid that says "broken", and records what it was asked to draw. */
 class RecordingRenderer implements DiagramPreviewRendering {
 	readonly drawn: DiagramPreviewSource[] = [];
-	async preview(
-		sources: readonly DiagramPreviewSource[]
-	): Promise<readonly DiagramPreviewOutcome[]> {
-		this.drawn.push(...sources);
-		return sources.map((source) =>
-			source.kind === 'mermaid' && source.source.includes('broken')
+	preview<T>(
+		_config: MermaidRenderConfig,
+		_signal: AbortSignal,
+		work: (draw: DrawPreview) => Promise<T>
+	): Promise<T> {
+		return work(async (source): Promise<DiagramPreviewOutcome> => {
+			this.drawn.push(source);
+			return source.kind === 'mermaid' && source.source.includes('broken')
 				? { kind: 'failure', message: 'Parse error on line 1' }
-				: { kind: 'rendered', image }
-		);
+				: { kind: 'rendered', image };
+		});
 	}
 }
+
+const signal = new AbortController().signal;
 
 const reader = <T extends { readonly id: string }>(records: readonly T[]) => ({
 	get: async (id: string): Promise<T> => {
@@ -81,7 +89,7 @@ describe('Previewing a note', () => {
 			[draft, trashed, elsewhere],
 			[widgetBuilder({ id: testWidgetId(1), title: 'Launch checklist' })]
 		);
-		const preview = await controller.previewNote({ noteId: note.id });
+		const preview = await controller.previewNote({ noteId: note.id }, signal);
 		expect({ preview, drawn: renderer.drawn.map((source) => source.kind) }).toEqual({
 			preview: {
 				noteId: note.id,
@@ -119,7 +127,7 @@ describe('Previewing a diagram', () => {
 	it('draws the current revision and says whether it is the published one', async () => {
 		const draft = drawioBuilder({ id: testDiagramId(1), currentRevision: 3, publishedRevision: 2 });
 		const { controller, renderer } = setup('', [draft]);
-		const preview = await controller.previewDiagram({ diagramId: draft.id });
+		const preview = await controller.previewDiagram({ diagramId: draft.id }, signal);
 		expect({ preview, drawn: renderer.drawn }).toEqual({
 			preview: {
 				diagramId: draft.id,
