@@ -261,6 +261,8 @@ const verbs: Record<Exclude<AgentToolName, MechanismTool>, Verb> = {
 	diff_note_versions: 'read history',
 	read_canvas_diagram: 'read',
 	read_project_diagram: 'read',
+	preview_diagram: 'read',
+	preview_note: 'read',
 	list_projects: 'listed',
 	list_todos: 'listed',
 	list_skills: 'listed',

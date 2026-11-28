@@ -33,7 +33,13 @@ Choose a scope: **Read only** restricts the client to read tools (search, list t
 
 ## What the client can do
 
-Once connected, the client sees every tool your token and tool selection permit, each under its real name and flat input schema. Call `search_tools` to find the right tool for an intent. A read-only connection never sees proposal or mutation tools, and a full-access connection still respects your workspace tool selection.
+Once connected, the client sees every tool your token and tool selection permit, each under its real name and flat input schema. The client finds tools with its own tool search; the server's instructions name the tools for common work. A read-only connection never sees proposal or mutation tools, and a full-access connection still respects your workspace tool selection.
+
+Some tools matter most to a client that cannot open the app:
+
+- `create_note` takes the whole Markdown body, so a new note is one call.
+- `create_diagram` saves a draw.io diagram from uncompressed mxfile XML and returns an embed line. Insert that line with `edit_note` to show the diagram in a note.
+- `preview_diagram` and `preview_note` return PNG images of how a diagram or a note's embeds render, so the client can check its own work. They exist only over MCP.
 
 ## Disconnect a client
 

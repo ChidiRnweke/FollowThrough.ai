@@ -1,6 +1,6 @@
 import type { ActorContext } from '$lib/models/identity';
 import type {
-	CreateNoteInput,
+	NoteCreation,
 	NoteCreationFacts,
 	NoteSaveWrite,
 	NotePublicationWrite,
@@ -62,7 +62,7 @@ export interface SourceAnchorRepairer {
 	repairForNote(note: Note): Promise<readonly SourceAnchor[]>;
 }
 export interface NoteCreator {
-	creationFacts(input: Pick<CreateNoteInput, 'projectId' | 'parentId'>): Promise<NoteCreationFacts>;
+	creationFacts(input: Pick<NoteCreation, 'projectId' | 'parentId'>): Promise<NoteCreationFacts>;
 	insert(note: Note): Promise<Note>;
 }
 export interface NoteTrashOperations {
@@ -203,7 +203,7 @@ export class NoteWriting
 		private readonly now: () => DateTime
 	) {}
 	async creationFacts(
-		input: Pick<CreateNoteInput, 'projectId' | 'parentId'>
+		input: Pick<NoteCreation, 'projectId' | 'parentId'>
 	): Promise<NoteCreationFacts> {
 		const project = await resolveProject(this.projects, input.projectId);
 		return {

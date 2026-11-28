@@ -13,6 +13,7 @@ import type { SchedulesController } from '$lib/server/controllers/schedules/cont
 import type { ContextUsageController } from '$lib/server/controllers/context-usage/controller';
 import type { DeliverablesController } from '$lib/server/controllers/deliverables/controller';
 import type { DiagramStudioController } from '$lib/server/controllers/diagram-studio/controller';
+import type { PreviewsController } from '$lib/server/controllers/previews/controller';
 import type { DiagramsController } from '$lib/server/controllers/diagrams/controller';
 import type { RetrievalController } from '$lib/server/controllers/knowledge-search/controller';
 import type { MemoryController } from '$lib/server/controllers/memory/controller';
@@ -37,6 +38,7 @@ interface CoveredAgentControllers {
 	readonly references: ReferencesController;
 	readonly diagrams: DiagramsController;
 	readonly diagramStudio: DiagramStudioController;
+	readonly previews: PreviewsController;
 	readonly suggestions: SuggestionsController;
 	readonly skills: SkillsController;
 	readonly trustPolicies: TrustPoliciesController;
@@ -384,6 +386,10 @@ export const agentToolCoverage = {
 			kind: 'excluded',
 			reason: 'Startup recovery resumes saved diagram actions.'
 		}
+	},
+	previews: {
+		previewDiagram: { kind: 'read', tools: ['preview_diagram'] },
+		previewNote: { kind: 'read', tools: ['preview_note'] }
 	},
 	diagramStudio: {
 		synchronize: {

@@ -22,8 +22,14 @@ export class AgentToolCatalogService implements AgentToolCatalog {
 		if (!entry) throw new Error(`Tool description missing from catalog: ${name}`);
 		return entry.description;
 	}
+	/**
+	 * The long tail the in-app agent finds with `search_tools`. A tool only MCP hosts are
+	 * offered is not in it: the in-app agent could find it but never call it.
+	 */
 	discoverable(): readonly (ToolCatalogEntry & { readonly name: ToolName })[] {
-		return TOOL_DESCRIPTIONS.filter((entry) => !this.isFirstClass(entry.name));
+		return TOOL_DESCRIPTIONS.filter(
+			(entry) => !this.isFirstClass(entry.name) && !('surface' in entry && entry.surface === 'mcp')
+		);
 	}
 	entries(): readonly ResolvedToolCatalogEntry[] {
 		return TOOL_DESCRIPTIONS.map((entry) => ({

@@ -216,7 +216,11 @@ export const agentToolInputSchemas = {
 			.optional()
 			.describe(
 				'Set only when the user asked for a specific existing folder. Copy that folder id from workspace context; otherwise omit this field. Never use a note id, project id, or invented id.'
-			)
+			),
+		markdown: z
+			.string()
+			.optional()
+			.describe('The complete Markdown body to start the note with. Omit for an empty note.')
 	}),
 	save_note: z.object({
 		noteId: noteId,
@@ -270,6 +274,8 @@ export const agentToolInputSchemas = {
 		limit: z.number().int().min(1).max(12).optional()
 	}),
 	read_project_diagram: z.object({ diagramId: diagramId }),
+	preview_diagram: z.object({ diagramId: diagramId }),
+	preview_note: z.object({ noteId: noteId }),
 	promote_diagram: z.object({ diagramId: diagramId }),
 	list_suggestions: temporal({
 		status: z.enum(['proposed', 'accepted', 'rejected', 'expired', 'reverted'])

@@ -268,7 +268,9 @@ export class DiagramStudio implements DiagramStudioController {
 				id: crypto.randomUUID() as Diagram['id'],
 				userId: this.actor.userId,
 				projectId,
-				conversationId: input.conversationId,
+				...(input.origin.kind === 'conversation'
+					? { conversationId: input.origin.conversationId }
+					: {}),
 				kind: 'drawio',
 				title: input.title,
 				source,

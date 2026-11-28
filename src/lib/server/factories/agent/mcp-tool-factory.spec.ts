@@ -10,16 +10,20 @@ const noteMarkdown = new NoteMarkdownCodec();
 import type { McpScope } from '$lib/models/identity';
 import { createMcpToolSurface } from '$lib/server/factories/agent/mcp-tool-factory';
 import type { ControllerFactory } from '$lib/server/factories/controller-factory';
-import { InMemoryToolRetriever } from '$lib/testing/agent/fakes/in-memory-agent';
 import { createMcpToolDefinitions } from '$lib/testing/agent/fixtures/tool-surface';
 import {
 	noteBuilder,
 	testNoteId,
 	testNow,
 	testProjectId,
-	testProvenanceId
+	testProvenanceId,
+	testDiagramId
 } from '$lib/testing/workspace/fixtures/domain-builders';
 import type { NotesController } from '$lib/server/controllers/notes/controller';
+import type { PreviewsController } from '$lib/server/controllers/previews/controller';
+import type { DiagramStudioController } from '$lib/server/controllers/diagram-studio/controller';
+import type { CreateDiagramInput } from '$lib/models/diagrams';
+import { VALID_DRAWIO_XML } from '$lib/testing/diagrams/fixtures/drawio';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
@@ -28,7 +32,6 @@ const connect = async (
 	scope: McpScope,
 	options: {
 		factory?: ControllerFactory;
-		retriever?: InMemoryToolRetriever;
 		disabled?: readonly string[];
 	} = {}
 ): Promise<Client> => {
@@ -36,8 +39,7 @@ const connect = async (
 		testTokenizer,
 		options.factory ?? ({} as ControllerFactory),
 		{ provenanceId: testProvenanceId() },
-		{ isEnabled: (name) => !(options.disabled ?? []).includes(name) },
-		options.retriever ?? new InMemoryToolRetriever()
+		{ isEnabled: (name) => !(options.disabled ?? []).includes(name) }
 	).open(scope);
 	const server = createMcpToolSurface(session).open('https://notes.example.test');
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -68,21 +70,20 @@ describe('MCP tool surface', () => {
 		});
 	});
 
-	it('lists the long-tail tools a host could otherwise reach only through discovery', async () => {
+	it('lists the long-tail tools beside the first-class ones', async () => {
 		const names = await toolNames('full');
 		expect(
-			[
-				'archive_note',
-				'restore_note',
-				'rename_note',
-				'create_todo',
-				'search_tools',
-				'get_note'
-			].filter((name) => !names.includes(name))
+			['archive_note', 'restore_note', 'rename_note', 'create_todo', 'get_note'].filter(
+				(name) => !names.includes(name)
+			)
 		).toEqual([]);
 	});
 
-	it('archives a note on a fresh connection that never called search_tools', async () => {
+	it('offers no search tool of its own, because a host searches the listed tools itself', async () => {
+		expect(await toolNames('full')).not.toContain('search_tools');
+	});
+
+	it('archives a note on a fresh connection', async () => {
 		const archived: string[] = [];
 		const notes = capabilityDependencies<NotesController>({
 			archive: async (input) => {
@@ -126,67 +127,23 @@ describe('MCP tool surface', () => {
 		).toEqual([]);
 	});
 
-	it('offers no tool that creates an access token', async () => {
-		const retriever = new InMemoryToolRetriever();
-		retriever.names = ['create_api_token'];
-		const client = await connect('full', { retriever });
-		const result = await client.callTool({
-			name: 'search_tools',
-			arguments: { query: 'create token' }
-		});
-		expect(JSON.parse((result.content as { text: string }[])[0].text)).toEqual([]);
+	it('lists no tool that creates an access token', async () => {
+		expect((await toolNames('full')).filter((name) => name.includes('token'))).toEqual([]);
+	});
+
+	it('publishes the compact save_note schema', async () => {
+		const { tools } = await (await connect('full')).listTools();
+		const save = tools.find((tool) => tool.name === 'save_note');
+		expect(save?.inputSchema.required?.toSorted()).toEqual(['markdown', 'noteId']);
 	});
 
 	it('rejects a payload that does not match the target schema', async () => {
-		const retriever = new InMemoryToolRetriever();
-		retriever.names = ['create_todo'];
-		const client = await connect('full', { retriever });
+		const client = await connect('full');
 		const result = await client.callTool({
 			name: 'create_todo',
 			arguments: {}
 		});
 		expect(result.isError).toBe(true);
-	});
-
-	it('returns discoverable tools from search_tools with their schemas', async () => {
-		const retriever = new InMemoryToolRetriever();
-		retriever.names = ['create_todo'];
-		const client = await connect('full', { retriever });
-		const result = await client.callTool({
-			name: 'search_tools',
-			arguments: { query: 'add a task' }
-		});
-		const matches = JSON.parse((result.content as { text: string }[])[0].text);
-		expect(Object.keys(matches[0]).sort()).toEqual([
-			'callable_directly',
-			'classification',
-			'description',
-			'input_schema',
-			'name'
-		]);
-	});
-
-	it('publishes the compact save_note schema through tool search', async () => {
-		const retriever = new InMemoryToolRetriever();
-		retriever.names = ['save_note'];
-		const client = await connect('full', { retriever });
-		const result = await client.callTool({
-			name: 'search_tools',
-			arguments: { query: 'replace note content' }
-		});
-		const matches = JSON.parse((result.content as { text: string }[])[0].text);
-		expect(matches[0].input_schema.required.sort()).toEqual(['markdown', 'noteId']);
-	});
-
-	it('never offers a mutation to search_tools on a read-scoped token', async () => {
-		const retriever = new InMemoryToolRetriever();
-		retriever.names = ['create_todo'];
-		const client = await connect('read', { retriever });
-		const result = await client.callTool({
-			name: 'search_tools',
-			arguments: { query: 'add a task' }
-		});
-		expect(JSON.parse((result.content as { text: string }[])[0].text)).toEqual([]);
 	});
 });
 
@@ -197,24 +154,17 @@ describe('Deselected tools over MCP', () => {
 		expect(tools.map((tool) => tool.name)).not.toContain('get_note');
 	});
 
-	it('neither lists, finds nor runs a deselected long-tail tool', async () => {
-		const retriever = new InMemoryToolRetriever();
-		retriever.names = ['archive_project'];
-		const client = await connect('full', { disabled: ['archive_project'], retriever });
+	it('neither lists nor runs a deselected long-tail tool', async () => {
+		const client = await connect('full', { disabled: ['archive_project'] });
 		const { tools } = await client.listTools();
-		const found = await client.callTool({
-			name: 'search_tools',
-			arguments: { query: 'archive project' }
-		});
 		const called = await client.callTool({
 			name: 'archive_project',
 			arguments: { projectId: testProjectId() }
 		});
 		expect({
 			listed: tools.some((tool) => tool.name === 'archive_project'),
-			found: JSON.parse((found.content as { text: string }[])[0].text),
 			called: readFailure(called).code
-		}).toEqual({ listed: false, found: [], called: 'TOOL_NOT_AVAILABLE' });
+		}).toEqual({ listed: false, called: 'TOOL_NOT_AVAILABLE' });
 	});
 });
 
@@ -299,12 +249,6 @@ describe('MCP lifecycle failure contract', () => {
 			details: {}
 		});
 	});
-	it('uses the common envelope for discovery validation', async () => {
-		const client = await connect('full');
-		expect(
-			readFailure(await client.callTool({ name: 'search_tools', arguments: { query: 42 } })).code
-		).toBe('VALIDATION');
-	});
 	it('uses the common envelope for an unavailable tool', async () => {
 		const client = await connect('read');
 		expect(readFailure(await client.callTool({ name: 'save_note', arguments: {} })).code).toBe(
@@ -360,11 +304,73 @@ it('accepts omitted MCP arguments when every application field is optional', asy
 	});
 });
 
-it('retains the fifteen-tool discovery ceiling for MCP', async () => {
-	const client = await connect('full');
-	expect(
-		readFailure(
-			await client.callTool({ name: 'search_tools', arguments: { query: 'notes', limit: 16 } })
-		).code
-	).toBe('VALIDATION');
+describe('Checking work over MCP', () => {
+	it('returns a note preview as a report followed by the image each entry names', async () => {
+		const image = { pngBase64: 'iVBORw0KGgo=', width: 120, height: 40 };
+		const previews = capabilityDependencies<PreviewsController>({
+			previewNote: async (input) => ({
+				noteId: input.noteId,
+				title: 'Gateway design',
+				entries: [
+					{ kind: 'mermaid', outcome: { kind: 'rendered', image } },
+					{ kind: 'drawio_code_block', language: 'drawio' }
+				]
+			})
+		});
+		const client = await connect('read', {
+			factory: capabilityDependencies<ControllerFactory>({ previews: () => previews })
+		});
+		const result = await client.callTool({
+			name: 'preview_note',
+			arguments: { noteId: testNoteId(1) }
+		});
+		const [report, ...images] = z
+			.tuple([z.object({ type: z.literal('text'), text: z.string() })], z.object({}).passthrough())
+			.parse(result.content);
+		expect({ report: JSON.parse(report.text), images }).toEqual({
+			report: {
+				noteId: testNoteId(1),
+				title: 'Gateway design',
+				embeds: [
+					{ kind: 'mermaid', status: 'rendered', image: 1 },
+					{
+						kind: 'code_block',
+						language: 'drawio',
+						status: 'shows_as_code',
+						advice: expect.stringContaining('create_diagram')
+					}
+				],
+				images: 1
+			},
+			images: [{ type: 'image', data: image.pngBase64, mimeType: 'image/png' }]
+		});
+	});
+
+	it('creates a draw.io diagram with no conversation and hands back its embed line', async () => {
+		const created: CreateDiagramInput[] = [];
+		const studio = capabilityDependencies<DiagramStudioController>({
+			createDiagram: async (input) => {
+				if (input.projectId === undefined) throw new Error('No project');
+				created.push({ ...input, projectId: input.projectId });
+				return { diagramId: testDiagramId(1) };
+			}
+		});
+		const client = await connect('full', {
+			factory: capabilityDependencies<ControllerFactory>({ diagramStudio: () => studio })
+		});
+		const result = await client.callTool({
+			name: 'create_diagram',
+			arguments: { projectId: testProjectId(), source: VALID_DRAWIO_XML }
+		});
+		const text = z
+			.tuple([z.object({ type: z.literal('text'), text: z.string() })])
+			.parse(result.content)[0].text;
+		expect({
+			origins: created.map((input) => input.origin),
+			embed: JSON.parse(text).embed
+		}).toEqual({
+			origins: [{ kind: 'mcp_client' }],
+			embed: `:::drawio {diagramId='${testDiagramId(1)}'} :::`
+		});
+	});
 });

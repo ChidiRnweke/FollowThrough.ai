@@ -29,6 +29,7 @@ import type {
 	CompareNoteRevisionsInput,
 	CompareNoteRevisionsOutput,
 	CreateNoteInput,
+	NoteCreation,
 	CreateNoteOutput,
 	DeleteNoteForeverInput,
 	DeleteNoteForeverOutput,
@@ -616,9 +617,18 @@ export class Notes implements NotesController {
 				await this.dependencies.projectLister.list(),
 				'create a note'
 			);
-		return { note: await this.createDocument({ ...input, projectId }, 'note') };
+		const { markdown, ...creation } = input;
+		// One transaction, so a body that fails to save leaves no empty note behind.
+		return this.dependencies.transactionRunner.run(async () => {
+			const note = await this.createDocument({ ...creation, projectId }, 'note');
+			if (markdown === undefined) return { note };
+			const saved = await this.save({
+				note: { ...note, ...this.dependencies.markdown.read(markdown) }
+			});
+			return { note: saved.note };
+		});
 	}
-	private async createDocument(input: CreateNoteInput, kind: 'note' | 'folder'): Promise<Note> {
+	private async createDocument(input: NoteCreation, kind: 'note' | 'folder'): Promise<Note> {
 		return this.dependencies.transactionRunner.run(async () => {
 			const facts = await this.dependencies.noteCreation.creationFacts(input);
 			const decision = this.dependencies.noteCreationRules.decideCreation(

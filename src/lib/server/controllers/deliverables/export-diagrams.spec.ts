@@ -1,3 +1,4 @@
+import { DIAGRAM_ICON_ORIGIN } from '$lib/models/diagrams';
 import { MermaidThemeService } from '$lib/services/diagrams/mermaid-theme';
 import { describe, expect, it } from 'vitest';
 import AdmZip from 'adm-zip';
@@ -56,7 +57,7 @@ describe('current diagram images in document exports', () => {
 	});
 	it('regenerates DOCX images from changed Mermaid source without browser renders', async () => {
 		const { service, notes, storage } = exportControllerFixture({
-			diagramRenderer: new DiagramRenderingService(),
+			diagramRenderer: new DiagramRenderingService(DIAGRAM_ICON_ORIGIN),
 			mermaidThemes: new MermaidThemeService(),
 			docxGenerator: generateDocx
 		});
@@ -76,7 +77,7 @@ describe('current diagram images in document exports', () => {
 	}, 30_000);
 	it('embeds a generated diagram image in a PDF preview', async () => {
 		const { service, notes } = exportControllerFixture({
-			diagramRenderer: new DiagramRenderingService(),
+			diagramRenderer: new DiagramRenderingService(DIAGRAM_ICON_ORIGIN),
 			mermaidThemes: new MermaidThemeService(),
 			pdfRendering
 		});
@@ -94,7 +95,7 @@ describe('current diagram images in document exports', () => {
 		diagrams.diagrams = [diagram];
 		const { service, notes, storage } = exportControllerFixture({
 			diagramReader: diagrams,
-			diagramRenderer: new DiagramRenderingService(),
+			diagramRenderer: new DiagramRenderingService(DIAGRAM_ICON_ORIGIN),
 			mermaidThemes: new MermaidThemeService(),
 			docxGenerator: generateDocx
 		});

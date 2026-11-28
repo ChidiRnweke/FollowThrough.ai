@@ -9,6 +9,7 @@ import type { ConnectorCallLabel, ConnectorTool, ConnectorToolName } from '$lib/
 import type { AgentPayload, AgentPayloadObject } from '$lib/models/agent/payload';
 import type { ToolName } from '$lib/models/agent/tool-catalog';
 import type { ToolFailure } from '$lib/models/agent/tool-failure';
+import type { PreviewImage } from '$lib/models/previews';
 import type { z } from 'zod';
 import type { Tool } from '@openai/agents';
 
@@ -168,11 +169,35 @@ export interface AgentToolset {
 	subject(name: string): ToolSubject | undefined;
 }
 
-/** The tools one MCP request may call, and how it discovers the rest. */
+/**
+ * What a rendering tool hands an MCP host: a report it reads, and the pictures the report
+ * refers to by their position in `images`.
+ */
+export interface RenderedResult {
+	readonly report: AgentPayloadObject;
+	readonly images: readonly PreviewImage[];
+}
+
+/**
+ * A tool only an MCP host is offered, because its result carries pictures and only MCP content
+ * can (ADR 0054). It is not an {@link AgentTool}, so the in-app harness never meets one. It only
+ * reads, so it has nothing to review: a call parses its arguments and draws.
+ */
+export type RenderingTool = AgentToolDescription & {
+	readonly kind: 'rendering';
+	/** Invalid arguments throw a ValidationError; `signal` stops the drawing with the call. */
+	readonly run: (input: AgentPayload, signal: AbortSignal) => Promise<RenderedResult>;
+};
+
+/** Everything an MCP host can call. */
+export type McpTool = AgentTool | RenderingTool;
+
+/**
+ * The tools one MCP request may call: every permitted tool, listed up front (ADR 0051). The
+ * host finds among them with its own tool search, so the session offers no discovery.
+ */
 export interface McpToolSession {
-	readonly tools: readonly AgentTool[];
-	readonly plan: AgentToolPlan;
-	readonly discover: (query: string, limit: number) => Promise<readonly ToolName[]>;
+	readonly tools: readonly McpTool[];
 	/** Whether a tool's output is a failure the client should see as an error. */
 	readonly failed: (value: AgentPayload) => boolean;
 }

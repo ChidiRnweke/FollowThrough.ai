@@ -83,6 +83,7 @@ import type {
 } from '$lib/server/services/agent/conversations/archive';
 import type { ToolActivityReader } from '$lib/server/services/agent/conversations/tool-activity';
 import type {
+	McpTool,
 	McpToolSession,
 	AgentTool,
 	AgentToolCompletion,
@@ -386,7 +387,7 @@ export interface AgentHarnessDependencies {
 	/** Every tool an in-app run may call; the harness decides which it offers and how. */
 	readonly tools: (context: AgentToolContext) => readonly AgentTool[];
 	/** Every tool an MCP client may call. */
-	readonly mcpTools: (context: McpToolContext) => readonly AgentTool[];
+	readonly mcpTools: (context: McpToolContext) => readonly McpTool[];
 	/** The connector tools a run offers, built from their stored snapshots (ADR 0049). */
 	readonly connectorTools: (builds: readonly ConnectorToolBuild[]) => readonly ConnectorAgentTool[];
 	/** Turns a run's tools and the harness's policy into the tools the SDK calls. */
@@ -1277,20 +1278,12 @@ export class AgentSdkHarness implements AgentHarness {
 		const tools = this.dependencies.mcpTools({ provenanceId });
 		const disabled = await this.disabledTools();
 		const permitted = this.permittedTools(tools, disabled, scope === 'read' ? ['read'] : undefined);
-		const plan = this.toolPlan(permitted, []);
+		const { initial, discoverable } = this.toolPlan(permitted, []);
 		return {
-			tools,
-			plan,
-			discover: async (query, limit) => {
-				const ranked = await this.dependencies.toolSearch.rank(
-					permitted
-						.map((tool) => tool.name)
-						.filter((name) => !this.dependencies.toolCatalog.isFirstClass(name)),
-					query,
-					limit
-				);
-				return ranked.flatMap((name) => permitted.find((tool) => tool.name === name)?.name ?? []);
-			},
+			// First-class tools lead the listing, as they lead an in-app run's.
+			tools: [...initial, ...discoverable].flatMap((name) =>
+				permitted.filter((tool) => tool.name === name)
+			),
 			failed: (value) =>
 				this.dependencies.turns.toolOutcome({ kind: 'value', value }).kind !== 'succeeded'
 		};
@@ -1508,11 +1501,11 @@ export class AgentSdkHarness implements AgentHarness {
 	 * The one place the user's tool selection applies, so a switched-off tool disappears from
 	 * the in-app agent, from `search_tools`, from direct dispatch and from MCP at once.
 	 */
-	private permittedTools(
-		tools: readonly AgentTool[],
+	private permittedTools<Tool extends McpTool>(
+		tools: readonly Tool[],
 		disabled: ReadonlySet<string>,
 		classifications?: readonly AgentTool['classification'][]
-	): readonly AgentTool[] {
+	): readonly Tool[] {
 		return tools.filter(
 			(tool) =>
 				(!classifications || classifications.includes(tool.classification)) &&
@@ -1521,7 +1514,7 @@ export class AgentSdkHarness implements AgentHarness {
 	}
 
 	private toolPlan(
-		permitted: readonly AgentTool[],
+		permitted: readonly McpTool[],
 		approvalRequired: readonly ToolName[]
 	): AgentToolPlan {
 		const names = permitted.map((tool) => tool.name);

@@ -1,3 +1,4 @@
+import { DIAGRAM_ICON_ORIGIN } from '$lib/models/diagrams';
 import { tracedService } from '$lib/server/infrastructure/telemetry/service-boundary';
 import type { DateTime } from '$lib/models/workspace';
 import type { ActorContext } from '$lib/models/identity';
@@ -21,6 +22,7 @@ import { NoteMarkdownCodec } from '$lib/infrastructure/notes/markdown';
 import { PdfDocumentService, type PdfRendering } from '$lib/server/services/deliverables/pdf';
 import {
 	DiagramRenderingService,
+	type DiagramPreviewRendering,
 	type DiagramRasterization
 } from '$lib/server/services/deliverables/diagram-rendering';
 import type { Database } from '$lib/server/db';
@@ -68,7 +70,7 @@ export interface DeliverablesCapability {
 	readonly artifactStorage: IAttachmentStorage;
 	readonly fetchImage: typeof fetchRemoteDataUrl;
 	readonly prepareExport: ExportPreparation;
-	readonly diagramRenderer: DiagramRasterization;
+	readonly diagramRenderer: DiagramRasterization & DiagramPreviewRendering;
 	readonly mermaidThemes: MermaidThemeRules;
 	readonly widgetExports: IWidgetExportService;
 	readonly widgetSources: IWidgetSourceService;
@@ -105,7 +107,10 @@ export const createDeliverablesCapability = (
 		artifactStorage: input.storage,
 		fetchImage: fetchRemoteDataUrl,
 		prepareExport: new ExportPreparationService(),
-		diagramRenderer: tracedService('DiagramRenderingService', new DiagramRenderingService()),
+		diagramRenderer: tracedService(
+			'DiagramRenderingService',
+			new DiagramRenderingService(DIAGRAM_ICON_ORIGIN)
+		),
 		mermaidThemes: new MermaidThemeService(),
 		widgetExports: new WidgetExportService(),
 		widgetSources: new WidgetSourceService(),

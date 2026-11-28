@@ -69,6 +69,8 @@ const catalog: Record<AgentToolName, { readonly family: ToolFamily; readonly kin
 	diff_note_versions: { family: 'link', kind: 'note' },
 	read_canvas_diagram: { family: 'link', kind: 'diagram' },
 	read_project_diagram: { family: 'link', kind: 'diagram' },
+	preview_diagram: { family: 'link', kind: 'diagram' },
+	preview_note: { family: 'link', kind: 'note' },
 	list_projects: { family: 'collection', kind: 'project' },
 	list_todos: { family: 'collection', kind: 'todo' },
 	list_skills: { family: 'collection', kind: 'skill' },

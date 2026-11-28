@@ -3,7 +3,12 @@ import type { ToolClassification } from '$lib/models/agent';
 import type { AgentGrepResult, AgentLsResult, AgentSedResult } from '$lib/models/agent-files';
 import type { AgentToolContext, McpToolContext } from '$lib/models/agent-tool-context';
 import { agentToolInputSchemas } from '$lib/models/agent-tool-inputs';
-import type { AgentTool } from '$lib/models/agent-tool-protocol';
+import type {
+	AgentTool,
+	McpTool,
+	RenderedResult,
+	RenderingTool
+} from '$lib/models/agent-tool-protocol';
 import { TOOL_DESCRIPTIONS, type ToolName } from '$lib/models/agent/tool-catalog';
 import { toolFailure } from '$lib/models/agent/tool-failure';
 import {
@@ -31,6 +36,9 @@ import {
 } from './inputs';
 import { toolResult } from './output';
 import {
+	diagramPreviewResult,
+	notePreviewResult,
+	createdDiagram,
 	createdWidget,
 	deletedArtifact,
 	diagramFile,
@@ -91,6 +99,19 @@ const defineTool = <Name extends ToolName, Shape extends z.ZodRawShape, Result>(
 		bindToolArguments(parameters, input, async (args, payload) =>
 			toolResult(await answered(() => execute(args)), payload)
 		)
+});
+
+/** A tool whose result carries pictures; only MCP hosts are offered one (ADR 0054). */
+const defineRenderingTool = <Name extends ToolName, Shape extends z.ZodRawShape>(
+	name: Name,
+	parameters: z.ZodObject<Shape>,
+	execute: (input: z.infer<z.ZodObject<Shape>>, signal: AbortSignal) => Promise<RenderedResult>
+): RenderingTool => ({
+	kind: 'rendering',
+	...described(name),
+	classification: 'read',
+	parameters: parameters.strict(),
+	run: (input, signal) => execute(parseToolArguments(parameters, input).data, signal)
 });
 
 const fileResult = (result: AgentLsResult | AgentGrepResult | AgentSedResult) => {
@@ -440,6 +461,12 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 			'proposal',
 			agentToolInputSchemas.promote_diagram,
 			async (input) => controllers.diagrams().promote(input)
+		),
+		edit_diagram: defineTool(
+			'edit_diagram',
+			'mutation',
+			agentToolInputSchemas.edit_diagram,
+			async (input) => controllers.diagramStudio().editDiagram(input)
 		)
 	});
 	const suggestions = () => ({
@@ -984,18 +1011,14 @@ const appToolDefinitions = (controllers: ControllerFactory, context: AgentToolCo
 			// that a field is missing, and `requireProject` names the projects instead.
 			agentToolInputSchemas.create_diagram,
 			async (input) =>
-				controllers.diagramStudio().createDiagram({
-					source: input.source,
-					projectId: input.projectId,
-					conversationId: context.input.conversationId,
-					...(input.title === undefined ? {} : { title: input.title })
-				})
-		),
-		edit_diagram: defineTool(
-			'edit_diagram',
-			'mutation',
-			agentToolInputSchemas.edit_diagram,
-			async (input) => controllers.diagramStudio().editDiagram(input)
+				createdDiagram(
+					await controllers.diagramStudio().createDiagram({
+						source: input.source,
+						projectId: input.projectId,
+						origin: { kind: 'conversation', conversationId: context.input.conversationId },
+						...(input.title === undefined ? {} : { title: input.title })
+					})
+				)
 		),
 		read_canvas_diagram: defineTool(
 			'read_canvas_diagram',
@@ -1015,9 +1038,38 @@ const mcpOnlyDefinitions = (controllers: ControllerFactory, context: McpToolCont
 				.skills()
 				.use({ noteId: input.noteId as NoteId, provenanceId: context.provenanceId })
 		)
+	),
+	create_diagram: defineTool(
+		'create_diagram',
+		'mutation',
+		agentToolInputSchemas.create_diagram,
+		async (input) =>
+			createdDiagram(
+				await controllers.diagramStudio().createDiagram({
+					source: input.source,
+					projectId: input.projectId,
+					origin: { kind: 'mcp_client' },
+					...(input.title === undefined ? {} : { title: input.title })
+				})
+			)
+	)
+});
+const mcpRenderingDefinitions = (controllers: ControllerFactory) => ({
+	preview_diagram: defineRenderingTool(
+		'preview_diagram',
+		agentToolInputSchemas.preview_diagram,
+		async (input, signal) =>
+			diagramPreviewResult(await controllers.previews().previewDiagram(input, signal))
+	),
+	preview_note: defineRenderingTool(
+		'preview_note',
+		agentToolInputSchemas.preview_note,
+		async (input, signal) =>
+			notePreviewResult(await controllers.previews().previewNote(input, signal))
 	)
 });
 type BuiltToolName =
+	| keyof ReturnType<typeof mcpRenderingDefinitions>
 	| keyof ReturnType<typeof sharedToolDefinitions>
 	| keyof ReturnType<typeof selectionToolDefinitions>
 	| keyof ReturnType<typeof appToolDefinitions>
@@ -1047,8 +1099,9 @@ export const createAgentTools = (
 export const createMcpTools = (
 	controllers: ControllerFactory,
 	context: McpToolContext
-): readonly AgentTool[] => [
+): readonly McpTool[] => [
 	...Object.values(sharedToolDefinitions(controllers, context.provenanceId)),
 	...Object.values(scheduleChangeDefinitions(controllers)),
-	...Object.values(mcpOnlyDefinitions(controllers, context))
+	...Object.values(mcpOnlyDefinitions(controllers, context)),
+	...Object.values(mcpRenderingDefinitions(controllers))
 ];

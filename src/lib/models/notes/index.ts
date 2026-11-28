@@ -223,7 +223,8 @@ export interface ListNoteDocumentsInput {
 	readonly noteIds: readonly NoteId[];
 }
 
-export interface CreateNoteInput {
+/** Where a new note, folder or skill note goes and what it is called. */
+export interface NoteCreation {
 	/** Offline creation supplies the final identity before this note reaches the server. */
 	readonly id?: NoteId;
 	/**
@@ -235,6 +236,11 @@ export interface CreateNoteInput {
 	readonly projectId: ProjectId;
 	readonly title: string;
 	readonly parentId?: NoteId;
+}
+
+export interface CreateNoteInput extends NoteCreation {
+	/** The note's first body. A note may honestly start empty, so it is optional. */
+	readonly markdown?: string;
 }
 
 export interface CreateNoteOutput {
