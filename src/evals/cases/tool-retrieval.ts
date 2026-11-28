@@ -78,6 +78,11 @@ export const TOOL_RETRIEVAL_GOALS: readonly RetrievalGoal[] = [
 
 	// Notes
 	{ id: 'notes-create', goal: 'start a new note to write this down', expected: 'create_note' },
+	{
+		id: 'notes-create-with-body',
+		goal: 'write up this design as a new document with all of its content',
+		expected: 'create_note'
+	},
 	{ id: 'notes-save', goal: 'rewrite this whole note from scratch', expected: 'save_note' },
 	{
 		id: 'notes-edit-sentence',

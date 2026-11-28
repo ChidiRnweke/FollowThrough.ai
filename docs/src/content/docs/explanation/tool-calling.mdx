@@ -19,11 +19,11 @@ Exclusions exist too, and they're not silence, they're a written reason attached
 
 ## Discovery is two-tier, on purpose
 
-If every tool were registered up front, the system prompt would grow linearly with the size of the product, most of it irrelevant to any given turn. Frequently used tools, including the Unix-shaped `ls`, `grep`, and `sed` read plane, are first-class. Everything else stays out of the prompt until `search_tools` retrieves its exact name and schema. The in-app harness promotes that definition for the next model generation. MCP is different: the endpoint is stateless and hosts read `tools/list` once, so it lists every permitted tool up front and `search_tools` only helps the host find one ([ADR 0051](/FollowThrough.ai/decisions/0051-list-every-tool-to-mcp-hosts/)). There is no free-form wrapper payload.
+If every tool were registered up front, the system prompt would grow linearly with the size of the product, most of it irrelevant to any given turn. Frequently used tools, including the Unix-shaped `ls`, `grep`, and `sed` read plane, are first-class. Everything else stays out of the prompt until `search_tools` retrieves its exact name and schema. The in-app harness promotes that definition for the next model generation. MCP is different: the endpoint is stateless and hosts read `tools/list` once, so it lists every permitted tool up front and leaves finding one to the host's own tool search ([ADR 0051](/FollowThrough.ai/decisions/0051-list-every-tool-to-mcp-hosts/)). There is no free-form wrapper payload.
 
 ## One registry, two protocols
 
-The same `AgentToolDefinition` catalog drives both the in-app agent and the MCP server; the user's tool selection is applied in exactly one place, so a tool disabled in Settings vanishes from the in-app chat, from `search_tools` ranking, and from an external MCP client's view all at once. There's no second code path where a capability could exist for one protocol and not the other, and no way for the two surfaces to drift apart, because they're reading the same filtered list, not two independently maintained ones.
+The same `AgentToolDefinition` catalog drives both the in-app agent and the MCP server; the user's tool selection is applied in exactly one place, so a tool disabled in Settings vanishes from the in-app chat, from `search_tools` ranking, and from an external MCP client's view all at once. The two surfaces read the same filtered list, not two independently maintained ones, so they cannot drift apart. The few tools that belong to one protocol are marked as such in the catalog: canvas tools exist only in the app, and the image-returning preview tools only over MCP.
 
 ## Why this matters more as the product grows
 

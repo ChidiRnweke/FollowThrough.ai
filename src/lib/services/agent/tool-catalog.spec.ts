@@ -14,6 +14,13 @@ describe('tool catalog', () => {
 		}).toEqual({ archive: true, save: false, edit: false });
 	});
 
+	it('leaves the MCP-only preview tools out of what the in-app agent can find', () => {
+		const names = toolCatalogRules.discoverable().map((entry) => entry.name);
+		expect(names.filter((name) => name === 'preview_note' || name === 'preview_diagram')).toEqual(
+			[]
+		);
+	});
+
 	it('fails fast when a name drifts from the catalog', () => {
 		expect(() => toolCatalogRules.description('not_a_tool')).toThrow(
 			'Tool description missing from catalog: not_a_tool'

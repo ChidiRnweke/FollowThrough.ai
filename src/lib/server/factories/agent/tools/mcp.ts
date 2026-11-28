@@ -3,27 +3,33 @@ import type {
 	AgentTool,
 	McpToolSession,
 	PreparedAction,
+	RenderedResult,
 	ToolPreparation
 } from '$lib/models/agent-tool-protocol';
 import { agentPayloadResultSchema, type AgentPayload } from '$lib/models/agent/payload';
 import { toolFailure } from '$lib/models/agent/tool-failure';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { z } from 'zod';
 import { jsonObjectSchema, withToolFeedback } from '$lib/server/infrastructure/agents/sdk-tool';
-import { bindToolArguments, toolOutput } from './arguments';
-import { describeTools } from './catalog';
+import { toolOutput } from './arguments';
 
 export interface McpToolConnection {
 	/** Serve the session; `origin` is where this deployment is reached, which its icons live under. */
 	open(origin: string): Server;
 }
 
-const searchParameters = z
-	.object({ query: z.string().min(1), limit: z.number().int().min(1).max(15).optional() })
-	.strict();
-const SEARCH_DESCRIPTION =
-	'Find the FollowThrough tool for an intent. Every tool is already listed; call the match by its exact name with flat arguments matching input_schema.';
+/**
+ * What a host reads before its first call. A host searches the listed tools itself and loads
+ * only what it finds, so this names the tools each common job takes, by exact name, letting a
+ * host load a workflow's tools together instead of finding them one search at a time.
+ */
+const INSTRUCTIONS = [
+	'Ground yourself with search or get_workspace_context before acting. Every FollowThrough tool is listed; call each by its exact name with flat arguments matching its input schema.',
+	'Notes: create_note takes the whole Markdown body. To change a note, call get_note, read the rest of a paged body with sed, then edit_note with oldText copied from that Markdown.',
+	'To-dos: list_todos, create_todo, update_todo.',
+	'Diagrams: create_diagram takes uncompressed draw.io mxfile XML and returns an embed line; insert it with edit_note.',
+	'Checking your work: preview_note and preview_diagram return how a note or diagram renders.'
+].join('\n');
 
 /**
  * The same tools the in-app agent calls, served over MCP for one request. An MCP host makes
@@ -51,6 +57,11 @@ const serverIdentity = (origin: string) => ({
 
 const ready = (action: PreparedAction): ToolPreparation => ({ kind: 'ready', action });
 
+/** What a call became before anything is written back: a drawing, or a preparation to run. */
+type McpCall =
+	| { readonly kind: 'rendered'; readonly rendered: RenderedResult }
+	| { readonly kind: 'prepared'; readonly preparation: ToolPreparation };
+
 /** An MCP host approves its own calls, so a reviewed change is applied as soon as it is prepared. */
 const prepareCall = async (entry: AgentTool, input: AgentPayload): Promise<ToolPreparation> => {
 	if (entry.kind === 'direct') return ready(entry.prepare(input));
@@ -63,58 +74,47 @@ export const createMcpServer = (session: McpToolSession): McpToolConnection => (
 	open: (origin) => {
 		// Every permitted tool is listed. The endpoint is stateless, so a tool promoted during one
 		// request would be gone by the next, and a host that reads `tools/list` once at session
-		// start would never see it anyway (ADR 0051).
-		const permitted = [...session.plan.initial, ...session.plan.discoverable].flatMap((name) => {
-			const entry = session.tools.find((candidate) => candidate.name === name);
-			return entry ? [entry] : [];
-		});
+		// start would never see it anyway (ADR 0051). Finding among them is the host's job.
+		const permitted = session.tools;
 		const server = new Server(serverIdentity(origin), {
 			capabilities: { tools: {} },
-			instructions:
-				'Ground yourself with search or get_workspace_context before acting. Every FollowThrough tool is listed; use search_tools to find the right one for an intent, then call it by its exact name with flat arguments matching input_schema.'
+			instructions: INSTRUCTIONS
 		});
 		server.setRequestHandler(ListToolsRequestSchema, async () => ({
-			tools: [
-				...permitted.map((entry) => ({
-					name: entry.name,
-					description: entry.description,
-					inputSchema: jsonObjectSchema(entry.parameters),
-					annotations: {
-						readOnlyHint: entry.classification === 'read',
-						destructiveHint: entry.classification === 'mutation'
-					}
-				})),
-				{
-					name: 'search_tools',
-					description: SEARCH_DESCRIPTION,
-					inputSchema: jsonObjectSchema(searchParameters),
-					annotations: { readOnlyHint: true, destructiveHint: false }
+			tools: permitted.map((entry) => ({
+				name: entry.name,
+				description: entry.description,
+				inputSchema: jsonObjectSchema(entry.parameters),
+				annotations: {
+					readOnlyHint: entry.classification === 'read',
+					destructiveHint: entry.classification === 'mutation'
 				}
-			]
+			}))
 		}));
 		server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
 			const { name, arguments: input = {} } = request.params;
-			// Every listed name has a permitted entry; `search_tools` has none.
 			const entry = permitted.find((candidate) => candidate.name === name);
-			if (name !== 'search_tools' && entry === undefined)
+			if (entry === undefined)
 				return result(
 					toolFailure(
 						'TOOL_NOT_AVAILABLE',
 						`Tool "${name}" is not available.`,
-						'Use search_tools to find an available capability.'
+						'Call only a tool this server lists, by its exact name.'
 					)
 				);
-			const prepared = await withToolFeedback(extra.signal, async (): Promise<ToolPreparation> => {
+			const call = await withToolFeedback(extra.signal, async (): Promise<McpCall> => {
 				const payload = agentPayloadResultSchema.parse(input);
 				if (payload.kind === 'corrupt') throw new ValidationError(payload.message);
-				if (entry === undefined)
-					return ready(
-						bindToolArguments(searchParameters, payload.value, async ({ query, limit }) => {
-							return describeTools(permitted, [], await session.discover(query, limit ?? 5));
-						})
-					);
-				return prepareCall(entry, payload.value);
+				if (entry.kind === 'rendering')
+					return {
+						kind: 'rendered',
+						rendered: await entry.prepare(payload.value).execute(extra.signal)
+					};
+				return { kind: 'prepared', preparation: await prepareCall(entry, payload.value) };
 			});
+			if (call.kind === 'failure') return result(call);
+			if (call.kind === 'rendered') return pictures(call.rendered);
+			const prepared = call.preparation;
 			if (prepared.kind === 'failure') return result(prepared);
 			const { action } = prepared;
 			const value = await withToolFeedback(extra.signal, async () =>
@@ -128,6 +128,20 @@ export const createMcpServer = (session: McpToolSession): McpToolConnection => (
 			return {
 				...(session.failed(value) ? { isError: true } : {}),
 				content: [{ type: 'text' as const, text: JSON.stringify(value) }]
+			};
+		}
+
+		/** The report first, then each picture it names by position (ADR 0054). */
+		function pictures(rendered: RenderedResult) {
+			return {
+				content: [
+					{ type: 'text' as const, text: JSON.stringify(toolOutput(rendered.report)) },
+					...rendered.images.map((image) => ({
+						type: 'image' as const,
+						data: image.pngBase64,
+						mimeType: 'image/png'
+					}))
+				]
 			};
 		}
 	}

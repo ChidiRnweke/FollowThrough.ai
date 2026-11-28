@@ -40,6 +40,7 @@ import {
 	DiagramStudio,
 	type DiagramStudioDependencies
 } from '../controllers/diagram-studio/controller';
+import { Previews, type PreviewsDependencies } from '../controllers/previews/controller';
 import { Feedback, type FeedbackDependencies } from '../controllers/feedback/controller';
 import { Telemetry, type TelemetryDependencies } from '../controllers/telemetry/controller';
 import {
@@ -84,6 +85,7 @@ export interface ProductionControllerDependencies {
 	references: ReferencesDependencies;
 	diagrams: DiagramsDependencies;
 	diagramStudio: DiagramStudioDependencies;
+	previews: PreviewsDependencies;
 	suggestions: SuggestionsDependencies;
 	skills: SkillsDependencies;
 	agentHarness: AgentHarnessDependencies;
@@ -197,6 +199,13 @@ export class ProductionControllerFactory implements ControllerFactory {
 				this.dependencies.diagramStudio
 			),
 			controllerSurfaces.diagramStudio
+		);
+	}
+	previews(): ReturnType<ControllerFactory['previews']> {
+		return this.instrument(
+			'previews',
+			new Previews(this.dependencies.previews),
+			controllerSurfaces.previews
 		);
 	}
 	suggestions(): ReturnType<ControllerFactory['suggestions']> {

@@ -25,3 +25,4 @@ CHANGELOG.md
 # the point, formatting is not.
 tests/corpus/*.json
 src/evals/fixtures/*.json
+assets/drawio/viewer-static.min.js

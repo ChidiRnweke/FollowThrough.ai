@@ -361,6 +361,11 @@ describe('Agent tool coverage invariants', () => {
 		'relate_selection'
 	];
 
+	/** Tools only an MCP host is offered; their results carry pictures (ADR 0054). */
+	const mcpSurface: readonly string[] = TOOL_DESCRIPTIONS.filter(
+		(entry) => 'surface' in entry && entry.surface === 'mcp'
+	).map((entry) => entry.name);
+
 	it('withholds exactly the selection-bound tools when a turn has no selection', () => {
 		const withoutSelection = createAgentTools({} as ControllerFactory, 'approval_required', {
 			provenanceId: testProvenanceId(),
@@ -374,7 +379,7 @@ describe('Agent tool coverage invariants', () => {
 				.toSorted()
 		).toEqual(
 			boundToolNames()
-				.filter((name) => !SELECTION_BOUND.includes(name))
+				.filter((name) => !SELECTION_BOUND.includes(name) && !mcpSurface.includes(name))
 				.toSorted()
 		);
 	});
@@ -382,19 +387,18 @@ describe('Agent tool coverage invariants', () => {
 	/**
 	 * The MCP surface composes a different pair of definition sets, and nothing
 	 * compared its constructed list to anything at all. It is the same contracts
-	 * minus the app-surface tools, which are excluded because their whole effect
-	 * lands in a window an external host cannot see.
+	 * minus the app-surface tools, which are excluded because they act on this
+	 * conversation's canvas, which an external host does not have.
 	 */
 	it('builds every contract on the MCP surface except the app-surface tools', () => {
 		const mcp = createMcpToolDefinitions(
 			testTokenizer,
 			{} as ControllerFactory,
 			{ provenanceId: testProvenanceId() },
-			allTools,
-			new InMemoryToolRetriever()
+			allTools
 		);
 		const appSurface: readonly string[] = TOOL_DESCRIPTIONS.filter(
-			(entry) => 'surface' in entry
+			(entry) => 'surface' in entry && entry.surface === 'app'
 		).map((entry) => entry.name);
 		expect(
 			mcp
@@ -922,8 +926,7 @@ describe('Agent tool coverage invariants', () => {
 			testTokenizer,
 			factory,
 			{ provenanceId: testProvenanceId() },
-			allTools,
-			new InMemoryToolRetriever()
+			allTools
 		)
 			.definitions()
 			.find((definition) => definition.name === 'create_todos');

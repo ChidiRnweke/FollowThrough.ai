@@ -11,6 +11,7 @@ import type { AttachmentsController } from '../controllers/attachments/controlle
 import type { DeliverablesController } from '../controllers/deliverables/controller';
 import type { DiagramsController } from '../controllers/diagrams/controller';
 import type { DiagramStudioController } from '../controllers/diagram-studio/controller';
+import type { PreviewsController } from '../controllers/previews/controller';
 import type { FeedbackController } from '../controllers/feedback/controller';
 import type { TelemetryController } from '../controllers/telemetry/controller';
 import type { ConnectorsController } from '../controllers/connectors/controller';
@@ -40,6 +41,7 @@ export interface ControllerFactory {
 	references(): ReferencesController;
 	diagrams(): DiagramsController;
 	diagramStudio(): DiagramStudioController;
+	previews(): PreviewsController;
 	suggestions(): SuggestionsController;
 	skills(): SkillsController;
 	agentHarness(): AgentHarness;

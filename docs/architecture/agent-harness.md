@@ -112,6 +112,12 @@ token to `read` tools. The MCP server factory turns the resulting `McpToolSessio
 for that request. MCP has no approval park: the MCP host makes its own approval decisions, so a
 call runs as soon as the token authorizes it.
 
+The session lists every permitted tool and offers no discovery, because the host searches the
+list itself (ADR 0051). Its tools are `McpTool`s: every `AgentTool` except the app-surface ones
+that act on a conversation's canvas, plus the `RenderingTool`s `preview_note` and
+`preview_diagram`. A rendering tool answers with a JSON report and PNG image content (ADR 0054).
+The in-app harness takes only `AgentTool`s, so it never meets one.
+
 ## Connector tools
 
 A connector tool is a tool on a user's remote MCP server ([connectors](connectors.md), ADR 0049).

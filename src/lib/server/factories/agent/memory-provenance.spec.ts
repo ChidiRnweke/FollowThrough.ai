@@ -108,8 +108,7 @@ const setup = (surface: 'agent' | 'mcp', trusted = false) => {
 					testTokenizer,
 					factory,
 					{ provenanceId: origin.id },
-					{ isEnabled: () => true },
-					new InMemoryToolRetriever()
+					{ isEnabled: () => true }
 				);
 	const tool = tools.definitions().find((item) => item.name === 'propose_memory_change');
 	if (!tool) throw new Error('Memory proposal tool is missing');

@@ -2,7 +2,8 @@ import { z } from 'zod';
 import {
 	iconSearchResponseSchema,
 	type DiagramIcon,
-	type IconSearchPage
+	type IconSearchPage,
+	DIAGRAM_ICON_ORIGIN
 } from '$lib/models/diagrams';
 import { ExternalServiceError, ValidationError } from '$lib/errors';
 
@@ -16,7 +17,7 @@ import { ExternalServiceError, ValidationError } from '$lib/errors';
  * needs for `shape=image;image=<url>` and what `DrawioDocumentService` already
  * permits. No key, no account.
  */
-const ICON_ORIGIN = 'https://api.iconify.design';
+const ICON_ORIGIN = DIAGRAM_ICON_ORIGIN;
 const REQUEST_TIMEOUT_MS = 8000;
 // Provider request bounds: https://iconify.design/docs/api/search.html
 const PROVIDER_MIN_LIMIT = 32;

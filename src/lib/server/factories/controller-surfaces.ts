@@ -93,6 +93,10 @@ export const controllerSurfaces = {
 		executeDiagramRun: true,
 		resumeQueuedDiagramRun: true
 	},
+	previews: {
+		previewDiagram: true,
+		previewNote: true
+	},
 	diagramStudio: {
 		synchronize: true,
 		createDiagram: true,

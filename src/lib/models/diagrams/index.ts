@@ -62,6 +62,12 @@ interface TextSelection {
 
 export type DiagramKind = 'mermaid' | 'drawio';
 
+/**
+ * Where `search_icons` finds brand marks, each an SVG at `<origin>/<set>/<icon>.svg`. A diagram
+ * refers to one by this URL in its cell style, so whatever draws a diagram fetches from here.
+ */
+export const DIAGRAM_ICON_ORIGIN = 'https://api.iconify.design';
+
 interface DiagramBase {
 	readonly id: DiagramId;
 	readonly userId: UserId;
@@ -380,11 +386,18 @@ interface DiagramDocument {
 	readonly title?: string;
 }
 
+/**
+ * Where a new diagram came from. A conversation is provenance the diagram can reopen; an MCP
+ * host keeps its conversation to itself, so a diagram it creates has none to point back to.
+ */
+export type DiagramOrigin =
+	| { readonly kind: 'conversation'; readonly conversationId: ConversationId }
+	| { readonly kind: 'mcp_client' };
+
 export interface CreateDiagramInput extends DiagramDocument {
 	/** Required for the reason `CreateNoteInput.projectId` is: no default can honestly say where a diagram belongs. */
 	readonly projectId: ProjectId;
-	/** Provenance, so the diagram can reopen the conversation that drew it. */
-	readonly conversationId: ConversationId;
+	readonly origin: DiagramOrigin;
 }
 
 /**

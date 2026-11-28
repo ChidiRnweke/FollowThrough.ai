@@ -83,7 +83,7 @@ describe('Creating a diagram', () => {
 	const creating = () => ({
 		source: VALID_DRAWIO_XML,
 		projectId: testProjectId(),
-		conversationId: testConversationId()
+		origin: { kind: 'conversation' as const, conversationId: testConversationId() }
 	});
 
 	// It used to store nothing and hand the XML back for a canvas to show, so a
@@ -114,6 +114,20 @@ describe('Creating a diagram', () => {
 		await controller.createDiagram(creating());
 		await controller.createDiagram(creating());
 		expect(diagrams.diagrams).toHaveLength(2);
+	});
+
+	it('records the conversation that drew a diagram, and none for an MCP host', async () => {
+		const { controller, diagrams } = setup();
+		await controller.createDiagram(creating());
+		await controller.createDiagram({
+			source: VALID_DRAWIO_XML,
+			projectId: testProjectId(),
+			origin: { kind: 'mcp_client' }
+		});
+		expect(diagrams.diagrams.map((diagram) => diagram.conversationId)).toEqual([
+			testConversationId(),
+			undefined
+		]);
 	});
 
 	it('validates draw.io XML before storing it', async () => {
@@ -206,7 +220,7 @@ it('does not retain a newly created diagram when indexing fails', async () => {
 		.createDiagram({
 			source: VALID_DRAWIO_XML,
 			projectId: testProjectId(),
-			conversationId: testConversationId()
+			origin: { kind: 'conversation', conversationId: testConversationId() }
 		})
 		.then(
 			() => 'saved',

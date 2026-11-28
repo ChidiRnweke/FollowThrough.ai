@@ -4,7 +4,8 @@ import type {
 	AgentToolPolicy,
 	AgentToolset,
 	ConnectorAgentTool,
-	ConnectorToolBuild
+	ConnectorToolBuild,
+	McpTool
 } from '$lib/models/agent-tool-protocol';
 import type { ControllerFactory } from '$lib/server/factories/controller-factory';
 import { createAgentTools, createMcpTools } from './tools/definitions';
@@ -17,7 +18,7 @@ export type { AgentToolContext, McpToolContext } from '$lib/models/agent-tool-co
 /** The tool constructors the agent harness receives. */
 export interface AgentToolConstruction {
 	readonly tools: (context: AgentToolContext) => readonly AgentTool[];
-	readonly mcpTools: (context: McpToolContext) => readonly AgentTool[];
+	readonly mcpTools: (context: McpToolContext) => readonly McpTool[];
 	readonly connectorTools: (builds: readonly ConnectorToolBuild[]) => readonly ConnectorAgentTool[];
 	readonly toolset: (
 		tools: readonly AgentTool[],

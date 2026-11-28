@@ -53,12 +53,14 @@ export interface ToolCatalogEntry {
 	/** Concise intent language used only for semantic tool discovery. */
 	readonly retrievalText?: string;
 	/**
-	 * `app` for a tool whose whole effect lands in a surface of this application.
+	 * `app` for a tool whose whole effect lands in a surface of this application, such as
+	 * this conversation's canvas. These are not offered over MCP at all: an external host
+	 * has neither, so the tool could only ever fail there.
 	 *
-	 * These are not offered over MCP at all. An external host has no workbench, so
-	 * the tool's entire result would happen in a window the caller cannot see.
+	 * `mcp` for a tool only an MCP host is offered: its result carries pictures, which only
+	 * MCP content can (ADR 0054).
 	 */
-	readonly surface?: 'app';
+	readonly surface?: 'app' | 'mcp';
 }
 
 /**
@@ -88,7 +90,7 @@ export const TOOL_DESCRIPTIONS = [
 		name: 'sed',
 		classification: 'read',
 		description:
-			'Read an explicit inclusive line range from one virtual file. Use range kind "lines" with startLine/endLine or "to_end" with startLine. This tool is read-only and never clamps an invalid starting line or guesses a path.'
+			'Read an explicit inclusive line range from one virtual file, such as the rest of a note body get_note returned paged, before an edit_note. Use range kind "lines" with startLine/endLine or "to_end" with startLine. This tool is read-only and never clamps an invalid starting line or guesses a path.'
 	},
 	{
 		name: 'search',
@@ -158,14 +160,16 @@ export const TOOL_DESCRIPTIONS = [
 	{
 		name: 'create_note',
 		classification: 'mutation',
-		description: 'Create a note.'
+		retrievalText: 'create, write or draft a new note or document, with its content in one call',
+		description:
+			'Create a note, optionally with its full Markdown body in the same call. Pass markdown to write the note at once; there is no need to follow with save_note. Change it later with edit_note.'
 	},
 	{
 		name: 'save_note',
 		classification: 'mutation',
 		retrievalText: 'replace or rewrite an entire existing note body with complete markdown',
 		description:
-			'Replace a whole note body with Markdown. Pass only the noteId and complete desired Markdown body; use rename_note separately for the title. Use this only when the user asked for a full end-to-end rewrite or the note is empty and you are populating it. A request to tidy, refresh, polish, or improve an existing note is not a full rewrite: use edit_note and preserve every existing fact. This tool discards anything you leave out, so it is never the way to recover from a failed edit_note. Skill bodies have their own tools: use save_skill or edit_skill instead.'
+			'Replace a whole note body with Markdown. Pass only the noteId and complete desired Markdown body; use rename_note separately for the title. Use this only when the user asked for a full end-to-end rewrite. To write a new note, pass its body to create_note. A request to tidy, refresh, polish, or improve an existing note is not a full rewrite: use edit_note and preserve every existing fact. This tool discards anything you leave out, so it is never the way to recover from a failed edit_note. Skill bodies have their own tools: use save_skill or edit_skill instead.'
 	},
 	{
 		name: 'edit_note',
@@ -285,7 +289,8 @@ export const TOOL_DESCRIPTIONS = [
 	{
 		name: 'promote_diagram',
 		classification: 'proposal',
-		description: 'Propose converting a durable Mermaid diagram to draw.io for explicit review.'
+		description:
+			'Propose converting a stored Mermaid diagram, one made from a selection in a note, to draw.io for the user to review in the app. A ```mermaid block written into a note body is not a stored diagram and cannot be promoted. To make a new or styled draw.io diagram, use create_diagram.'
 	},
 	{
 		name: 'list_suggestions',
@@ -454,18 +459,32 @@ export const TOOL_DESCRIPTIONS = [
 	{
 		name: 'create_diagram',
 		classification: 'mutation',
-		surface: 'app',
 		description:
-			'Create a diagram in a project. Takes a projectId and uncompressed mxfile XML, and saves it as an unpublished working revision — the user approves the call first and publishes when they are ready. Send raw XML, never HTML-escaped: the source must start with a literal "<". Use edit_diagram to change one that already exists.',
+			'Create a draw.io diagram in a project. Takes a projectId and uncompressed mxfile XML, with any draw.io styling, and saves it as an unpublished working revision; the user publishes it when they are ready, and a document export needs that publish. Send raw XML, never HTML-escaped: the source must start with a literal "<". The result holds an embed line; insert it on its own line with edit_note to show the diagram in a note. Never paste the XML into a note. Use edit_diagram to change one that already exists.',
 		retrievalText: 'show render draw a diagram on the canvas for the user to look at'
 	},
 	{
 		name: 'edit_diagram',
 		classification: 'mutation',
-		surface: 'app',
 		description:
 			'Change an existing draw.io diagram. First call read_project_diagram for its verified id and file path, then sed that file for the exact mxfile XML. Send raw XML, never HTML-escaped: the source must start with a literal "<". The change is saved onto that diagram as a new working revision and appears in its tab; what the user has published does not change until they publish it. This is the only way to change a diagram — create_diagram makes a new one.',
 		retrievalText: 'revise change update an existing saved diagram'
+	},
+	{
+		name: 'preview_diagram',
+		classification: 'read',
+		surface: 'mcp',
+		description:
+			'See how a stored diagram renders: returns a PNG image of its current revision, draft included, beside a report that says whether that revision is published. Icons from search_icons are drawn; a picture linked from any other web address is left blank. Use it to check a diagram you created or edited before you tell the user it is done.',
+		retrievalText: 'see check look at view render a picture image of a diagram'
+	},
+	{
+		name: 'preview_note',
+		classification: 'read',
+		surface: 'mcp',
+		description:
+			'See how a note renders: lists every diagram, Mermaid block and widget the note embeds, in order, says whether each one shows, and returns a PNG image of each diagram. It also flags draw.io XML pasted as a code block, which the note shows as code. Use it to check a note after you add diagrams or widgets.',
+		retrievalText: 'check verify how a note looks renders its embedded diagrams and widgets'
 	},
 	{
 		name: 'read_canvas_diagram',

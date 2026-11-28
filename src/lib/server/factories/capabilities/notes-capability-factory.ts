@@ -26,6 +26,7 @@ import {
 } from '$lib/services/notes/lifecycle';
 import { NotePresentationService, type NotePresentation } from '$lib/services/notes/presentation';
 import { NoteReferenceService, type NoteReferences } from '$lib/services/notes/references';
+import { NoteEmbedService, type NoteEmbedInventory } from '$lib/services/notes/embeds';
 import {
 	NoteSectionNumberingService,
 	type NoteSectionNumbering
@@ -69,6 +70,7 @@ export interface NotesCapability {
 	readonly patchPreparation: NotePatchPreparation;
 	readonly revisionComparison: NoteRevisionComparison;
 	readonly references: NoteReferences;
+	readonly embeds: NoteEmbedInventory;
 	readonly textSearch: NoteTextSearch;
 	readonly sections: NoteSectionNumbering;
 	readonly creationRules: NoteCreationRules;
@@ -106,6 +108,7 @@ export const createNotesCapability = (
 		),
 		presentation: new NotePresentationService(),
 		references: new NoteReferenceService(),
+		embeds: new NoteEmbedService(),
 		textSearch: new NoteTextSearchService(),
 		sections: new NoteSectionNumberingService(),
 		creationRules: lifecycleRules,

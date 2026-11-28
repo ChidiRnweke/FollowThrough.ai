@@ -5,6 +5,7 @@ import type {
 	AgentToolCompletion,
 	AgentToolPlan,
 	AgentToolset,
+	McpTool,
 	McpToolSession
 } from '$lib/models/agent-tool-protocol';
 import type { AgentPayload } from '$lib/models/agent/payload';
@@ -30,8 +31,8 @@ export interface ToolCompletionRecorder {
 const catalog = new AgentToolCatalogService();
 const approval = new AgentToolApprovalRules();
 
-const permittedTools = (
-	tools: readonly AgentTool[],
+const permittedTools = <Tool extends McpTool>(
+	tools: readonly Tool[],
 	access: ToolAccessPolicy,
 	classifications?: readonly AgentTool['classification'][]
 ) =>
@@ -41,7 +42,7 @@ const permittedTools = (
 			(catalog.isLocked(tool.name) || access.isEnabled(tool.name))
 	);
 
-const planFor = (permitted: readonly AgentTool[], mode?: AgentExecutionMode): AgentToolPlan => {
+const planFor = (permitted: readonly McpTool[], mode?: AgentExecutionMode): AgentToolPlan => {
 	const names = permitted.map((tool) => tool.name);
 	return {
 		initial: FIRST_CLASS_TOOL_NAMES.filter((name) => names.includes(name)),
@@ -179,23 +180,16 @@ export const createMcpToolDefinitions = (
 	_tokens: TokenCounter,
 	controllers: ControllerFactory,
 	context: McpToolContext,
-	access: ToolAccessPolicy,
-	retriever: ToolRanking
+	access: ToolAccessPolicy
 ) => {
 	const tools = createMcpTools(controllers, context);
 	const open = (scope: McpScope): McpToolSession => {
 		const permitted = permittedTools(tools, access, scope === 'read' ? ['read'] : undefined);
+		const { initial, discoverable } = planFor(permitted);
 		return {
-			tools,
-			plan: planFor(permitted),
-			discover: (query, limit) =>
-				rank(
-					retriever,
-					permitted,
-					permitted.map((tool) => tool.name),
-					query,
-					limit
-				),
+			tools: [...initial, ...discoverable].flatMap((name) =>
+				permitted.filter((tool) => tool.name === name)
+			),
 			failed: (value) => readToolOutput(value).kind !== 'success'
 		};
 	};

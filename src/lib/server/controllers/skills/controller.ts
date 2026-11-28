@@ -8,7 +8,7 @@ import type { ProjectChoiceRules } from '$lib/services/projects/rules';
 import type { WorkspaceCommandRules } from '$lib/services/workspace/commands';
 
 import { NotFoundError, StaleRevisionError, ValidationError } from '$lib/errors';
-import type { CreateNoteInput, Note, NoteId, NoteRevision } from '$lib/models/notes';
+import type { Note, NoteCreation, NoteId, NoteRevision } from '$lib/models/notes';
 import type { ProjectId, WithProjectChoice } from '$lib/models/projects';
 import type {
 	CreateSkillFromSelectionInput,
@@ -183,7 +183,7 @@ export class Skills implements SkillsController {
 		});
 		return { view, instructions: this.dependencies.markdown.write(view.skill.note.document) };
 	}
-	private async createSkillNote(input: CreateNoteInput): Promise<Note> {
+	private async createSkillNote(input: NoteCreation): Promise<Note> {
 		const facts = await this.dependencies.noteCreation.creationFacts(input);
 		const decision = this.dependencies.noteCreationRules.decideCreation(
 			{

@@ -9,6 +9,16 @@ import type { Suggestion } from '$lib/models/suggestions';
 import type { Todo } from '$lib/models/todos';
 import type { User } from '$lib/models/identity';
 import type { AgentFileWindow } from '$lib/models/agent-files';
+import type { DiagramWriteOutput } from '$lib/models/diagrams';
+import type {
+	DiagramPreview,
+	DiagramPreviewOutcome,
+	NotePreview,
+	NotePreviewEntry,
+	PreviewImage
+} from '$lib/models/previews';
+import type { RenderedResult } from '$lib/models/agent-tool-protocol';
+import type { AgentPayloadObject } from '$lib/models/agent/payload';
 import type { WorkspaceMemoryCounts } from '$lib/server/controllers/workspace/controller';
 
 /**
@@ -309,6 +319,27 @@ export const exportSettings = <Input extends { readonly projectId: ProjectId }>(
 };
 
 /**
+ * Creating saves the diagram in its project; only a reviewed note edit shows it in a note
+ * (ADR 0003), so the result hands back the embed line and names that edit, as
+ * {@link createdWidget} does.
+ */
+export const createdDiagram = (output: DiagramWriteOutput) => {
+	// Single quotes, for the reason `createdWidget` gives.
+	const embed = `:::drawio {diagramId='${output.diagramId}'} :::`;
+	return {
+		...output,
+		embed,
+		nextActions: [
+			{
+				tool: 'edit_note' as const,
+				reason:
+					'If the user asked for the diagram in a note, insert the embed line on its own line in that note before you finish.'
+			}
+		]
+	};
+};
+
+/**
  * Creating saves the widget in the project; only a reviewed note edit shows it in a note
  * (ADR 0003), so the result names that edit rather than performing it.
  */
@@ -337,5 +368,99 @@ export const createdWidget = (
 							'If the user asked for the widget in a note, insert the embed line on its own line in that note before you finish.'
 					}
 		]
+	};
+};
+
+/** One drawing's place in a report: the image it became, by position, or why it did not. */
+const drawing = (
+	outcome: DiagramPreviewOutcome,
+	images: PreviewImage[]
+): { status: 'render_failed'; message: string } | { status: 'rendered'; image: number } => {
+	if (outcome.kind === 'failure')
+		return { status: 'render_failed' as const, message: outcome.message };
+	images.push(outcome.image);
+	return { status: 'rendered' as const, image: images.length };
+};
+
+/** A diagram preview as an MCP host reads it: the report, and the one image it names. */
+export const diagramPreviewResult = (preview: DiagramPreview): RenderedResult => {
+	const images: PreviewImage[] = [];
+	return {
+		report: {
+			diagramId: preview.diagramId,
+			kind: preview.kind,
+			...(preview.title ? { title: preview.title } : {}),
+			...(preview.kind === 'drawio' ? { published: preview.published } : {}),
+			...drawing(preview.outcome, images)
+		},
+		images
+	};
+};
+
+const EMBED_ADVICE = {
+	unavailable:
+		'Nothing shows here: the id names no diagram or widget in this note’s project. Replace the embed with one a create tool returned, using edit_note.',
+	trashed:
+		'Nothing shows here: the embedded item is in the trash. Ask the user before restoring it.',
+	unidentified:
+		'Nothing shows here: the embed names no valid id. Replace it with the embed line a create tool returned, using edit_note.',
+	codeBlock:
+		'This shows as code, not as a diagram. Pass the XML to create_diagram, then replace this code block with the embed line it returns, using edit_note.'
+} as const;
+
+const noteEntry = (entry: NotePreviewEntry, images: PreviewImage[]): AgentPayloadObject => {
+	switch (entry.kind) {
+		case 'drawio': {
+			const { resolution } = entry;
+			if (resolution.kind !== 'drawn')
+				return {
+					kind: 'drawio',
+					diagramId: entry.diagramId,
+					status: resolution.kind,
+					advice: EMBED_ADVICE[resolution.kind]
+				};
+			return {
+				kind: 'drawio',
+				diagramId: entry.diagramId,
+				...(resolution.title ? { title: resolution.title } : {}),
+				published: resolution.published,
+				...drawing(resolution.outcome, images)
+			};
+		}
+		case 'mermaid':
+			return { kind: 'mermaid', ...drawing(entry.outcome, images) };
+		case 'widget':
+			return entry.outcome.kind === 'resolved'
+				? { kind: 'widget', widgetId: entry.widgetId, status: 'shown', title: entry.outcome.title }
+				: {
+						kind: 'widget',
+						widgetId: entry.widgetId,
+						status: entry.outcome.kind,
+						advice: EMBED_ADVICE[entry.outcome.kind]
+					};
+		case 'unidentified_embed':
+			return { kind: entry.embed, status: 'unidentified', advice: EMBED_ADVICE.unidentified };
+		case 'drawio_code_block':
+			return {
+				kind: 'code_block',
+				...(entry.language ? { language: entry.language } : {}),
+				status: 'shows_as_code',
+				advice: EMBED_ADVICE.codeBlock
+			};
+	}
+};
+
+/** A note preview as an MCP host reads it: each embed in order, naming its image by position. */
+export const notePreviewResult = (preview: NotePreview): RenderedResult => {
+	const images: PreviewImage[] = [];
+	const embeds = preview.entries.map((entry) => noteEntry(entry, images));
+	return {
+		report: {
+			noteId: preview.noteId,
+			title: preview.title,
+			embeds,
+			images: images.length
+		},
+		images
 	};
 };

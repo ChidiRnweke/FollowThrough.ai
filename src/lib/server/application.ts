@@ -425,6 +425,14 @@ export function createApplication(
 			canvasSource: diagramCapability.canvasSource,
 			now
 		},
+		previews: {
+			noteReader: notes.library,
+			diagramReader: diagrams,
+			widgetReader: widgets.reader,
+			embeds: noteCapability.embeds,
+			renderer: deliverables.diagramRenderer,
+			mermaidThemes: deliverables.mermaidThemes
+		},
 		suggestions: {
 			todoCreationRules: todoCapability.creationRules,
 			suggestionPresentation: suggestionCapability.presentation,
