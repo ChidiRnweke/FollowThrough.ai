@@ -279,7 +279,34 @@ const validateDrawioXml = (source: string): string => {
 	}
 };
 
-const safeSvgUrl = (value: string): boolean => value.trim().startsWith('#');
+/**
+ * A picture an `<image>` carries inline, as draw.io's export writes it when it embeds images.
+ * Even an embedded SVG cannot run script here: a stored preview is only ever shown through an
+ * `<img>` (`safe-svg-preview.svelte`) or rasterized through one (`diagram-rendering.ts`), and an
+ * SVG drawn as an image runs no script and loads nothing.
+ */
+const EMBEDDED_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=\s]*$/i;
+
+/**
+ * Whether a preview may keep an attribute. A reference may point inside the SVG, or be the
+ * picture an `<image>` embeds; it never names anything to fetch. No other value may carry a
+ * script, a `data:` payload or an outside address.
+ */
+const safeSvgAttribute = (element: Element, name: string, value: string): boolean => {
+	if (name.startsWith('on')) return false;
+	if (URL_ATTRIBUTES.has(name))
+		return (
+			value.trim().startsWith('#') ||
+			(element.nodeName.toLowerCase() === 'image' &&
+				name !== 'src' &&
+				EMBEDDED_IMAGE.test(value.trim()))
+		);
+	return !(
+		/\b(?:javascript|vbscript|data)\s*:/i.test(value) ||
+		/url\s*\(\s*['"]?(?!#)/i.test(value) ||
+		/@import|expression\s*\(/i.test(value)
+	);
+};
 
 const purifierWindow = (window: JSDOM['window']): WindowLike => ({
 	DocumentFragment: window.DocumentFragment,
@@ -312,19 +339,9 @@ const sanitizeDrawioSvg = (source: string): string => {
 			if (document.documentElement.nodeName.toLowerCase() !== 'svg')
 				throw new ValidationError('The preview must be an SVG document.');
 			for (const element of Array.from(document.querySelectorAll('*'))) {
-				for (const attribute of Array.from(element.attributes)) {
-					const name = attribute.name.toLowerCase();
-					const value = attribute.value;
-					if (name.startsWith('on')) element.removeAttribute(attribute.name);
-					else if (URL_ATTRIBUTES.has(name) && !safeSvgUrl(value))
+				for (const attribute of Array.from(element.attributes))
+					if (!safeSvgAttribute(element, attribute.name.toLowerCase(), attribute.value))
 						element.removeAttribute(attribute.name);
-					else if (
-						/\b(?:javascript|vbscript|data)\s*:/i.test(value) ||
-						/url\s*\(\s*['"]?(?!#)/i.test(value) ||
-						/@import|expression\s*\(/i.test(value)
-					)
-						element.removeAttribute(attribute.name);
-				}
 			}
 			return document.documentElement.outerHTML;
 		} finally {

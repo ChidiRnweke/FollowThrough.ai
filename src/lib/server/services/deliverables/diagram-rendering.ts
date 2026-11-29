@@ -61,6 +61,27 @@ export interface DiagramPreviewRendering {
 	): Promise<T>;
 }
 
+/**
+ * Where a preview may fetch from. `icons` is where `search_icons` points; `drawio` is where
+ * draw.io's viewer finds `img/lib/…` pictures and the stencil files of `mxgraph.*` shapes.
+ */
+export interface PreviewOrigins {
+	readonly icons: string;
+	readonly drawio: { readonly images: string; readonly stencils: string };
+}
+
+/**
+ * What one page loads and may reach. `reachable` holds URL prefixes, not origins: draw.io's
+ * stencil origin also serves an open proxy, and a diagram must not reach an address of its
+ * author's choosing through it.
+ */
+interface CanvasSetup {
+	readonly mermaid: MermaidRenderConfig;
+	readonly reachable: readonly string[];
+	/** The viewer's own path settings, which it reads from the page before it loads. */
+	readonly viewerPaths: { readonly DRAWIO_BASE_URL: string; readonly STENCIL_PATH: string };
+}
+
 /** How long one export or preview may draw, browser start included. */
 const RENDER_BUDGET_MS = 30_000;
 
@@ -74,18 +95,21 @@ const DRAWIO_VIEWER = () => resolve(process.cwd(), 'assets/drawio/viewer-static.
 type DrawingKind = 'mermaid' | 'drawio' | 'svg';
 
 /** What a page loads, once, before it first draws each kind. */
-const RENDERERS: Readonly<
-	Record<DrawingKind, (page: Page, config: MermaidRenderConfig) => Promise<void>>
-> = {
-	mermaid: async (page, config) => {
-		await page.addScriptTag({ path: require.resolve('mermaid/dist/mermaid.js') });
-		await page.evaluate((configuration) => window.mermaid.initialize(configuration), config);
-	},
-	drawio: async (page) => {
-		await page.addScriptTag({ path: DRAWIO_VIEWER() });
-	},
-	svg: () => Promise.resolve()
-};
+const RENDERERS: Readonly<Record<DrawingKind, (page: Page, setup: CanvasSetup) => Promise<void>>> =
+	{
+		mermaid: async (page, setup) => {
+			await page.addScriptTag({ path: require.resolve('mermaid/dist/mermaid.js') });
+			await page.evaluate(
+				(configuration) => window.mermaid.initialize(configuration),
+				setup.mermaid
+			);
+		},
+		drawio: async (page, setup) => {
+			await page.evaluate((paths) => Object.assign(window, paths), setup.viewerPaths);
+			await page.addScriptTag({ path: DRAWIO_VIEWER() });
+		},
+		svg: () => Promise.resolve()
+	};
 
 /** The page ready to draw `kind`. Its failures are this server's, never a source's. */
 type Canvas = (kind: DrawingKind) => Promise<Page>;
@@ -113,8 +137,8 @@ const stopped = (signal: AbortSignal) =>
 	);
 
 /**
- * A disposable page with no account session. It may GET from the `reachable` origins and
- * nothing else.
+ * A disposable page with no account session. It may GET what starts with a `reachable` prefix
+ * and nothing else.
  */
 const openPage = async (reachable: readonly string[]): Promise<OpenPage> => {
 	const browser = await chromium.launch({
@@ -130,7 +154,8 @@ const openPage = async (reachable: readonly string[]): Promise<OpenPage> => {
 		const page = await browser.newPage({ deviceScaleFactor: 2, serviceWorkers: 'block' });
 		await page.route('**/*', (route) => {
 			const request = route.request();
-			return request.method() === 'GET' && reachable.includes(new URL(request.url()).origin)
+			return request.method() === 'GET' &&
+				reachable.some((prefix) => request.url().startsWith(prefix))
 				? route.continue()
 				: route.abort('blockedbyclient');
 		});
@@ -150,13 +175,13 @@ const openPage = async (reachable: readonly string[]): Promise<OpenPage> => {
 
 /**
  * Draws stored mxfile XML to SVG with draw.io's own viewer, the way the app's embed would.
- * An `<img>` never loads what an SVG refers to, so each icon from the icon origin becomes a
- * data URI first, within the time icon search allows that origin. A picture from anywhere else
- * stays undrawn: this server fetches only from the one origin its own icon search names.
+ * An `<img>` never loads what an SVG refers to, so each picture the page may reach becomes a
+ * data URI first, within the time icon search allows the icon origin. A picture from anywhere
+ * else stays undrawn: this server fetches only what icon search and draw.io itself name.
  */
-const drawioSvg = (page: Page, xml: string, iconOrigin: string): Promise<string> =>
+const drawioSvg = (page: Page, xml: string, reachable: readonly string[]): Promise<string> =>
 	page.evaluate(
-		async ({ xml, iconOrigin, iconTimeout }) => {
+		async ({ xml, reachable, iconTimeout }) => {
 			const model = window.mxUtils.parseXml(xml).getElementsByTagName('mxGraphModel')[0];
 			if (!model) throw new Error('The draw.io XML has no mxGraphModel to draw');
 			const scratch = document.createElement('div');
@@ -190,7 +215,9 @@ const drawioSvg = (page: Page, xml: string, iconOrigin: string): Promise<string>
 				await Promise.all(
 					Array.from(svg.getElementsByTagName('image')).flatMap((image) => {
 						const href = image.getAttributeNS(xlink, 'href') ?? image.getAttribute('href');
-						return href?.startsWith(`${iconOrigin}/`) ? [inline(image, href)] : [];
+						return href && reachable.some((prefix) => href.startsWith(prefix))
+							? [inline(image, href)]
+							: [];
 					})
 				);
 				return window.mxUtils.getXml(svg);
@@ -198,7 +225,7 @@ const drawioSvg = (page: Page, xml: string, iconOrigin: string): Promise<string>
 				scratch.remove();
 			}
 		},
-		{ xml, iconOrigin, iconTimeout: DIAGRAM_ICON_TIMEOUT_MS }
+		{ xml, reachable, iconTimeout: DIAGRAM_ICON_TIMEOUT_MS }
 	);
 
 /** Draws one Mermaid or SVG source into the page and captures it at the page's device scale. */
@@ -264,8 +291,7 @@ const draw = async (
 
 /** Renders diagram sources in a disposable browser with no account session. */
 export class DiagramRenderingService implements DiagramRasterization, DiagramPreviewRendering {
-	/** `iconOrigin` is where diagram icons are served: the one origin a preview may fetch from. */
-	constructor(private readonly iconOrigin: string) {}
+	constructor(private readonly origins: PreviewOrigins) {}
 
 	async render(
 		sources: readonly ExportDiagramSource[],
@@ -274,8 +300,7 @@ export class DiagramRenderingService implements DiagramRasterization, DiagramPre
 		try {
 			// An export draws Mermaid and saved SVG, which name nothing to fetch, so it reaches no network.
 			return await this.withCanvas(
-				config,
-				[],
+				this.setup(config, []),
 				AbortSignal.timeout(RENDER_BUDGET_MS),
 				async (canvas) => {
 					const rasters = new Map<string, ExportDiagramRaster>();
@@ -299,10 +324,14 @@ export class DiagramRenderingService implements DiagramRasterization, DiagramPre
 		signal: AbortSignal,
 		work: (draw: DrawPreview) => Promise<T>
 	): Promise<T> {
-		// draw.io XML names its icons by URL, so a preview may fetch them from the icon origin.
+		// draw.io XML names its icons and stencils, so a preview may fetch exactly those.
+		const setup = this.setup(config, [
+			`${this.origins.icons}/`,
+			`${this.origins.drawio.images}/img/lib/`,
+			`${this.origins.drawio.stencils}/stencils/`
+		]);
 		return this.withCanvas(
-			config,
-			[this.iconOrigin],
+			setup,
 			AbortSignal.any([signal, AbortSignal.timeout(RENDER_BUDGET_MS)]),
 			(canvas) =>
 				work(async (source) => {
@@ -312,7 +341,7 @@ export class DiagramRenderingService implements DiagramRasterization, DiagramPre
 							page,
 							source.kind === 'mermaid'
 								? source
-								: { kind: 'svg', source: await drawioSvg(page, source.xml, this.iconOrigin) }
+								: { kind: 'svg', source: await drawioSvg(page, source.xml, setup.reachable) }
 						);
 						return { kind: 'rendered', image: { pngBase64: png.toString('base64'), ...size } };
 					} catch (error) {
@@ -326,13 +355,24 @@ export class DiagramRenderingService implements DiagramRasterization, DiagramPre
 		);
 	}
 
+	/** A page that may reach `reachable`, with the viewer pointed at the configured draw.io origins. */
+	private setup(mermaid: MermaidRenderConfig, reachable: readonly string[]): CanvasSetup {
+		return {
+			mermaid,
+			reachable,
+			viewerPaths: {
+				DRAWIO_BASE_URL: this.origins.drawio.images,
+				STENCIL_PATH: `${this.origins.drawio.stencils}/stencils`
+			}
+		};
+	}
+
 	/**
 	 * Lends `work` a canvas for one operation and closes it once `work` settles or `stop` aborts.
 	 * The page opens on the first drawing, so an operation with nothing to draw starts no browser.
 	 */
 	private async withCanvas<T>(
-		config: MermaidRenderConfig,
-		reachable: readonly string[],
+		setup: CanvasSetup,
 		stop: AbortSignal,
 		work: (canvas: Canvas) => Promise<T>
 	): Promise<T> {
@@ -340,8 +380,8 @@ export class DiagramRenderingService implements DiagramRasterization, DiagramPre
 		const session: { opened?: Promise<OpenPage> } = {};
 		const loaded = new Map<DrawingKind, Promise<void>>();
 		const canvas: Canvas = async (kind) => {
-			const { page } = await (session.opened ??= openPage(reachable));
-			const loading = loaded.get(kind) ?? RENDERERS[kind](page, config);
+			const { page } = await (session.opened ??= openPage(setup.reachable));
+			const loading = loaded.get(kind) ?? RENDERERS[kind](page, setup);
 			loaded.set(kind, loading);
 			await loading;
 			return page;

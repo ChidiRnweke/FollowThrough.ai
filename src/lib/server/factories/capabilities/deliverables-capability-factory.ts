@@ -1,4 +1,4 @@
-import { DIAGRAM_ICON_ORIGIN } from '$lib/models/diagrams';
+import { DIAGRAM_ICON_ORIGIN, DRAWIO_ASSET_ORIGINS } from '$lib/models/diagrams';
 import { tracedService } from '$lib/server/infrastructure/telemetry/service-boundary';
 import type { DateTime } from '$lib/models/workspace';
 import type { ActorContext } from '$lib/models/identity';
@@ -109,7 +109,7 @@ export const createDeliverablesCapability = (
 		prepareExport: new ExportPreparationService(),
 		diagramRenderer: tracedService(
 			'DiagramRenderingService',
-			new DiagramRenderingService(DIAGRAM_ICON_ORIGIN)
+			new DiagramRenderingService({ icons: DIAGRAM_ICON_ORIGIN, drawio: DRAWIO_ASSET_ORIGINS })
 		),
 		mermaidThemes: new MermaidThemeService(),
 		widgetExports: new WidgetExportService(),

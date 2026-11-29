@@ -68,6 +68,16 @@ export type DiagramKind = 'mermaid' | 'drawio';
  */
 export const DIAGRAM_ICON_ORIGIN = 'https://api.iconify.design';
 
+/**
+ * Where draw.io finds what a diagram names but does not carry: the `img/lib/…` pictures its
+ * built-in libraries draw, and the stencil files behind `mxgraph.*` shapes. These are the
+ * defaults of the viewer vendored in `assets/drawio/`, so a preview draws them as the editor does.
+ */
+export const DRAWIO_ASSET_ORIGINS = {
+	images: 'https://app.diagrams.net',
+	stencils: 'https://viewer.diagrams.net'
+} as const;
+
 /** How long one request to the icon origin may take, whether it searches or fetches an icon. */
 export const DIAGRAM_ICON_TIMEOUT_MS = 8000;
 
