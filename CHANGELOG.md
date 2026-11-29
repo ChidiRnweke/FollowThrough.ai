@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.9.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.8.1...v6.9.0) (2026-11-28)
+
+
+### Features
+
+* **mcp:** let mcp hosts write whole notes, draw draw.io diagrams and preview them ([#527](https://github.com/ChidiRnweke/FollowThrough.ai/issues/527)) ([348d97c](https://github.com/ChidiRnweke/FollowThrough.ai/commit/348d97c46bc622733b24c911f19468d4fc401f1b))
+
 ## [6.8.1](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.8.0...v6.8.1) (2026-11-16)
 
 
