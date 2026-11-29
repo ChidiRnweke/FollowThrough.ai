@@ -1,3 +1,37 @@
+<script module lang="ts">
+	/** Where the editor is in the load → edit → commit cycle. */
+	export type DrawioPhase = 'loading' | 'ready' | 'exporting' | 'saving' | 'saved' | 'failed';
+
+	/** What a host needs to drive the editor from its own header. */
+	export interface DrawioControl {
+		commit(): void;
+		review(): void;
+		retry(): void;
+		replace(xml: string): void;
+		/** Clear a resolved persistence failure once the host has saved the current canvas. */
+		acknowledge(): void;
+	}
+
+	/** A failure during the load leaves draw.io's own empty page; one during a save leaves the diagram. */
+	export type DrawioFailureStage = 'load' | 'save';
+
+	export type DrawioStatus =
+		| { readonly phase: Exclude<DrawioPhase, 'failed'>; readonly modified: boolean }
+		| {
+				readonly phase: 'failed';
+				readonly modified: boolean;
+				readonly failure: string;
+				readonly stage: DrawioFailureStage;
+		  };
+
+	/**
+	 * Whether the editor shows the diagram. Until draw.io has loaded it, or after the load failed,
+	 * the canvas is draw.io's own empty page, and publishing it would store that page.
+	 */
+	export const showsDiagram = (status: DrawioStatus): boolean =>
+		status.phase !== 'loading' && !(status.phase === 'failed' && status.stage === 'load');
+</script>
+
 <script lang="ts">
 	import { userFacingMessage } from '$lib/errors';
 	import { untrack } from 'svelte';
@@ -12,23 +46,6 @@
 		type DrawioExportReason
 	} from '$lib/client/diagrams/drawio/embed-adapter';
 	import { drawioConfig, readPalette } from '$lib/client/diagrams/drawio/theme';
-
-	/** Where the editor is in the load → edit → commit cycle. */
-	export type DrawioPhase = 'loading' | 'ready' | 'exporting' | 'saving' | 'saved' | 'failed';
-
-	/** What a host needs to drive the editor from its own header. */
-	export interface DrawioControl {
-		commit(): void;
-		review(): void;
-		retry(): void;
-		replace(xml: string): void;
-		/** Clear a resolved persistence failure once the host has saved the current canvas. */
-		acknowledge(): void;
-	}
-
-	export type DrawioStatus =
-		| { readonly phase: Exclude<DrawioPhase, 'failed'>; readonly modified: boolean }
-		| { readonly phase: 'failed'; readonly modified: boolean; readonly failure: string };
 
 	let {
 		xml,
@@ -78,6 +95,7 @@
 	let adapter: DrawioEmbedAdapter | undefined;
 	let phase = $state<DrawioPhase>('loading');
 	let failure = $state('');
+	let failureStage = $state<DrawioFailureStage>('save');
 	let modified = $state(false);
 	let editGeneration = 0;
 	let documentGeneration = 0;
@@ -107,7 +125,13 @@
 	 * effect that depended on it would call itself forever.
 	 */
 	function report(): void {
-		onstatus?.(phase === 'failed' ? { phase, modified, failure } : { phase, modified });
+		onstatus?.(status());
+	}
+
+	function status(): DrawioStatus {
+		return phase === 'failed'
+			? { phase, modified, failure, stage: failureStage }
+			: { phase, modified };
 	}
 
 	/**
@@ -209,6 +233,7 @@
 			},
 			onFailure: (message) => {
 				failure = message;
+				failureStage = phase === 'loading' ? 'load' : 'save';
 				phase = 'failed';
 				report();
 			}
@@ -254,13 +279,19 @@
 		} catch (error) {
 			if (document !== documentGeneration || persistence !== persistenceGeneration) return;
 			failure = userFacingMessage(error, 'The diagram could not be saved.');
+			failureStage = 'save';
 			phase = 'failed';
 		}
 		report();
 	}
 
+	/** Whether the editor shows the diagram and is free to export it. */
+	function exportable(): boolean {
+		return showsDiagram(status()) && phase !== 'exporting' && phase !== 'saving';
+	}
+
 	function commit(): void {
-		if (!adapter || phase === 'exporting' || phase === 'saving') return;
+		if (!adapter || !exportable()) return;
 		phase = 'exporting';
 		failure = '';
 		report();
@@ -268,7 +299,7 @@
 	}
 
 	function review(): void {
-		if (!adapter || phase === 'exporting' || phase === 'saving') return;
+		if (!adapter || !exportable()) return;
 		reviewing = true;
 		adapter.requestExport('review');
 	}

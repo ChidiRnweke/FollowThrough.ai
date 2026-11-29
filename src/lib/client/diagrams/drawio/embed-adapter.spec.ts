@@ -56,6 +56,12 @@ const setup = () => {
 	return { adapter, port, exports, failures, exits, autosaves };
 };
 
+/** draw.io's handshake: it asks for the document, then confirms it shows it. */
+const loaded = (port: FakeDrawioPort): void => {
+	port.emit({ event: 'init' });
+	port.emit({ event: 'load' });
+};
+
 /**
  * An export leaves the message handler asynchronously: a compressed diagram body
  * has to be inflated before it can be handed on, so the callback lands a task
@@ -66,6 +72,7 @@ const exported = (): Promise<void> => new Promise((resolve) => setTimeout(resolv
 describe('Safe draw.io iframe messaging invariants', () => {
 	it('discards decoded autosave content after replacing the document', async () => {
 		const { adapter, port, autosaves } = setup();
+		loaded(port);
 		port.emit({ event: 'autosave', xml: '<mxfile><diagram/></mxfile>' });
 		adapter.start({ xml: '<mxfile/>' });
 		await exported();
@@ -93,6 +100,7 @@ describe('Safe draw.io iframe messaging invariants', () => {
 			}
 		});
 		adapter.start({ xml: '<mxfile/>' });
+		loaded(port);
 		port.emit({ event: 'autosave', xml: '<mxfile/>' });
 		await exported();
 		expect(failures).toEqual(['Persistence failed']);
@@ -122,9 +130,31 @@ describe('Safe draw.io iframe messaging invariants', () => {
 
 	it('hands autosaved XML to the host', async () => {
 		const { port, autosaves } = setup();
+		loaded(port);
 		port.emit({ event: 'autosave', xml: '<mxfile><diagram/></mxfile>' });
 		await exported();
 		expect(autosaves).toEqual(['<mxfile><diagram/></mxfile>']);
+	});
+
+	// Until draw.io confirms the load, its canvas is its own empty page. Saving that page stored a
+	// blank over a published diagram in production (2026-11-29).
+	it('passes on no autosave or save while draw.io still shows its own empty page', async () => {
+		const { port, autosaves, exports } = setup();
+		port.emit({ event: 'init' });
+		port.emit({ event: 'autosave', xml: '<mxfile><diagram/></mxfile>' });
+		port.emit({ event: 'save', xml: '<mxfile><diagram/></mxfile>' });
+		port.emit({ event: 'export', data: 'data:image/svg+xml,%3Csvg%2F%3E' });
+		await exported();
+		expect({ autosaves, exports }).toEqual({ autosaves: [], exports: [] });
+	});
+
+	it('passes on no autosave after draw.io fails to load the diagram', async () => {
+		const { port, autosaves } = setup();
+		port.emit({ event: 'init' });
+		port.emit({ event: 'load', error: 'Could not load diagram' });
+		port.emit({ event: 'autosave', xml: '<mxfile><diagram/></mxfile>' });
+		await exported();
+		expect(autosaves).toEqual([]);
 	});
 
 	it('ignores messages from the wrong origin', () => {
@@ -170,6 +200,7 @@ describe('Safe draw.io iframe messaging invariants', () => {
 
 	it('exports the XML from an explicit editor save event', async () => {
 		const { port, exports } = setup();
+		loaded(port);
 		port.emit({ event: 'save', xml: '<mxfile><diagram/></mxfile>' });
 		port.emit({
 			event: 'export',

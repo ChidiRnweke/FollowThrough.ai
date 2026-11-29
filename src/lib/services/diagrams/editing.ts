@@ -5,10 +5,11 @@ import {
 	type DiagramEtag,
 	type DiagramRevisionChange,
 	type DiagramRevisionWrite,
-	type DrawioDiagram
+	type DrawioDiagram,
+	type DrawnCells
 } from '$lib/models/diagrams';
 import type { DateTime } from '$lib/models/workspace';
-import { StaleRevisionError, UnsupportedDiagramOperationError, ValidationError } from '$lib/errors';
+import { StaleRevisionError, ValidationError } from '$lib/errors';
 
 /** A completed identical diagram write can be retried against its original base. */
 function decideDiagramRevision(
@@ -40,19 +41,26 @@ function decideDiagramRevision(
 	};
 }
 
+/**
+ * An empty page never replaces a drawing. Nothing on an empty page shows what it replaced, and a
+ * working revision keeps no history, so the drawing would be gone without a trace.
+ */
+const ERASES_DRAWING =
+	'An empty page cannot replace this diagram. Undo the change, or move the diagram to the trash.';
+
 function prepareDiagramWrite(
-	current: Diagram,
+	current: DrawioDiagram,
 	change: DiagramRevisionChange,
 	baseEtag: DiagramEtag,
-	timestamp: DateTime
+	timestamp: DateTime,
+	drawn: DrawnCells
 ):
 	| { readonly kind: 'unchanged'; readonly diagram: DrawioDiagram }
 	| { readonly kind: 'write'; readonly write: DiagramRevisionWrite } {
 	if (!baseEtag.startsWith(`diagram:${current.id}:r`))
 		throw new ValidationError('The base ETag does not describe this diagram');
-	if (current.kind !== 'drawio')
-		throw new UnsupportedDiagramOperationError('Only draw.io diagrams can be edited here');
 	if (current.archivedAt) throw new ValidationError('Archived diagrams cannot be edited');
+	if (drawn.before > 0 && drawn.after === 0) throw new ValidationError(ERASES_DRAWING);
 	let changed: DrawioDiagram;
 	switch (change.kind) {
 		case 'rename': {
@@ -117,11 +125,13 @@ export interface DiagramEditingRules {
 		},
 		current: { readonly currentRevision: number; readonly publishedRevision: number }
 	): DiagramRevisionDecision;
+	/** `drawn` counts what the diagram draws now and after `change`. */
 	prepare(
-		current: Diagram,
+		current: DrawioDiagram,
 		change: DiagramRevisionChange,
 		baseEtag: DiagramEtag,
-		timestamp: DateTime
+		timestamp: DateTime,
+		drawn: DrawnCells
 	): DiagramWriteDecision;
 }
 function decideDiagramTrash(
@@ -185,12 +195,13 @@ export class DiagramRuleService implements DiagramRules {
 		return decideDiagramRevision(command, current);
 	}
 	prepare(
-		current: Diagram,
+		current: DrawioDiagram,
 		change: DiagramRevisionChange,
 		baseEtag: DiagramEtag,
-		timestamp: DateTime
+		timestamp: DateTime,
+		drawn: DrawnCells
 	): DiagramWriteDecision {
-		return prepareDiagramWrite(current, change, baseEtag, timestamp);
+		return prepareDiagramWrite(current, change, baseEtag, timestamp, drawn);
 	}
 	decide(
 		action: 'archive' | 'restore' | 'delete',

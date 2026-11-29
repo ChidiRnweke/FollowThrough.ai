@@ -4,6 +4,7 @@ import {
 	DiagramStudio,
 	type DiagramStudioDependencies
 } from '$lib/server/controllers/diagram-studio/controller';
+import type { DrawioDocuments } from '$lib/server/services/diagrams/drawio';
 import { DiagramLibraryService } from '$lib/server/services/diagrams/library';
 import { DiagramRuleService } from '$lib/services/diagrams/editing';
 import { DiagramLabelPresentationService } from '$lib/services/diagrams/labels';
@@ -25,7 +26,15 @@ import { capabilityDependencies } from '$lib/testing/workspace/fakes/dependency-
 import { InMemoryTransactionRunner } from '$lib/testing/workspace/fakes/in-memory-transaction';
 import { noteBuilder } from '$lib/testing/workspace/fixtures/domain-builders';
 
-export const diagramRevisionFixture = () => {
+/** Sources the revision specs write, which need no real draw.io document. */
+const acceptingDrawio: DrawioDocuments = {
+	validate: (source) => source,
+	read: () => ['labels'],
+	sanitize: (svg) => svg,
+	drawnCells: () => 1
+};
+
+export const diagramRevisionFixture = (drawio: DrawioDocuments = acceptingDrawio) => {
 	const sourceNotes = new InMemoryNoteContent(testActor());
 	sourceNotes.notes = [noteBuilder()];
 	const diagrams = new InMemoryDiagramRepository(testActor());
@@ -50,7 +59,7 @@ export const diagramRevisionFixture = () => {
 			now: () => drawioBuilder().createdAt,
 			transactionRunner: new InMemoryTransactionRunner([diagrams, index]),
 			diagramIndexer: index,
-			drawio: { validate: (source) => source, read: () => ['labels'], sanitize: (svg) => svg },
+			drawio,
 			diagramLabelPresentation: new DiagramLabelPresentationService()
 		})
 	);

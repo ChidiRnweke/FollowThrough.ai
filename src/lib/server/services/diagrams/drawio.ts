@@ -335,6 +335,19 @@ const sanitizeDrawioSvg = (source: string): string => {
 	}
 };
 
+/**
+ * Every cell but the root and its layers draws something. The root has no parent and each layer's
+ * parent is the root, `0`; a shape, an edge or the cell inside a labelled `object` has another.
+ */
+const countDrawnCells = (source: string): number => {
+	const dom = parseXml(source, 'draw.io XML');
+	try {
+		return dom.window.document.querySelectorAll('mxCell[parent]:not([parent="0"])').length;
+	} finally {
+		dom.window.close();
+	}
+};
+
 export interface DrawioLabels {
 	read(source: string): readonly string[];
 }
@@ -365,9 +378,14 @@ export interface DrawioSvgPreviewSanitizer {
 	sanitize(source: string): string;
 }
 
+export interface DrawioCellCounter {
+	/** How many cells a validated draw.io document draws, across all its pages. */
+	drawnCells(source: string): number;
+}
+
 /** Every draw.io document check, for a controller that validates, previews and reads labels. */
 export interface DrawioDocuments
-	extends DrawioXmlContentValidator, DrawioSvgPreviewSanitizer, DrawioLabels {}
+	extends DrawioXmlContentValidator, DrawioSvgPreviewSanitizer, DrawioLabels, DrawioCellCounter {}
 
 /** draw.io documents: structural validation, safe SVG previews and label reading. */
 export class DrawioDocumentService implements DrawioDocuments {
@@ -379,5 +397,8 @@ export class DrawioDocumentService implements DrawioDocuments {
 	}
 	read(source: string): readonly string[] {
 		return readDrawioLabels(source);
+	}
+	drawnCells(source: string): number {
+		return countDrawnCells(source);
 	}
 }

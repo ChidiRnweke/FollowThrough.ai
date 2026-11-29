@@ -93,10 +93,38 @@ const inspectFixture = (iframe: HTMLIFrameElement): Promise<string> =>
 	});
 
 describe('Hosted draw.io editor states', () => {
+	// Publishing before draw.io shows the diagram exports draw.io's own empty page. That stored a
+	// blank over a published diagram in production (2026-11-29).
+	it('publishes nothing until draw.io shows the diagram, nor after it failed to load it', async () => {
+		const commits: string[] = [];
+		const { screen, statuses, commit } = renderEditor(async (output) => {
+			commits.push(output.xml);
+		});
+		const frame = frameOf(screen);
+		commit();
+		emit(frame, { event: 'export', xml: '<mxfile/>', data: 'data:image/svg+xml,%3Csvg/%3E' });
+		await settle();
+		const beforeLoad = statuses.at(-1);
+		emit(frame, { event: 'load', error: 'Could not load diagram' });
+		commit();
+		emit(frame, { event: 'export', xml: '<mxfile/>', data: 'data:image/svg+xml,%3Csvg/%3E' });
+		await settle();
+		expect({ beforeLoad, afterFailure: statuses.at(-1), commits }).toEqual({
+			beforeLoad: { phase: 'loading', modified: false },
+			afterFailure: {
+				phase: 'failed',
+				modified: false,
+				failure: 'Could not load diagram',
+				stage: 'load'
+			},
+			commits: []
+		});
+	});
 	it('clears a persistence failure after the host resolves and saves the conflict', async () => {
 		const { screen, statuses, acknowledge } = renderEditor(undefined, async () => {
 			throw new Error('Conflict');
 		});
+		emit(frameOf(screen), { event: 'load' });
 		emit(frameOf(screen), { event: 'autosave', xml: '<mxfile/>' });
 		await settle();
 		acknowledge();
@@ -109,6 +137,7 @@ describe('Hosted draw.io editor states', () => {
 			if (unavailable) throw new Error('Offline');
 			saved = xml;
 		});
+		emit(frameOf(screen), { event: 'load' });
 		emit(frameOf(screen), { event: 'autosave', xml: '<mxfile><diagram/></mxfile>' });
 		await settle();
 		expect(statuses.at(-1)).toMatchObject({ phase: 'failed', failure: 'Offline' });
