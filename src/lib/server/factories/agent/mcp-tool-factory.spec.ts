@@ -352,7 +352,7 @@ describe('Checking work over MCP', () => {
 			createDiagram: async (input) => {
 				if (input.projectId === undefined) throw new Error('No project');
 				created.push({ ...input, projectId: input.projectId });
-				return { diagramId: testDiagramId(1) };
+				return { diagramId: testDiagramId(1), revision: 1, published: true };
 			}
 		});
 		const client = await connect('full', {
@@ -372,5 +372,43 @@ describe('Checking work over MCP', () => {
 			origins: [{ kind: 'mcp_client' }],
 			embed: `:::drawio {diagramId='${testDiagramId(1)}'} :::`
 		});
+	});
+
+	it('creates a batch of diagrams and hands back their embed lines in the order given', async () => {
+		const studio = capabilityDependencies<DiagramStudioController>({
+			createDiagrams: async (input) => ({
+				diagrams: input.diagrams.map((diagram, index) => ({
+					diagramId: testDiagramId(index + 1),
+					...(diagram.title ? { title: diagram.title } : {}),
+					revision: 1,
+					published: true
+				}))
+			})
+		});
+		const client = await connect('full', {
+			factory: capabilityDependencies<ControllerFactory>({ diagramStudio: () => studio })
+		});
+		const result = await client.callTool({
+			name: 'create_diagrams',
+			arguments: {
+				projectId: testProjectId(),
+				diagrams: [
+					{ source: VALID_DRAWIO_XML, title: 'Figure 1' },
+					{ source: VALID_DRAWIO_XML, title: 'Figure 2' }
+				]
+			}
+		});
+		const text = z
+			.tuple([z.object({ type: z.literal('text'), text: z.string() })])
+			.parse(result.content)[0].text;
+		expect(
+			JSON.parse(text).diagrams.map((diagram: { title: string; embed: string }) => [
+				diagram.title,
+				diagram.embed
+			])
+		).toEqual([
+			['Figure 1', `:::drawio {diagramId='${testDiagramId(1)}'} :::`],
+			['Figure 2', `:::drawio {diagramId='${testDiagramId(2)}'} :::`]
+		]);
 	});
 });

@@ -12,7 +12,13 @@ export type DiagramRevisionId = Brand<string, 'DiagramRevisionId'>;
 export type DiagramEtag = string & { readonly __brand: 'DiagramEtag' };
 
 export type DiagramRevisionChange =
-	| { readonly kind: 'save'; readonly source: string; readonly searchableText: string }
+	| {
+			readonly kind: 'save';
+			readonly source: string;
+			readonly searchableText: string;
+			/** A new title, when the write renames the diagram as well. */
+			readonly title?: string;
+	  }
 	| { readonly kind: 'rename'; readonly title: string }
 	| {
 			readonly kind: 'restore';
@@ -23,6 +29,8 @@ export type DiagramRevisionChange =
 			readonly source: string;
 			readonly renderedSvg: string;
 			readonly searchableText: string;
+			/** A new title, when the write renames the diagram as well. */
+			readonly title?: string;
 	  };
 
 export interface DiagramRevisionWrite {
@@ -400,8 +408,9 @@ interface DiagramDocument {
 }
 
 /**
- * Where a new diagram came from. A conversation is provenance the diagram can reopen; an MCP
- * host keeps its conversation to itself, so a diagram it creates has none to point back to.
+ * Who writes a diagram. A conversation is provenance the diagram can reopen, and its user reviews
+ * a working revision on the canvas before publishing it. An MCP host keeps its conversation to
+ * itself and has no canvas, so what it writes is published at once.
  */
 export type DiagramOrigin =
 	| { readonly kind: 'conversation'; readonly conversationId: ConversationId }
@@ -422,6 +431,14 @@ export interface CreateDiagramInput extends DiagramDocument {
  */
 export interface EditDiagramInput extends DiagramDocument {
 	readonly diagramId: DiagramId;
+	readonly origin: DiagramOrigin;
+}
+
+/** Several new diagrams for one project, written together or not at all. */
+export interface CreateDiagramsInput {
+	readonly projectId: ProjectId;
+	readonly diagrams: readonly DiagramDocument[];
+	readonly origin: DiagramOrigin;
 }
 
 /**
@@ -434,6 +451,14 @@ export interface EditDiagramInput extends DiagramDocument {
 export interface DiagramWriteOutput {
 	readonly diagramId: DiagramId;
 	readonly title?: string;
+	/** The revision this write made. A later `currentRevision` means someone changed it since. */
+	readonly revision: number;
+	readonly published: boolean;
+}
+
+export interface CreateDiagramsOutput {
+	/** In the order the diagrams were given. */
+	readonly diagrams: readonly DiagramWriteOutput[];
 }
 
 export interface ReadCanvasDiagramInput {
@@ -483,14 +508,27 @@ export interface ReadProjectDiagramInput {
 	readonly diagramId: DiagramId;
 }
 
+/**
+ * Where a draw.io diagram stands: its working revision, the revision the user published, and
+ * every published revision kept in its history, oldest first.
+ */
+export interface DiagramPublicationState {
+	readonly currentRevision: number;
+	readonly publishedRevision: number;
+	readonly updatedAt: DateTime;
+	readonly history: readonly DiagramRevisionSummary[];
+}
+
 /** A saved diagram as the agent sees it; source is read through its virtual file. */
-export interface ReadProjectDiagramOutput {
+export type ReadProjectDiagramOutput = {
 	readonly id: DiagramId;
 	readonly projectId: ProjectId;
-	readonly kind: DiagramKind;
 	readonly title?: string;
 	readonly labels: string;
-}
+} & (
+	| { readonly kind: Extract<DiagramKind, 'mermaid'> }
+	| { readonly kind: Extract<DiagramKind, 'drawio'>; readonly publication: DiagramPublicationState }
+);
 
 export interface PromoteDiagramInput {
 	readonly diagramId: DiagramId;

@@ -27,10 +27,14 @@ export const parseToolArguments = <Shape extends z.ZodRawShape>(
 export const bindToolArguments = <Shape extends z.ZodRawShape>(
 	parameters: z.ZodObject<Shape>,
 	input: unknown,
-	execute: (args: z.infer<z.ZodObject<Shape>>, payload: AgentPayloadObject) => Promise<AgentPayload>
+	execute: (
+		args: z.infer<z.ZodObject<Shape>>,
+		payload: AgentPayloadObject,
+		signal: AbortSignal
+	) => Promise<AgentPayload>
 ): PreparedAction => {
 	const { data, payload } = parseToolArguments(parameters, input);
-	return { arguments: payload, execute: async () => execute(data, payload) };
+	return { arguments: payload, execute: async (signal) => execute(data, payload, signal) };
 };
 
 /** A tool's output, checked to be JSON the model and the event log can carry. */

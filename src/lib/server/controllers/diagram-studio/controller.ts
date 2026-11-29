@@ -1,5 +1,6 @@
-import type { WithProjectChoice } from '$lib/models/projects';
+import type { ProjectId, WithProjectChoice } from '$lib/models/projects';
 import type { DrawioDocuments } from '$lib/server/services/diagrams/drawio';
+import type { DrawioSvgRendering } from '$lib/server/services/deliverables/diagram-rendering';
 import type { DiagramLibrary } from '$lib/server/services/diagrams/library';
 import type { DiagramRules } from '$lib/services/diagrams/editing';
 import type { DiagramRevisionChange } from '$lib/models/diagrams';
@@ -16,10 +17,14 @@ import { StaleRevisionError, UnsupportedDiagramOperationError, ValidationError }
 import type {
 	CountDiagramReferencesInput,
 	CreateDiagramInput,
+	CreateDiagramsInput,
+	CreateDiagramsOutput,
 	DeleteProjectDiagramInput,
 	Diagram,
 	DiagramEtag,
 	DiagramId,
+	DiagramOrigin,
+	DiagramRevisionSummary,
 	DiagramWriteOutcome,
 	DiagramWriteOutput,
 	DrawioDiagram,
@@ -80,9 +85,14 @@ export interface DiagramStudioController {
 	 * diagram behind.
 	 */
 	/** @throws ProjectChoiceRequiredError if the request names no project. */
-	createDiagram(input: WithProjectChoice<CreateDiagramInput>): Promise<DiagramWriteOutput>;
+	createDiagram(
+		input: WithProjectChoice<CreateDiagramInput>,
+		signal: AbortSignal
+	): Promise<DiagramWriteOutput>;
+	/** Several new diagrams in one project, stored together or not at all. */
+	createDiagrams(input: CreateDiagramsInput, signal: AbortSignal): Promise<CreateDiagramsOutput>;
 	/** Present a revision only after proving its replacement target exists and is editable. */
-	editDiagram(input: EditDiagramInput): Promise<DiagramWriteOutput>;
+	editDiagram(input: EditDiagramInput, signal: AbortSignal): Promise<DiagramWriteOutput>;
 	/**
 	 * Read the diagram currently on this conversation's canvas.
 	 *
@@ -163,6 +173,8 @@ export interface DiagramStudioDependencies {
 	diagramSourceNotes: NoteReader;
 	diagramIndexer: DiagramIndexer;
 	drawio: DrawioDocuments;
+	/** Draws the SVG an MCP host's write publishes. */
+	readonly drawioRenderer: DrawioSvgRendering;
 	readonly diagramLabelPresentation: DiagramLabelPresentation;
 	iconSearch: IconSearch;
 	canvasSource: CanvasSourceReader;
@@ -182,6 +194,24 @@ const sourceAfter = (current: DrawioDiagram, change: DiagramRevisionChange): str
 			return current.source;
 	}
 };
+
+/** Whether a write leaves a working revision or publishes, with the SVG it publishes. */
+type Publication =
+	{ readonly kind: 'working' } | { readonly kind: 'published'; readonly renderedSvg: string };
+
+/** A validated new diagram and its publication, ready to store. */
+interface PreparedDiagram {
+	readonly title?: string;
+	readonly source: string;
+	readonly publication: Publication;
+}
+
+const writeOutput = (diagram: DrawioDiagram): DiagramWriteOutput => ({
+	diagramId: diagram.id,
+	...(diagram.title ? { title: diagram.title } : {}),
+	revision: diagram.currentRevision,
+	published: diagram.currentRevision === diagram.publishedRevision
+});
 
 export class DiagramStudio implements DiagramStudioController {
 	async synchronize(input: DiagramMutationRequest): Promise<WorkspaceMutationResult> {
@@ -267,62 +297,81 @@ export class DiagramStudio implements DiagramStudioController {
 	 * note is. Publishing is still the user's decision, and until they make it the
 	 * diagram is a working revision nobody else sees.
 	 */
-	async createDiagram(input: WithProjectChoice<CreateDiagramInput>): Promise<DiagramWriteOutput> {
-		const projectId =
-			input.projectId ??
-			this.dependencies.projectChoice.requireChoice(
-				await this.dependencies.projectLister.list(),
-				'create a diagram'
-			);
+	async createDiagram(
+		input: WithProjectChoice<CreateDiagramInput>,
+		signal: AbortSignal
+	): Promise<DiagramWriteOutput> {
+		const projectId = input.projectId ?? (await this.chosenProject());
 		const source = this.dependencies.drawio.validate(input.source);
-		const timestamp = this.dependencies.now();
-		return this.dependencies.transactionRunner.run(async () => {
-			const diagram = await this.dependencies.diagrams.create({
-				id: crypto.randomUUID() as Diagram['id'],
-				userId: this.actor.userId,
-				projectId,
-				...(input.origin.kind === 'conversation'
-					? { conversationId: input.origin.conversationId }
-					: {}),
-				kind: 'drawio',
-				title: input.title,
-				source,
-				// No preview yet. Only the draw.io embed can draw one, so the gallery says
-				// "No preview yet" until the canvas opens this and exports it.
-				searchableText: this.dependencies.diagramLabelPresentation.searchText(
-					this.dependencies.drawio.read(source)
-				),
-				currentRevision: 1,
-				publishedRevision: 0,
-				createdAt: timestamp,
-				updatedAt: timestamp
+		return this.withPublication(input.origin, signal, async (publish) => {
+			const prepared = { title: input.title, source, publication: await publish(source) };
+			return this.dependencies.transactionRunner.run(() =>
+				this.insert(projectId, prepared, input.origin, this.dependencies.now())
+			);
+		});
+	}
+
+	async createDiagrams(
+		input: CreateDiagramsInput,
+		signal: AbortSignal
+	): Promise<CreateDiagramsOutput> {
+		// Every source is checked before any is drawn, so one bad source costs no browser.
+		const documents = input.diagrams.map((document) => ({
+			title: document.title,
+			source: this.dependencies.drawio.validate(document.source)
+		}));
+		return this.withPublication(input.origin, signal, async (publish) => {
+			const prepared: PreparedDiagram[] = [];
+			for (const document of documents)
+				prepared.push({ ...document, publication: await publish(document.source) });
+			const timestamp = this.dependencies.now();
+			return this.dependencies.transactionRunner.run(async () => {
+				const diagrams: DiagramWriteOutput[] = [];
+				for (const diagram of prepared)
+					diagrams.push(await this.insert(input.projectId, diagram, input.origin, timestamp));
+				return { diagrams };
 			});
-			await this.indexDiagram(diagram);
-			return { diagramId: diagram.id, ...(input.title ? { title: input.title } : {}) };
 		});
 	}
 
 	/**
 	 * Edit a diagram, the way `edit_note` edits a note.
 	 *
-	 * The write is a working revision: `publishedRevision` is untouched, and
-	 * History and Publish remain how a version is accepted or abandoned (ADR 0003).
-	 * The base version goes with it, so a diagram the user changed meanwhile
-	 * reports a conflict instead of being overwritten (ADR 0010).
+	 * The base version goes with it, so a diagram the user changed meanwhile reports a conflict
+	 * instead of being overwritten (ADR 0010). What a conversation writes is a working revision,
+	 * accepted or abandoned through History and Publish (ADR 0003); what an MCP host writes is
+	 * published, because it has no canvas to review a draft on.
 	 */
-	async editDiagram(input: EditDiagramInput): Promise<DiagramWriteOutput> {
+	async editDiagram(input: EditDiagramInput, signal: AbortSignal): Promise<DiagramWriteOutput> {
 		const target = await this.dependencies.diagrams.get(input.diagramId);
 		if (target.kind !== 'drawio')
 			throw new UnsupportedDiagramOperationError('Only draw.io diagrams can be edited here');
 		const source = this.dependencies.drawio.validate(input.source);
-		const result = await this.saveProjectDiagramDraft({
-			diagramId: target.id,
-			source,
-			baseEtag: diagramEtag(target.id, target.currentRevision)
+		const searchableText = this.dependencies.diagramLabelPresentation.searchText(
+			this.dependencies.drawio.read(source)
+		);
+		const title = input.title ? { title: input.title } : {};
+		return this.withPublication(input.origin, signal, async (publish) => {
+			const publication = await publish(source);
+			const diagram = await this.dependencies.transactionRunner.run(async () => {
+				const written = await this.writeRevision(
+					target.id,
+					diagramEtag(target.id, target.currentRevision),
+					publication.kind === 'published'
+						? {
+								kind: 'publish',
+								source,
+								renderedSvg: publication.renderedSvg,
+								searchableText,
+								...title
+							}
+						: { kind: 'save', source, searchableText, ...title }
+				);
+				await this.indexDiagram(written);
+				return written;
+			});
+			return writeOutput(diagram);
 		});
-		if (result.outcome === 'conflict')
-			throw new StaleRevisionError('The diagram changed while it was being edited');
-		return { diagramId: target.id, ...(input.title ? { title: input.title } : {}) };
 	}
 
 	async readCanvasDiagram(input: ReadCanvasDiagramInput): Promise<ReadCanvasDiagramOutput> {
@@ -351,17 +400,24 @@ export class DiagramStudio implements DiagramStudioController {
 
 	async readProjectDiagram(input: ReadProjectDiagramInput): Promise<ReadProjectDiagramOutput> {
 		const diagram = await this.dependencies.diagrams.get(input.diagramId);
-		return {
+		const read = {
 			id: diagram.id,
 			projectId: diagram.projectId,
-			kind: diagram.kind,
-			...(diagram.title ? { title: diagram.title } : {}),
-			labels:
-				diagram.kind === 'drawio'
-					? this.dependencies.diagramLabelPresentation.searchText(
-							this.dependencies.drawio.read(diagram.source)
-						)
-					: diagram.source
+			...(diagram.title ? { title: diagram.title } : {})
+		};
+		if (diagram.kind === 'mermaid') return { ...read, kind: 'mermaid', labels: diagram.source };
+		return {
+			...read,
+			kind: 'drawio',
+			labels: this.dependencies.diagramLabelPresentation.searchText(
+				this.dependencies.drawio.read(diagram.source)
+			),
+			publication: {
+				currentRevision: diagram.currentRevision,
+				publishedRevision: diagram.publishedRevision,
+				updatedAt: diagram.updatedAt,
+				history: await this.revisionSummaries(diagram)
+			}
 		};
 	}
 
@@ -437,15 +493,7 @@ export class DiagramStudio implements DiagramStudioController {
 		const diagram = await this.dependencies.diagrams.get(input.diagramId);
 		if (diagram.kind !== 'drawio')
 			throw new UnsupportedDiagramOperationError('Only draw.io diagrams have publication history');
-		return {
-			revisions: (await this.dependencies.diagrams.revisions(diagram.id)).map((revision) => ({
-				id: revision.id,
-				revision: revision.revision,
-				title: revision.title,
-				createdAt: revision.createdAt,
-				isPublished: revision.revision === diagram.publishedRevision
-			}))
-		};
+		return { revisions: await this.revisionSummaries(diagram) };
 	}
 
 	async getDiagramRevision(input: GetDiagramRevisionInput): Promise<GetDiagramRevisionOutput> {
@@ -484,6 +532,75 @@ export class DiagramStudio implements DiagramStudioController {
 				return diagram;
 			})
 		);
+	}
+
+	/** Every published revision of a diagram, saying which one is published now. */
+	private async revisionSummaries(diagram: DrawioDiagram): Promise<DiagramRevisionSummary[]> {
+		return (await this.dependencies.diagrams.revisions(diagram.id)).map((revision) => ({
+			id: revision.id,
+			revision: revision.revision,
+			title: revision.title,
+			createdAt: revision.createdAt,
+			isPublished: revision.revision === diagram.publishedRevision
+		}));
+	}
+
+	private async chosenProject(): Promise<ProjectId> {
+		return this.dependencies.projectChoice.requireChoice(
+			await this.dependencies.projectLister.list(),
+			'create a diagram'
+		);
+	}
+
+	/**
+	 * Lends `work` the way its writer publishes. A conversation writes working revisions; an MCP
+	 * host's writes are published with an SVG this server draws, in one page for all of them.
+	 */
+	private withPublication<T>(
+		origin: DiagramOrigin,
+		signal: AbortSignal,
+		work: (publish: (source: string) => Promise<Publication>) => Promise<T>
+	): Promise<T> {
+		if (origin.kind === 'conversation') return work(async () => ({ kind: 'working' }));
+		return this.dependencies.drawioRenderer.drawioSvg(signal, (draw) =>
+			work(async (source) => ({
+				kind: 'published',
+				renderedSvg: this.dependencies.drawio.sanitize(await draw(source))
+			}))
+		);
+	}
+
+	/** Stores one new diagram; a published one starts its history with this revision. */
+	private async insert(
+		projectId: ProjectId,
+		prepared: PreparedDiagram,
+		origin: DiagramOrigin,
+		timestamp: DateTime
+	): Promise<DiagramWriteOutput> {
+		const { publication } = prepared;
+		const diagram: DrawioDiagram = {
+			id: crypto.randomUUID() as Diagram['id'],
+			userId: this.actor.userId,
+			projectId,
+			...(origin.kind === 'conversation' ? { conversationId: origin.conversationId } : {}),
+			kind: 'drawio',
+			...(prepared.title ? { title: prepared.title } : {}),
+			source: prepared.source,
+			searchableText: this.dependencies.diagramLabelPresentation.searchText(
+				this.dependencies.drawio.read(prepared.source)
+			),
+			currentRevision: 1,
+			// A working revision has no preview until the canvas opens it and exports one.
+			...(publication.kind === 'published'
+				? { publishedRevision: 1, renderedSvg: publication.renderedSvg, publishedAt: timestamp }
+				: { publishedRevision: 0 }),
+			createdAt: timestamp,
+			updatedAt: timestamp
+		};
+		await this.dependencies.diagrams.create(diagram);
+		if (publication.kind === 'published') await this.dependencies.diagrams.recordRevision(diagram);
+		await this.indexDiagram(diagram);
+		return writeOutput(diagram);
 	}
 
 	private async writeRevision(

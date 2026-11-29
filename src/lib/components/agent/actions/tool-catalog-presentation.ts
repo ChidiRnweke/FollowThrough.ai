@@ -45,6 +45,7 @@ const catalog: Record<AgentToolName, { readonly family: ToolFamily; readonly kin
 	propose_memory_change: { family: 'proposal', kind: 'memory' },
 	export_document: { family: 'created', kind: 'artifact' },
 	create_diagram: { family: 'link', kind: 'diagram' },
+	create_diagrams: { family: 'created', kind: 'diagram' },
 	edit_diagram: { family: 'link', kind: 'diagram' },
 	read_widget_catalog: { family: 'record', kind: 'plain' },
 	create_widget: { family: 'created', kind: 'plain' },

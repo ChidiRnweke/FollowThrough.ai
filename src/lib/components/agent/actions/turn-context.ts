@@ -233,6 +233,7 @@ const verbs: Record<Exclude<AgentToolName, MechanismTool>, Verb> = {
 	propose_memory_change: 'proposed',
 	export_document: 'exported',
 	create_diagram: 'created',
+	create_diagrams: 'created',
 	edit_diagram: 'edited',
 	read_widget_catalog: 'read',
 	create_widget: 'created',

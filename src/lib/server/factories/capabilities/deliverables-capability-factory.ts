@@ -23,7 +23,8 @@ import { PdfDocumentService, type PdfRendering } from '$lib/server/services/deli
 import {
 	DiagramRenderingService,
 	type DiagramPreviewRendering,
-	type DiagramRasterization
+	type DiagramRasterization,
+	type DrawioSvgRendering
 } from '$lib/server/services/deliverables/diagram-rendering';
 import type { Database } from '$lib/server/db';
 import type { IAttachmentStorage } from '$lib/server/services/attachments/object-storage';
@@ -70,7 +71,7 @@ export interface DeliverablesCapability {
 	readonly artifactStorage: IAttachmentStorage;
 	readonly fetchImage: typeof fetchRemoteDataUrl;
 	readonly prepareExport: ExportPreparation;
-	readonly diagramRenderer: DiagramRasterization & DiagramPreviewRendering;
+	readonly diagramRenderer: DiagramRasterization & DiagramPreviewRendering & DrawioSvgRendering;
 	readonly mermaidThemes: MermaidThemeRules;
 	readonly widgetExports: IWidgetExportService;
 	readonly widgetSources: IWidgetSourceService;

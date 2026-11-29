@@ -100,6 +100,7 @@ export const controllerSurfaces = {
 	diagramStudio: {
 		synchronize: true,
 		createDiagram: true,
+		createDiagrams: true,
 		editDiagram: true,
 		readCanvasDiagram: true,
 		readProjectDiagram: true,

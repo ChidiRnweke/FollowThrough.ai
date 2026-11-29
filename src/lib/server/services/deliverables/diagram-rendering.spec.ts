@@ -252,3 +252,36 @@ describe('server diagram previews', () => {
 		}
 	}, 30_000);
 });
+
+describe('server-drawn draw.io SVG for publication', () => {
+	it('draws the SVG a published diagram stores, its icon embedded, and refuses XML it cannot draw', async () => {
+		const icons = createServer((_request, response) => {
+			response.setHeader('access-control-allow-origin', '*');
+			response.setHeader('content-type', 'image/svg+xml');
+			response.end('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>');
+		});
+		await new Promise<void>((resolve) => icons.listen(0, '127.0.0.1', resolve));
+		const origin = `http://127.0.0.1:${(icons.address() as AddressInfo).port}`;
+		const service = new DiagramRenderingService({ icons: origin, drawio: DRAWIO_ASSET_ORIGINS });
+		const xml = `<mxfile><diagram id="a"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" style="shape=image;image=${origin}/logos/postgres.svg;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="48" height="48" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`;
+		try {
+			const drawn = await service.drawioSvg(new AbortController().signal, async (draw) => ({
+				svg: await draw(xml),
+				refusal: await draw('<mxfile><diagram id="a"></diagram></mxfile>').then(
+					() => 'drawn',
+					(error: Error) => error.name
+				)
+			}));
+			expect({
+				svg: drawn.svg.startsWith('<svg'),
+				embedded: drawn.svg.includes('data:image/svg+xml;base64,'),
+				linked: drawn.svg.includes(`${origin}/logos`),
+				refusal: drawn.refusal
+			}).toEqual({ svg: true, embedded: true, linked: false, refusal: 'ValidationError' });
+		} finally {
+			await new Promise<void>((resolve, reject) =>
+				icons.close((error) => (error ? reject(error) : resolve()))
+			);
+		}
+	}, 30_000);
+});
