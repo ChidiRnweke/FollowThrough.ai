@@ -397,6 +397,7 @@ export const agentToolCoverage = {
 			reason: 'Deliver version-guarded device mutations through the shared outbox.'
 		},
 		createDiagram: { kind: 'mutation', tools: ['create_diagram'] },
+		createDiagrams: { kind: 'mutation', tools: ['create_diagrams'] },
 		editDiagram: { kind: 'mutation', tools: ['edit_diagram'] },
 		readCanvasDiagram: { kind: 'read', tools: ['read_canvas_diagram'] },
 		readProjectDiagram: { kind: 'read', tools: ['read_project_diagram'] },

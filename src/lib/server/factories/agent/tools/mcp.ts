@@ -21,7 +21,7 @@ const INSTRUCTIONS = [
 	'Ground yourself with search or get_workspace_context before acting. Every FollowThrough tool is listed; call each by its exact name with flat arguments matching its input schema.',
 	'Notes: create_note takes the whole Markdown body. To change a note, call get_note, read the rest of a paged body with sed, then edit_note with oldText copied from that Markdown.',
 	'To-dos: list_todos, create_todo, update_todo.',
-	'Diagrams: create_diagram takes uncompressed draw.io mxfile XML and returns an embed line; insert it with edit_note.',
+	'Diagrams: create_diagram takes uncompressed draw.io mxfile XML, publishes the diagram and returns an embed line; insert it with edit_note. create_diagrams creates several in one call. read_project_diagram reports its revisions.',
 	'Checking your work: preview_note and preview_diagram return how a note or diagram renders.'
 ].join('\n');
 

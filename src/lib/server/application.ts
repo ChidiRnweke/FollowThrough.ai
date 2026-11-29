@@ -420,6 +420,7 @@ export function createApplication(
 			diagrams,
 			diagramIndexer,
 			drawio: diagramCapability.drawio,
+			drawioRenderer: deliverables.diagramRenderer,
 			diagramLabelPresentation: diagramCapability.labelPresentation,
 			iconSearch: diagramCapability.iconSearch,
 			canvasSource: diagramCapability.canvasSource,

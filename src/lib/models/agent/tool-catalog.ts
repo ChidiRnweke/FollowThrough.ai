@@ -58,7 +58,7 @@ export interface ToolCatalogEntry {
 	 * has neither, so the tool could only ever fail there.
 	 *
 	 * `mcp` for a tool only an MCP host is offered: its result carries pictures, which only
-	 * MCP content can (ADR 0054).
+	 * MCP content can (ADR 0054), or it serves a host that writes without a canvas.
 	 */
 	readonly surface?: 'app' | 'mcp';
 }
@@ -460,15 +460,23 @@ export const TOOL_DESCRIPTIONS = [
 		name: 'create_diagram',
 		classification: 'mutation',
 		description:
-			'Create a draw.io diagram in a project. Takes a projectId and uncompressed mxfile XML, with any draw.io styling, and saves it as an unpublished working revision; the user publishes it when they are ready, and a document export needs that publish. Send raw XML, never HTML-escaped: the source must start with a literal "<". The result holds an embed line; insert it on its own line with edit_note to show the diagram in a note. Never paste the XML into a note. Use edit_diagram to change one that already exists.',
+			'Create a draw.io diagram in a project. Takes a projectId and uncompressed mxfile XML, with any draw.io styling. In a chat it is saved as a working revision that the user reviews and publishes; from an MCP client it is published at once, so it shows everywhere and document exports include it. Send raw XML, never HTML-escaped: the source must start with a literal "<". The result holds an embed line and the revision it made; insert the embed line on its own line with edit_note to show the diagram in a note. Never paste the XML into a note. To create several diagrams, use create_diagrams. Use edit_diagram to change one that already exists.',
 		retrievalText: 'show render draw a diagram on the canvas for the user to look at'
 	},
 	{
 		name: 'edit_diagram',
 		classification: 'mutation',
 		description:
-			'Change an existing draw.io diagram. First call read_project_diagram for its verified id and file path, then sed that file for the exact mxfile XML. Send raw XML, never HTML-escaped: the source must start with a literal "<". The change is saved onto that diagram as a new working revision and appears in its tab; what the user has published does not change until they publish it. This is the only way to change a diagram — create_diagram makes a new one.',
+			'Change an existing draw.io diagram, and optionally its title. First call read_project_diagram for its verified id and file path, then sed that file for the exact mxfile XML. Send raw XML, never HTML-escaped: the source must start with a literal "<". In a chat the change is a new working revision, and what the user has published does not change until they publish it; from an MCP client it is published at once. A page with nothing on it never replaces a drawing. The result holds the revision it made. This is the only way to change a diagram; create_diagram makes a new one.',
 		retrievalText: 'revise change update an existing saved diagram'
+	},
+	{
+		name: 'create_diagrams',
+		classification: 'mutation',
+		surface: 'mcp',
+		description:
+			'Create several draw.io diagrams in one project with one call, all or none. Takes a projectId and diagrams, each with uncompressed mxfile XML and an optional title. Each is published at once. The result lists each diagram with its embed line and revision, in the order given; insert the embed lines with one edit_note call that carries several edits.',
+		retrievalText: 'create draw several diagrams figures at once in one call'
 	},
 	{
 		name: 'preview_diagram',
@@ -553,7 +561,7 @@ export const TOOL_DESCRIPTIONS = [
 		name: 'read_project_diagram',
 		classification: 'read',
 		description:
-			'Read a saved project diagram metadata, labels, and its exact virtual file path. Use sed on that path only when you need the Mermaid or draw.io source.',
+			'Read a saved project diagram metadata, labels, and its exact virtual file path. Use sed on that path only when you need the Mermaid or draw.io source. For draw.io it also reports publication: the current revision, the published revision and every published revision in its history. A currentRevision above the revision your last write returned means someone else changed the diagram since.',
 		retrievalText: 'inspect read an existing saved diagram in this project'
 	},
 	{

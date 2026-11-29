@@ -78,11 +78,17 @@ function prepareDiagramWrite(
 			};
 			break;
 		case 'save':
-			changed = { ...current, source: change.source, searchableText: change.searchableText };
+			changed = {
+				...current,
+				...(change.title ? { title: change.title } : {}),
+				source: change.source,
+				searchableText: change.searchableText
+			};
 			break;
 		case 'publish':
 			changed = {
 				...current,
+				...(change.title ? { title: change.title } : {}),
 				source: change.source,
 				renderedSvg: change.renderedSvg,
 				searchableText: change.searchableText,

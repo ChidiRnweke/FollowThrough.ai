@@ -423,6 +423,12 @@ export const agentToolInputSchemas = {
 		title: z.string().min(1).optional(),
 		projectId: projectId.optional()
 	}),
+	create_diagrams: z.object({
+		projectId,
+		diagrams: z
+			.array(z.object({ source: z.string().min(1), title: z.string().min(1).optional() }).strict())
+			.min(1)
+	}),
 	edit_diagram: z.object({
 		source: z.string().min(1),
 		title: z.string().min(1).optional(),

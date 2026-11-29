@@ -9,7 +9,11 @@ import type { Suggestion } from '$lib/models/suggestions';
 import type { Todo } from '$lib/models/todos';
 import type { User } from '$lib/models/identity';
 import type { AgentFileWindow } from '$lib/models/agent-files';
-import type { DiagramWriteOutput } from '$lib/models/diagrams';
+import type {
+	CreateDiagramsOutput,
+	DiagramWriteOutput,
+	ReadProjectDiagramOutput
+} from '$lib/models/diagrams';
 import type {
 	DiagramPreview,
 	DiagramPreviewOutcome,
@@ -277,18 +281,14 @@ export const skillView = (loaded: SkillInstructions): SkillViewProjection =>
 	projectSkillView(loaded.view, loaded.instructions);
 
 /** A project diagram as the virtual file the agent reads its source from. */
-export const diagramFile = <Labels>(diagram: {
-	readonly id: string;
-	readonly kind: 'mermaid' | 'drawio';
-	readonly title?: string;
-	readonly labels: Labels;
-	readonly projectId: string;
-}) => ({
+/** A saved diagram as the model reads it: its labels, its file path and, for draw.io, its publication. */
+export const diagramFile = (diagram: ReadProjectDiagramOutput) => ({
 	id: diagram.id,
 	kind: diagram.kind,
 	...(diagram.title ? { title: diagram.title } : {}),
 	labels: diagram.labels,
-	path: `/projects/${diagram.projectId}/diagrams/${diagram.id}.${diagram.kind === 'mermaid' ? 'mmd' : 'drawio'}`
+	path: `/projects/${diagram.projectId}/diagrams/${diagram.id}.${diagram.kind === 'mermaid' ? 'mmd' : 'drawio'}`,
+	...(diagram.kind === 'drawio' ? { publication: diagram.publication } : {})
 });
 
 export const revokedConnection = (connection: {
@@ -323,12 +323,14 @@ export const exportSettings = <Input extends { readonly projectId: ProjectId }>(
  * (ADR 0003), so the result hands back the embed line and names that edit, as
  * {@link createdWidget} does.
  */
+/** The line that shows a diagram in a note. Single quotes, for the reason `createdWidget` gives. */
+const drawioEmbed = (output: DiagramWriteOutput) =>
+	`:::drawio {diagramId='${output.diagramId}'} :::`;
+
 export const createdDiagram = (output: DiagramWriteOutput) => {
-	// Single quotes, for the reason `createdWidget` gives.
-	const embed = `:::drawio {diagramId='${output.diagramId}'} :::`;
 	return {
 		...output,
-		embed,
+		embed: drawioEmbed(output),
 		nextActions: [
 			{
 				tool: 'edit_note' as const,
@@ -338,6 +340,18 @@ export const createdDiagram = (output: DiagramWriteOutput) => {
 		]
 	};
 };
+
+/** Several new diagrams, each with its embed line, in the order they were given. */
+export const createdDiagrams = (output: CreateDiagramsOutput) => ({
+	diagrams: output.diagrams.map((diagram) => ({ ...diagram, embed: drawioEmbed(diagram) })),
+	nextActions: [
+		{
+			tool: 'edit_note' as const,
+			reason:
+				'If the user asked for these diagrams in a note, insert each embed line on its own line with one edit_note call that carries several edits.'
+		}
+	]
+});
 
 /**
  * Creating saves the widget in the project; only a reviewed note edit shows it in a note

@@ -20,6 +20,7 @@ import {
 	type TextSelection
 } from '$lib/models/notes';
 import type { ProjectId } from '$lib/models/projects';
+import type { DiagramOrigin } from '$lib/models/diagrams';
 import type { TemplateId } from '$lib/models/deliverables';
 import type { WidgetId } from '$lib/models/widgets';
 import type { Schedule, ScheduleChanges, ScheduleId, ScheduleRun } from '$lib/models/schedules';
@@ -39,6 +40,7 @@ import {
 	diagramPreviewResult,
 	notePreviewResult,
 	createdDiagram,
+	createdDiagrams,
 	createdWidget,
 	deletedArtifact,
 	diagramFile,
@@ -84,20 +86,30 @@ const answered = async <Result>(call: () => Promise<Result>): Promise<Result> =>
 	}
 };
 
+/** An MCP host writes diagrams with no conversation behind them and no canvas to review on. */
+const MCP_ORIGIN: DiagramOrigin = { kind: 'mcp_client' };
+
+/** A diagram's source and its title, when the model gave one. */
+const diagramDocument = (input: { readonly source: string; readonly title?: string }) => ({
+	source: input.source,
+	...(input.title === undefined ? {} : { title: input.title })
+});
+
 /** A tool that runs one controller operation and answers with the projection the model reads. */
 const defineTool = <Name extends ToolName, Shape extends z.ZodRawShape, Result>(
 	name: Name,
 	classification: ToolClassification,
 	parameters: z.ZodObject<Shape>,
-	execute: (input: z.infer<z.ZodObject<Shape>>) => Promise<Result>
+	/** `signal` is the call's: work that leaves the process stops when the call does. */
+	execute: (input: z.infer<z.ZodObject<Shape>>, signal: AbortSignal) => Promise<Result>
 ): AgentTool => ({
 	kind: 'direct',
 	...described(name),
 	classification,
 	parameters: parameters.strict(),
 	prepare: (input) =>
-		bindToolArguments(parameters, input, async (args, payload) =>
-			toolResult(await answered(() => execute(args)), payload)
+		bindToolArguments(parameters, input, async (args, payload, signal) =>
+			toolResult(await answered(() => execute(args, signal)), payload)
 		)
 });
 
@@ -461,12 +473,6 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 			'proposal',
 			agentToolInputSchemas.promote_diagram,
 			async (input) => controllers.diagrams().promote(input)
-		),
-		edit_diagram: defineTool(
-			'edit_diagram',
-			'mutation',
-			agentToolInputSchemas.edit_diagram,
-			async (input) => controllers.diagramStudio().editDiagram(input)
 		)
 	});
 	const suggestions = () => ({
@@ -993,6 +999,10 @@ const selectionToolDefinitions = (
 	)
 });
 const appToolDefinitions = (controllers: ControllerFactory, context: AgentToolContext) => {
+	const origin: DiagramOrigin = {
+		kind: 'conversation',
+		conversationId: context.input.conversationId
+	};
 	return {
 		load_skill: defineTool('load_skill', 'read', agentToolInputSchemas.load_skill, async (input) =>
 			skillView(
@@ -1010,15 +1020,24 @@ const appToolDefinitions = (controllers: ControllerFactory, context: AgentToolCo
 			// reason `create_note` is: a bare schema rejection would tell the model only
 			// that a field is missing, and `requireProject` names the projects instead.
 			agentToolInputSchemas.create_diagram,
-			async (input) =>
+			async (input, signal) =>
 				createdDiagram(
-					await controllers.diagramStudio().createDiagram({
-						source: input.source,
-						projectId: input.projectId,
-						origin: { kind: 'conversation', conversationId: context.input.conversationId },
-						...(input.title === undefined ? {} : { title: input.title })
-					})
+					await controllers
+						.diagramStudio()
+						.createDiagram(
+							{ ...diagramDocument(input), projectId: input.projectId, origin },
+							signal
+						)
 				)
+		),
+		edit_diagram: defineTool(
+			'edit_diagram',
+			'mutation',
+			agentToolInputSchemas.edit_diagram,
+			async (input, signal) =>
+				controllers
+					.diagramStudio()
+					.editDiagram({ ...diagramDocument(input), diagramId: input.diagramId, origin }, signal)
 		),
 		read_canvas_diagram: defineTool(
 			'read_canvas_diagram',
@@ -1043,15 +1062,43 @@ const mcpOnlyDefinitions = (controllers: ControllerFactory, context: McpToolCont
 		'create_diagram',
 		'mutation',
 		agentToolInputSchemas.create_diagram,
-		async (input) =>
+		async (input, signal) =>
 			createdDiagram(
-				await controllers.diagramStudio().createDiagram({
-					source: input.source,
-					projectId: input.projectId,
-					origin: { kind: 'mcp_client' },
-					...(input.title === undefined ? {} : { title: input.title })
-				})
+				await controllers
+					.diagramStudio()
+					.createDiagram(
+						{ ...diagramDocument(input), projectId: input.projectId, origin: MCP_ORIGIN },
+						signal
+					)
 			)
+	),
+	create_diagrams: defineTool(
+		'create_diagrams',
+		'mutation',
+		agentToolInputSchemas.create_diagrams,
+		async (input, signal) =>
+			createdDiagrams(
+				await controllers.diagramStudio().createDiagrams(
+					{
+						projectId: input.projectId,
+						diagrams: input.diagrams.map(diagramDocument),
+						origin: MCP_ORIGIN
+					},
+					signal
+				)
+			)
+	),
+	edit_diagram: defineTool(
+		'edit_diagram',
+		'mutation',
+		agentToolInputSchemas.edit_diagram,
+		async (input, signal) =>
+			controllers
+				.diagramStudio()
+				.editDiagram(
+					{ ...diagramDocument(input), diagramId: input.diagramId, origin: MCP_ORIGIN },
+					signal
+				)
 	)
 });
 const mcpRenderingDefinitions = (controllers: ControllerFactory) => ({
