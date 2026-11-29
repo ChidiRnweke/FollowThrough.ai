@@ -1,4 +1,4 @@
-import { DIAGRAM_ICON_ORIGIN } from '$lib/models/diagrams';
+import { DIAGRAM_ICON_ORIGIN, DRAWIO_ASSET_ORIGINS } from '$lib/models/diagrams';
 import type { DiagramPreviewOutcome, DiagramPreviewSource } from '$lib/models/previews';
 import { describe, expect, it } from 'vitest';
 import { DiagramRenderingService } from './diagram-rendering';
@@ -93,16 +93,20 @@ function rasterize(
 	sources: readonly import('$lib/models/deliverables').ExportDiagramSource[],
 	config: import('$lib/models/diagrams/mermaid-theme').MermaidRenderConfig
 ) {
-	return new DiagramRenderingService(DIAGRAM_ICON_ORIGIN).render(sources, config);
+	return new DiagramRenderingService({
+		icons: DIAGRAM_ICON_ORIGIN,
+		drawio: DRAWIO_ASSET_ORIGINS
+	}).render(sources, config);
 }
 
 describe('server diagram previews', () => {
 	const styledDrawio = `<mxfile><diagram id="a" name="Page-1"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Gateway" style="rounded=1;fillColor=#F28C28;fontColor=#ffffff;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="160" height="60" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`;
 
 	it('draws stored draw.io XML offline, at the size its shapes span', async () => {
-		const [outcome] = await previewEach(new DiagramRenderingService(DIAGRAM_ICON_ORIGIN), [
-			{ kind: 'drawio', xml: styledDrawio }
-		]);
+		const [outcome] = await previewEach(
+			new DiagramRenderingService({ icons: DIAGRAM_ICON_ORIGIN, drawio: DRAWIO_ASSET_ORIGINS }),
+			[{ kind: 'drawio', xml: styledDrawio }]
+		);
 		if (outcome?.kind !== 'rendered') throw new Error(`Not rendered: ${JSON.stringify(outcome)}`);
 		const bytes = Buffer.from(outcome.image.pngBase64, 'base64');
 		// The shape is 160 × 60; draw.io adds its 1px stroke and the 8px border asked for on each
@@ -115,11 +119,14 @@ describe('server diagram previews', () => {
 	}, 30_000);
 
 	it("reports a source it cannot draw in its own place, in the renderer's words alone, and still draws the rest", async () => {
-		const outcomes = await previewEach(new DiagramRenderingService(DIAGRAM_ICON_ORIGIN), [
-			{ kind: 'mermaid', source: 'this is not a Mermaid diagram' },
-			{ kind: 'drawio', xml: '<mxfile><diagram id="a"></diagram></mxfile>' },
-			{ kind: 'mermaid', source: 'flowchart LR\n A --> B' }
-		]);
+		const outcomes = await previewEach(
+			new DiagramRenderingService({ icons: DIAGRAM_ICON_ORIGIN, drawio: DRAWIO_ASSET_ORIGINS }),
+			[
+				{ kind: 'mermaid', source: 'this is not a Mermaid diagram' },
+				{ kind: 'drawio', xml: '<mxfile><diagram id="a"></diagram></mxfile>' },
+				{ kind: 'mermaid', source: 'flowchart LR\n A --> B' }
+			]
+		);
 		expect(
 			outcomes.map((outcome) =>
 				outcome.kind === 'failure'
@@ -140,16 +147,60 @@ describe('server diagram previews', () => {
 		const caller = new AbortController();
 		const flow = { kind: 'mermaid', source: 'flowchart LR\n A --> B' } as const;
 		await expect(
-			new DiagramRenderingService(DIAGRAM_ICON_ORIGIN).preview(
-				themes.resolve(false).config,
-				caller.signal,
-				async (draw) => {
-					await draw(flow);
-					caller.abort();
-					return draw(flow);
-				}
-			)
+			new DiagramRenderingService({
+				icons: DIAGRAM_ICON_ORIGIN,
+				drawio: DRAWIO_ASSET_ORIGINS
+			}).preview(themes.resolve(false).config, caller.signal, async (draw) => {
+				await draw(flow);
+				caller.abort();
+				return draw(flow);
+			})
 		).rejects.toThrow('Diagram rendering stopped');
+	}, 30_000);
+
+	it("draws draw.io's library pictures and stencils, and reaches nothing else of draw.io's", async () => {
+		const asked: string[] = [];
+		const drawio = createServer((request, response) => {
+			asked.push(request.url ?? '');
+			response.setHeader('access-control-allow-origin', '*');
+			if (request.url === '/stencils/test.xml') {
+				response.setHeader('content-type', 'application/xml');
+				response.end(
+					'<shapes name="mxgraph.test"><shape name="Thing" w="10" h="10" aspect="variable"><background><rect x="0" y="0" w="10" h="10"/></background><foreground><fillstroke/></foreground></shape></shapes>'
+				);
+				return;
+			}
+			response.setHeader('content-type', 'image/svg+xml');
+			response.end(
+				'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="blue"/></svg>'
+			);
+		});
+		await new Promise<void>((resolve) => drawio.listen(0, '127.0.0.1', resolve));
+		const origin = `http://127.0.0.1:${(drawio.address() as AddressInfo).port}`;
+		const cell = (id: string, style: string, x: number) =>
+			`<mxCell id="${id}" style="${style}" vertex="1" parent="1"><mxGeometry x="${x}" y="0" width="48" height="48" as="geometry"/></mxCell>`;
+		try {
+			const [outcome] = await previewEach(
+				new DiagramRenderingService({
+					icons: DIAGRAM_ICON_ORIGIN,
+					drawio: { images: origin, stencils: origin }
+				}),
+				[
+					{
+						kind: 'drawio',
+						xml: `<mxfile><diagram id="a"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${cell('2', 'shape=image;image=img/lib/test/box.svg;', 0)}${cell('3', 'shape=mxgraph.test.thing;', 80)}${cell('4', `shape=image;image=${origin}/proxy?url=private;`, 160)}</root></mxGraphModel></diagram></mxfile>`
+					}
+				]
+			);
+			expect({ outcome: outcome?.kind, asked: [...new Set(asked)].sort() }).toEqual({
+				outcome: 'rendered',
+				asked: ['/img/lib/test/box.svg', '/stencils/test.xml']
+			});
+		} finally {
+			await new Promise<void>((resolve, reject) =>
+				drawio.close((error) => (error ? reject(error) : resolve()))
+			);
+		}
 	}, 30_000);
 
 	it('fetches icons from the icon origin and nothing from anywhere else', async () => {
@@ -175,12 +226,15 @@ describe('server diagram previews', () => {
 		const pictured = (id: string, url: string, x: number) =>
 			`<mxCell id="${id}" style="shape=image;image=${url};" vertex="1" parent="1"><mxGeometry x="${x}" y="0" width="48" height="48" as="geometry"/></mxCell>`;
 		try {
-			const [outcome] = await previewEach(new DiagramRenderingService(origin(icons)), [
-				{
-					kind: 'drawio',
-					xml: `<mxfile><diagram id="a"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${pictured('2', `${origin(icons)}/logos/postgres.svg`, 0)}${pictured('3', `${origin(elsewhere)}/private.svg`, 80)}</root></mxGraphModel></diagram></mxfile>`
-				}
-			]);
+			const [outcome] = await previewEach(
+				new DiagramRenderingService({ icons: origin(icons), drawio: DRAWIO_ASSET_ORIGINS }),
+				[
+					{
+						kind: 'drawio',
+						xml: `<mxfile><diagram id="a"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>${pictured('2', `${origin(icons)}/logos/postgres.svg`, 0)}${pictured('3', `${origin(elsewhere)}/private.svg`, 80)}</root></mxGraphModel></diagram></mxfile>`
+					}
+				]
+			);
 			// The viewer's own drawing and the inlining step may each ask for the icon.
 			expect({
 				outcome: outcome?.kind,

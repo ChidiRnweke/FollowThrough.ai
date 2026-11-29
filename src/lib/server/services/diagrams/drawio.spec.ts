@@ -177,6 +177,31 @@ describe('Draw.io preview and retrieval invariants', () => {
 		expect(result).not.toContain('tracker.example');
 	});
 
+	it('keeps the pictures an exported preview embeds, and no address to fetch', () => {
+		const png = 'data:image/png;base64,iVBORw0KGgo=';
+		const svg = 'data:image/svg+xml;base64,PHN2Zy8+';
+		const result = new DrawioDocumentService().sanitize(
+			[
+				'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">',
+				`<image href="${png}"/>`,
+				`<image xlink:href="${svg}"/>`,
+				'<image href="https://app.diagrams.net/img/lib/azure2/networking/Virtual_Networks.svg"/>',
+				'<image href="data:text/html;base64,PHNjcmlwdD4="/>',
+				'<image href="javascript:alert(1)"/>',
+				`<a href="${png}"><text>Link</text></a>`,
+				'</svg>'
+			].join('')
+		);
+		expect({
+			png: result.includes(png),
+			svg: result.includes(svg),
+			outside: result.includes('app.diagrams.net'),
+			html: result.includes('data:text/html'),
+			script: result.includes('javascript:'),
+			link: (result.match(new RegExp(png.replace(/[+/]/g, '\\$&'), 'g')) ?? []).length
+		}).toEqual({ png: true, svg: true, outside: false, html: false, script: false, link: 1 });
+	});
+
 	it('extracts searchable labels from draw.io cells', () => {
 		expect(new DrawioDocumentService().read(VALID_DRAWIO_XML)).toEqual(['API & worker']);
 	});

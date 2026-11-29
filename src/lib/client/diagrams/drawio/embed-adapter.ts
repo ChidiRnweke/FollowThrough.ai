@@ -26,7 +26,7 @@ type DrawioHostMessage =
 	| {
 			readonly action: 'export';
 			readonly format: 'svg';
-			readonly embedImages: false;
+			readonly embedImages: true;
 			readonly embedFonts: false;
 	  }
 	| { readonly action: 'configure'; readonly config: Partial<DrawioHostConfig> }
@@ -175,7 +175,7 @@ export class DrawioEmbedAdapter {
 		this.send({
 			action: 'export',
 			format: 'svg',
-			embedImages: false,
+			embedImages: true,
 			embedFonts: false
 		});
 	}
@@ -230,7 +230,7 @@ export class DrawioEmbedAdapter {
 				this.send({
 					action: 'export',
 					format: 'svg',
-					embedImages: false,
+					embedImages: true,
 					embedFonts: false
 				});
 				break;
