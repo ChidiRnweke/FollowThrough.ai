@@ -170,6 +170,19 @@ export interface DiagramStudioDependencies {
 	now: () => DateTime;
 }
 
+/** The source a change leaves, which is what the empty-page rule counts. */
+const sourceAfter = (current: DrawioDiagram, change: DiagramRevisionChange): string => {
+	switch (change.kind) {
+		case 'save':
+		case 'publish':
+			return change.source;
+		case 'restore':
+			return change.revision.source;
+		case 'rename':
+			return current.source;
+	}
+};
+
 export class DiagramStudio implements DiagramStudioController {
 	async synchronize(input: DiagramMutationRequest): Promise<WorkspaceMutationResult> {
 		try {
@@ -479,11 +492,17 @@ export class DiagramStudio implements DiagramStudioController {
 		change: DiagramRevisionChange
 	): Promise<DrawioDiagram> {
 		const current = await this.dependencies.diagrams.getForWrite(diagramId);
+		if (current.kind !== 'drawio')
+			throw new UnsupportedDiagramOperationError('Only draw.io diagrams can be edited here');
 		const decision = this.dependencies.diagramRules.prepare(
 			current,
 			change,
 			baseEtag,
-			this.dependencies.now()
+			this.dependencies.now(),
+			{
+				before: this.dependencies.drawio.drawnCells(current.source),
+				after: this.dependencies.drawio.drawnCells(sourceAfter(current, change))
+			}
 		);
 		if (decision.kind === 'unchanged') return decision.diagram;
 		const saved = await this.dependencies.diagrams.persistEdit(decision.write);

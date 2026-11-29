@@ -550,6 +550,15 @@ export type DiagramRevisionDecision =
 			readonly currentRevision: number;
 			readonly publishedRevision: number;
 	  };
+/**
+ * How many cells a draw.io diagram draws before and after a write. A page always holds a root and
+ * a layer, which draw nothing, so an empty page draws none.
+ */
+export interface DrawnCells {
+	readonly before: number;
+	readonly after: number;
+}
+
 export type DiagramWriteDecision =
 	| { readonly kind: 'unchanged'; readonly diagram: DrawioDiagram }
 	| { readonly kind: 'write'; readonly write: DiagramRevisionWrite };

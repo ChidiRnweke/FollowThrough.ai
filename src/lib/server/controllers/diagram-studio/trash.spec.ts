@@ -55,7 +55,12 @@ const setup = () => {
 			now: () => timestamp,
 			transactionRunner: new InMemoryTransactionRunner([diagrams, index]),
 			diagramIndexer: index,
-			drawio: { validate: (source) => source, read: () => ['labels'], sanitize: (svg) => svg },
+			drawio: {
+				validate: (source) => source,
+				read: () => ['labels'],
+				sanitize: (svg) => svg,
+				drawnCells: () => 1
+			},
 			diagramLabelPresentation: new DiagramLabelPresentationService()
 		})
 	);

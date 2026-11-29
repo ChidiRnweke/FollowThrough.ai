@@ -71,7 +71,8 @@ const setup = (
 				drawio: {
 					validate: (source: string) => source,
 					read: () => ['Ingest Index Answer'],
-					sanitize: (svg: string) => svg
+					sanitize: (svg: string) => svg,
+					drawnCells: () => 1
 				},
 				diagramLabelPresentation: new DiagramLabelPresentationService()
 			})
@@ -143,7 +144,8 @@ describe('Creating a diagram', () => {
 						throw new Error('bad xml');
 					},
 					sanitize: (svg: string) => svg,
-					read: () => []
+					read: () => [],
+					drawnCells: () => 1
 				}
 			})
 		);

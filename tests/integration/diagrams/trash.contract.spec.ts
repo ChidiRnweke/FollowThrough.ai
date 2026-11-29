@@ -65,7 +65,8 @@ it.each([
 				drawio: {
 					validate: (source) => source,
 					read: () => [diagram.searchableText],
-					sanitize: (svg: string) => svg
+					sanitize: (svg: string) => svg,
+					drawnCells: () => 1
 				},
 				diagramLabelPresentation: new DiagramLabelPresentationService(),
 				diagramIndexer: new InMemoryDiagrams(owner),

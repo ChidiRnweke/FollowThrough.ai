@@ -180,6 +180,23 @@ describe('Draw.io preview and retrieval invariants', () => {
 	it('extracts searchable labels from draw.io cells', () => {
 		expect(new DrawioDocumentService().read(VALID_DRAWIO_XML)).toEqual(['API & worker']);
 	});
+
+	it('counts what a document draws: shapes, edges and labelled objects on every page, not roots or layers', () => {
+		const page = (cells: string) =>
+			`<diagram id="${cells.length}"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="layer" parent="0"/>${cells}</root></mxGraphModel></diagram>`;
+		const geometry = '<mxGeometry x="0" y="0" width="80" height="40" as="geometry"/>';
+		const documents = {
+			blank: `<mxfile>${page('')}</mxfile>`,
+			drawn: `<mxfile>${page(
+				`<mxCell id="a" vertex="1" parent="1">${geometry}</mxCell><mxCell id="b" vertex="1" parent="layer">${geometry}</mxCell><mxCell id="e" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>`
+			)}${page(`<object id="o" label="Gateway"><mxCell vertex="1" parent="1">${geometry}</mxCell></object>`)}</mxfile>`
+		};
+		const service = new DrawioDocumentService();
+		expect({
+			blank: service.drawnCells(documents.blank),
+			drawn: service.drawnCells(documents.drawn)
+		}).toEqual({ blank: 0, drawn: 4 });
+	});
 });
 
 it('validates complete diagram XML beyond two million characters', () => {

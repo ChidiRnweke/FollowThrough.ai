@@ -29,7 +29,11 @@
 		restoreDiagramRevision
 	} from '$lib/remote/diagrams/diagrams.remote';
 	import type { DrawioExport } from '$lib/client/diagrams/drawio/embed-adapter';
-	import DrawioEmbed, { type DrawioControl, type DrawioStatus } from '../drawio-embed.svelte';
+	import DrawioEmbed, {
+		showsDiagram,
+		type DrawioControl,
+		type DrawioStatus
+	} from '../drawio-embed.svelte';
 	import DiagramPreview from '../diagram-preview.svelte';
 	import DiagramStatus from './diagram-status.svelte';
 	import DiagramTitle from './diagram-title.svelte';
@@ -277,7 +281,8 @@
 				status={{
 					phase: 'failed',
 					modified: true,
-					failure: draft.lastError ?? 'The diagram could not be saved'
+					failure: draft.lastError ?? 'The diagram could not be saved',
+					stage: 'save'
 				}}
 				onretry={() => void retryFromHeader()}
 			/>
@@ -297,7 +302,11 @@
 			>
 			<Button
 				size="sm"
-				disabled={busy || autosaving || !!conflict || (!hasUnpublishedChanges && !editor.modified)}
+				disabled={busy ||
+					autosaving ||
+					!!conflict ||
+					!showsDiagram(editor) ||
+					(!hasUnpublishedChanges && !editor.modified)}
 				onclick={() => control?.commit()}>Publish</Button
 			>
 		{/if}

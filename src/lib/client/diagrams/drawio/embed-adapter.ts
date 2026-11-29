@@ -121,6 +121,11 @@ export class DrawioEmbedAdapter {
 	private generation = 0;
 	private unsubscribe?: () => void;
 	private xml = '';
+	/**
+	 * Whether draw.io has confirmed it shows `xml`. Until it has, its canvas is its own empty page,
+	 * and an autosave or save from it would store that page over the diagram.
+	 */
+	private holdsDocument = false;
 	private dark = false;
 	private pending?: { reason: DrawioExportReason; xml?: string; exit: boolean };
 	/**
@@ -154,6 +159,7 @@ export class DrawioEmbedAdapter {
 
 	stop(): void {
 		this.generation += 1;
+		this.holdsDocument = false;
 		this.unsubscribe?.();
 		this.unsubscribe = undefined;
 		this.pending = undefined;
@@ -209,6 +215,7 @@ export class DrawioEmbedAdapter {
 				this.load();
 				break;
 			case 'load':
+				this.holdsDocument = true;
 				this.callbacks.onLoaded?.();
 				break;
 			case 'modified': {
@@ -218,7 +225,7 @@ export class DrawioEmbedAdapter {
 			}
 			case 'save': {
 				const save = SaveEvent.safeParse(value);
-				if (!save.success) return;
+				if (!save.success || !this.holdsDocument) return;
 				this.pending = { reason: 'save', xml: save.data.xml, exit: save.data.exit ?? false };
 				this.send({
 					action: 'export',
@@ -230,7 +237,7 @@ export class DrawioEmbedAdapter {
 			}
 			case 'autosave': {
 				const autosave = AutosaveEvent.safeParse(value);
-				if (autosave.success) void this.emitAutosave(autosave.data.xml);
+				if (autosave.success && this.holdsDocument) void this.emitAutosave(autosave.data.xml);
 				break;
 			}
 			case 'export': {
@@ -293,6 +300,7 @@ export class DrawioEmbedAdapter {
 	}
 
 	private load(): void {
+		this.holdsDocument = false;
 		this.send({
 			action: 'load',
 			xml: this.xml,
