@@ -1,5 +1,18 @@
 # Changelog
 
+## [6.10.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.9.0...v6.10.0) (2026-11-29)
+
+
+### Features
+
+* **mcp:** publish draw.io diagrams an mcp host writes, in batches, with their state ([#531](https://github.com/ChidiRnweke/FollowThrough.ai/issues/531)) ([e063452](https://github.com/ChidiRnweke/FollowThrough.ai/commit/e063452eab974634647c954b3d427e05197bdb84))
+
+
+### Bug Fixes
+
+* **diagrams:** keep icons in stored previews and draw draw.io stencils in previews ([#529](https://github.com/ChidiRnweke/FollowThrough.ai/issues/529)) ([52aec0f](https://github.com/ChidiRnweke/FollowThrough.ai/commit/52aec0fcca8a932e5aac9547709257c88f6036b9))
+* **diagrams:** never let a blank page replace a drawing ([#530](https://github.com/ChidiRnweke/FollowThrough.ai/issues/530)) ([a6eb9eb](https://github.com/ChidiRnweke/FollowThrough.ai/commit/a6eb9ebe24589b2092a6704eba2638dcbebee188))
+
 ## [6.9.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.8.1...v6.9.0) (2026-11-28)
 
 
