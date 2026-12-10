@@ -182,8 +182,8 @@ export const APPLICATION_DEFAULTS = Object.freeze({
 	DB_USER: 'followthrough',
 	ORIGIN: 'http://localhost:5173',
 	OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
-	OPENROUTER_DEFAULT_MODEL: 'openai/gpt-5.6',
-	OPENROUTER_RECOMMENDED_MODELS: 'openai/gpt-5.6,anthropic/claude-sonnet-4.5',
+	OPENROUTER_DEFAULT_MODEL: 'openai/gpt-6-luna',
+	OPENROUTER_RECOMMENDED_MODELS: 'openai/gpt-6-luna,anthropic/claude-sonnet-4.5',
 	OPENROUTER_INLINE_MODEL: 'deepseek/deepseek-v4-flash',
 	/* Read by services that hydrate lazily. Without entries here they are never
 	   pulled from the secrets backend, so a user who clears the matching per-user
