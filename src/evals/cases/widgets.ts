@@ -344,7 +344,7 @@ function editCase(scenario: EditScenario): EvalCase {
  * right; the verdict reads only what the person then sees, and that no second widget appeared.
  */
 /**
- * The annotation of an edit both models passed in every baseline run. It is not an archetype,
+ * The annotation of an edit that did not fail at baseline (see each edit's `gate`). It is not an archetype,
  * so no acceptance criterion gates it: the case stays to catch a regression, and its result is
  * reported, but it cannot hold the suite's gate (`suites/acceptance-criteria.ts`).
  */

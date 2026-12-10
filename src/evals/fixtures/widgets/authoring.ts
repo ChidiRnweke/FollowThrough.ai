@@ -210,7 +210,8 @@ const reshapeColumns = (
 	return {
 		split,
 		change: 'reshape-columns',
-		gate: 'gated',
+		// Both models passed 3 of 3 runs of the tuning version at baseline.
+		gate: 'regression',
 		id,
 		name: `renaming the "${content.labels.owner}" column and dropping "${content.labels.timing}" keeps the rows filled`,
 		prompt,
@@ -258,6 +259,6 @@ export const AUTHORING_EDITS: readonly GuideEdit[] = [
 		bakehousePlaybook,
 		'Who',
 		/\b\d\d:\d\d\b|\bDaily\b|\bSundays\b/,
-		'In the explorer on my Bakehouse playbook note, the "Lead" column should be called "Who", and please get rid of the "Window" column.'
+		'In the explorer widget on my Bakehouse playbook note, the "Lead" column should be called "Who", and please get rid of the "Window" column.'
 	)
 ];
