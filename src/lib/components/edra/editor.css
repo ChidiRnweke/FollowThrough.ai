@@ -97,11 +97,17 @@
 	}
 }
 
-.tiptap :first-child {
+/* The note's own type: block spacing, headings and lists. An embedded widget is a small
+   app with its own typography, and these rules are unlayered, so they would beat its
+   Tailwind utilities; `:where(:not([data-widget-node] *))` keeps them out of it. Inside
+   `:where`, the fence adds no specificity, so every override of these rules still applies
+   to the note exactly as before. Table rules fence the same way with
+   `:not([data-slot='table'])`. */
+.tiptap :first-child:where(:not([data-widget-node] *)) {
 	margin-top: 0;
 }
 
-.tiptap :last-child {
+.tiptap :last-child:where(:not([data-widget-node] *)) {
 	margin-bottom: 0;
 }
 
@@ -120,19 +126,19 @@
 }
 
 /* Heading Styles */
-.tiptap h1,
-.tiptap h2,
-.tiptap h3,
-.tiptap h4,
-.tiptap h5,
-.tiptap h6 {
+.tiptap h1:where(:not([data-widget-node] *)),
+.tiptap h2:where(:not([data-widget-node] *)),
+.tiptap h3:where(:not([data-widget-node] *)),
+.tiptap h4:where(:not([data-widget-node] *)),
+.tiptap h5:where(:not([data-widget-node] *)),
+.tiptap h6:where(:not([data-widget-node] *)) {
 	margin-top: 1rem;
 	line-height: 1.2;
 	text-wrap: pretty;
 }
 
-.tiptap h1,
-.tiptap h2 {
+.tiptap h1:where(:not([data-widget-node] *)),
+.tiptap h2:where(:not([data-widget-node] *)) {
 	/* A title is double-spaced from the body around it — margin-y above and
 	   below: the heading's own margin plus the neighbouring paragraph's reads
 	   as a full blank line on both sides, twice the paragraph-to-paragraph gap.
@@ -142,12 +148,12 @@
 	margin-bottom: 1.5rem;
 }
 
-.tiptap h2 {
+.tiptap h2:where(:not([data-widget-node] *)) {
 	margin-top: 1.25rem;
 	margin-bottom: 1.25rem;
 }
 
-.tiptap h1 {
+.tiptap h1:where(:not([data-widget-node] *)) {
 	font-size: var(--note-h1-font-size);
 	font-weight: var(--note-h1-font-weight);
 	line-height: var(--note-h1-line-height);
@@ -157,30 +163,30 @@
 /* Every level, not just h1: the outline rail can jump to any heading, and the
    note's utility header is sticky, so a target that stopped flush with the
    scrollport top would come to rest underneath it. */
-.tiptap :is(h1, h2, h3, h4, h5, h6) {
+.tiptap :is(h1, h2, h3, h4, h5, h6):where(:not([data-widget-node] *)) {
 	scroll-margin-block-start: calc(var(--note-header-h, 0px) + 1.5rem);
 }
 
-.tiptap h2 {
+.tiptap h2:where(:not([data-widget-node] *)) {
 	font-size: var(--note-h2-font-size);
 	font-weight: var(--note-h2-font-weight);
 	line-height: var(--note-h2-line-height);
 }
 
-.tiptap h3 {
+.tiptap h3:where(:not([data-widget-node] *)) {
 	font-size: var(--note-h3-font-size);
 	font-weight: var(--note-h3-font-weight);
 	line-height: var(--note-h3-line-height);
 }
 
-.tiptap h4 {
+.tiptap h4:where(:not([data-widget-node] *)) {
 	font-size: var(--note-h4-font-size);
 	font-weight: var(--note-h4-font-weight);
 	line-height: var(--note-h4-line-height);
 }
 
-.tiptap h5,
-.tiptap h6 {
+.tiptap h5:where(:not([data-widget-node] *)),
+.tiptap h6:where(:not([data-widget-node] *)) {
 	font-size: 1rem;
 	font-weight: 600;
 }
@@ -320,51 +326,51 @@
 	border-radius: 0 !important;
 }
 
-.tiptap ul,
-.tiptap ol {
+.tiptap ul:where(:not([data-widget-node] *)),
+.tiptap ol:where(:not([data-widget-node] *)) {
 	padding: 0;
 	padding-left: 1.5rem;
 	margin: 0.125rem 0;
 }
 
-.tiptap ul {
+.tiptap ul:where(:not([data-widget-node] *)) {
 	list-style-type: disc;
 }
 
-.tiptap ol {
+.tiptap ol:where(:not([data-widget-node] *)) {
 	list-style-type: decimal;
 }
 
 /* Nested list variants — mirrors Notion's rotating bullet style */
-.tiptap ul ul {
+.tiptap ul ul:where(:not([data-widget-node] *)) {
 	list-style-type: circle;
 }
 
-.tiptap ul ul ul {
+.tiptap ul ul ul:where(:not([data-widget-node] *)) {
 	list-style-type: square;
 }
 
-.tiptap ol ol {
+.tiptap ol ol:where(:not([data-widget-node] *)) {
 	list-style-type: lower-alpha;
 }
 
-.tiptap ol ol ol {
+.tiptap ol ol ol:where(:not([data-widget-node] *)) {
 	list-style-type: lower-roman;
 }
 
-.tiptap ul li,
-.tiptap ol li {
+.tiptap ul li:where(:not([data-widget-node] *)),
+.tiptap ol li:where(:not([data-widget-node] *)) {
 	margin: 0;
 	padding: 0.1rem 0;
 }
 
-.tiptap ul li::marker,
-.tiptap ol li::marker {
+.tiptap ul li:where(:not([data-widget-node] *))::marker,
+.tiptap ol li:where(:not([data-widget-node] *))::marker {
 	color: var(--foreground);
 }
 
-.tiptap ul li p,
-.tiptap ol li p {
+.tiptap ul li p:where(:not([data-widget-node] *)),
+.tiptap ol li p:where(:not([data-widget-node] *)) {
 	margin: 0;
 }
 

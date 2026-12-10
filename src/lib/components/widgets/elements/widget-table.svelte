@@ -15,6 +15,20 @@
 	const cell = (value: JsonValue | undefined): string =>
 		value === undefined || value === null ? '' : typeof value === 'object' ? '…' : String(value);
 	const rows = $derived(Array.isArray(props.rows) ? props.rows : []);
+
+	// A column of numbers right-aligns in tabular figures and stays on one line, so magnitudes
+	// compare down it (design system). Every other cell wraps: agents write sentences into
+	// tables, and a sentence on one line pushes the table past the widget's edge.
+	const numeric = $derived(
+		new Set(
+			props.columns
+				.filter((column) => {
+					const values = rows.map((row) => row[column.key]).filter((value) => value != null);
+					return values.length > 0 && values.every((value) => typeof value === 'number');
+				})
+				.map((column) => column.key)
+		)
+	);
 </script>
 
 <div data-slot="widget-table">
@@ -22,7 +36,10 @@
 		<Table.Header>
 			<Table.Row>
 				{#each props.columns as column (column.key)}
-					<Table.Head>{column.label}</Table.Head>
+					<Table.Head
+						class={numeric.has(column.key) ? 'text-right whitespace-normal' : 'whitespace-normal'}
+						>{column.label}</Table.Head
+					>
 				{/each}
 			</Table.Row>
 		</Table.Header>
@@ -30,12 +47,19 @@
 			{#each rows as row, index (index)}
 				<Table.Row>
 					{#each props.columns as column (column.key)}
-						<Table.Cell>{cell(row[column.key])}</Table.Cell>
+						<Table.Cell
+							class={numeric.has(column.key)
+								? 'text-right align-top tabular-nums'
+								: 'align-top whitespace-normal'}>{cell(row[column.key])}</Table.Cell
+						>
 					{/each}
 				</Table.Row>
 			{:else}
 				<Table.Row>
-					<Table.Cell colspan={props.columns.length} class="text-muted-foreground">
+					<Table.Cell
+						colspan={props.columns.length}
+						class="whitespace-normal text-muted-foreground"
+					>
 						{props.empty ?? 'Nothing here yet.'}
 					</Table.Cell>
 				</Table.Row>

@@ -53,3 +53,74 @@ describe('Widget table inside a note', () => {
 		expect(position).toBe('sticky');
 	});
 });
+
+/** A table of `rows` under `columns`, in a widget `width` pixels wide. */
+const renderTable = (
+	width: number,
+	columns: readonly { key: string; label: string }[],
+	rows: readonly { readonly [key: string]: string | number }[]
+) => {
+	const host = document.createElement('div');
+	host.style.width = `${width}px`;
+	document.body.append(host);
+	const screen = render(WidgetTable, {
+		props: {
+			props: { columns, rows },
+			emit: () => undefined,
+			on: () => ({ emit: () => undefined, shouldPreventDefault: false, bound: false })
+		}
+	});
+	host.append(screen.container);
+	return host;
+};
+
+/** How many lines the text of `cell` takes. */
+const lines = (cell: Element) => {
+	const range = document.createRange();
+	range.selectNodeContents(cell);
+	return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+};
+
+const SENTENCE =
+	'The wiki gets an address only your office network and your VPN can reach, so a leaked password alone is not enough to read it.';
+
+describe('Widget table width', () => {
+	it('wraps a sentence inside a narrow widget instead of scrolling sideways', () => {
+		const host = renderTable(
+			360,
+			[
+				{ key: 'aspect', label: 'Aspect' },
+				{ key: 'detail', label: 'How it works' }
+			],
+			[{ aspect: 'Private network', detail: SENTENCE }]
+		);
+		const container = host.querySelector<HTMLElement>('[data-slot="table-container"]')!;
+
+		expect({
+			hiddenWidth: container.scrollWidth - container.clientWidth,
+			wraps: lines(host.querySelectorAll('td')[1]!) > 1
+		}).toEqual({ hiddenWidth: 0, wraps: true });
+	});
+
+	it('keeps a column of numbers on one line, right-aligned in tabular figures', () => {
+		const host = renderTable(
+			360,
+			[
+				{ key: 'detail', label: 'How it works' },
+				{ key: 'price', label: 'Price per month' }
+			],
+			[
+				{ detail: SENTENCE, price: 1250 },
+				{ detail: 'Shared servers.', price: 80 }
+			]
+		);
+		const [header, cell] = [host.querySelectorAll('th')[1]!, host.querySelectorAll('td')[1]!];
+
+		expect({
+			header: getComputedStyle(header).textAlign,
+			cell: getComputedStyle(cell).textAlign,
+			figures: getComputedStyle(cell).fontVariantNumeric,
+			lines: lines(cell)
+		}).toEqual({ header: 'right', cell: 'right', figures: 'tabular-nums', lines: 1 });
+	});
+});

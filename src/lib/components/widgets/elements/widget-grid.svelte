@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { BaseComponentProps } from '@json-render/svelte';
 	import { cn } from '$lib/utils.js';
+	import { layoutGap } from '../layout/layout-gap';
 
 	let {
 		props,
@@ -19,11 +20,7 @@
 
 <div
 	data-slot="widget-grid"
-	class={cn(
-		'grid',
-		COLUMNS[props.columns],
-		props.gap === 'lg' ? 'gap-row' : props.gap === 'sm' ? 'gap-bind' : 'gap-row'
-	)}
+	class={cn('grid', COLUMNS[props.columns], layoutGap[props.gap ?? 'md'])}
 >
 	{@render children?.()}
 </div>

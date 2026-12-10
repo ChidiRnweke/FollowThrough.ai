@@ -50,7 +50,10 @@
 		<Table.Header>
 			<Table.Row>
 				{#each props.columns as column (column.key)}
-					<Table.Head>{column.label}</Table.Head>
+					<Table.Head
+						class={column.kind === 'number' ? 'text-right whitespace-normal' : 'whitespace-normal'}
+						>{column.label}</Table.Head
+					>
 				{/each}
 				{#if props.removable}<Table.Head><span class="sr-only">Remove</span></Table.Head>{/if}
 			</Table.Row>
@@ -73,8 +76,12 @@
 									value={text(row[column.key])}
 									onValueChange={(next) => set(index, column.key, next)}
 								>
+									<!-- As in the Select element: the label clamps to one line, so a long
+									     one shares the row's width instead of widening the table. -->
 									<Select.Trigger size="sm" class="w-full min-w-28" aria-label={name}>
-										{optionLabel(column, text(row[column.key]))}
+										<span class="line-clamp-1 min-w-0 text-left whitespace-normal">
+											{optionLabel(column, text(row[column.key]))}
+										</span>
 									</Select.Trigger>
 									<Select.Content>
 										{#each column.options as option (option.value)}
@@ -119,7 +126,7 @@
 				</Table.Row>
 			{:else}
 				<Table.Row>
-					<Table.Cell colspan={columnCount} class="text-muted-foreground">
+					<Table.Cell colspan={columnCount} class="whitespace-normal text-muted-foreground">
 						{props.empty ?? 'Nothing here yet.'}
 					</Table.Cell>
 				</Table.Row>

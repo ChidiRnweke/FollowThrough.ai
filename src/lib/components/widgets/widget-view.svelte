@@ -158,7 +158,15 @@
 
 <svelte:window {onbeforeunload} />
 
-<div data-slot="widget-view" data-widget-id={widget.id} class="@container flex flex-col gap-item">
+<!-- A widget keeps its own typography wherever it is shown. In a note it sits inside the editor's
+     `prose` body: `not-prose` keeps Tailwind Typography's margins, link and table styles out of it,
+     and `text-sm`, the app's base size, replaces the note's body size it would otherwise inherit.
+     The editor's own rules fence widget nodes off in `editor.css`. -->
+<div
+	data-slot="widget-view"
+	data-widget-id={widget.id}
+	class="not-prose @container flex flex-col gap-item text-sm"
+>
 	<Field.Set disabled={!onChange} class="min-w-0 gap-0">
 		<JsonUIProvider {store}>
 			<Renderer {spec} registry={widgetRegistry} fallback={UnsupportedElement} />
