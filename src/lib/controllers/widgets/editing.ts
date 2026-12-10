@@ -20,14 +20,13 @@ import type { IWidgetInspectionService } from '$lib/services/widgets/inspection'
 import type { IWidgetPatchService } from '$lib/services/widgets/patches';
 
 export interface WidgetEditingController {
+	/** The changes that give a widget a new name, its data's bound title included. */
+	renameChanges(widget: Widget, title: string): readonly WidgetChange[];
+	/** A template or other draft under a chosen name, its data's bound title included. */
+	namedDraft(draft: WidgetDraft, title: string): WidgetDraft;
 	validate(candidate: WidgetCandidate, catalog: WidgetCatalog): WidgetEditResult;
-	previewText(
-		widget: Widget,
-		title: string,
-		layoutText: string,
-		dataText: string,
-		now: DateTime
-	): WidgetEditorPreview;
+	/** The JSON editor's document read and applied to `widget`, or the problems that stop it. */
+	previewText(widget: Widget, text: string, now: DateTime): WidgetEditorPreview;
 	createWidget(
 		draft: WidgetDraft,
 		creation: WidgetCreation,
@@ -69,6 +68,23 @@ export class WidgetEdits implements WidgetEditingController {
 		private readonly evaluation: IWidgetEvaluationService,
 		private readonly inspection: IWidgetInspectionService
 	) {}
+
+	/**
+	 * The rename and, when it would land, the data write that keeps the layout's title in step.
+	 * Both are tried together here, before anything is staged: a data write the widget's checks
+	 * would refuse (a stored layout the catalog no longer accepts, say) is left out, so the two
+	 * halves never land apart and the rename never reports a failure it cannot fix.
+	 */
+	renameChanges(widget: Widget, title: string): readonly WidgetChange[] {
+		const changes = this.patches.renameChanges(widget, title);
+		if (changes.length < 2) return changes;
+		const tried = this.applyWidgetChanges(widget, changes, widgetCatalog, widget.updatedAt);
+		return tried.kind === 'applied' ? changes : changes.slice(0, 1);
+	}
+
+	namedDraft(draft: WidgetDraft, title: string): WidgetDraft {
+		return this.patches.namedDraft(draft, title);
+	}
 
 	validate(candidate: WidgetCandidate, catalog: WidgetCatalog): WidgetEditResult {
 		const read = this.reader.read(candidate, catalog);
@@ -176,14 +192,8 @@ export class WidgetEdits implements WidgetEditingController {
 		const changes = this.patches.changesBetween(widget, next);
 		return { changes, result: this.applyWidgetChanges(widget, changes, catalog, now) };
 	}
-	previewText(
-		widget: Widget,
-		title: string,
-		layoutText: string,
-		dataText: string,
-		now: DateTime
-	): WidgetEditorPreview {
-		const read = this.editorReader.read(title, layoutText, dataText);
+	previewText(widget: Widget, text: string, now: DateTime): WidgetEditorPreview {
+		const read = this.editorReader.read(widget.title, text);
 		if (read.kind === 'invalid') return read;
 		const { changes, result } = this.preview(widget, read.content, widgetCatalog, now);
 		if (result.kind === 'applied') return { kind: 'ready', changes, preview: result.widget };

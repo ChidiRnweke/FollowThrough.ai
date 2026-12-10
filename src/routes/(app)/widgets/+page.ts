@@ -1,33 +1,49 @@
 import { workspaceViews } from '$lib/factories/workspace/session';
 import { workspacePresentation } from '$lib/factories/workspace/presentation';
 import { prepareRoute, requireRouteResource, routeResourceId } from '$lib/client/sync/route-access';
-import { redirect } from '@sveltejs/kit';
+import { workbench } from '$lib/stores/workbench/workbench.svelte';
+import { error, redirect } from '@sveltejs/kit';
 import { projectRecordSchema } from '$lib/models/workspace-records';
+import type { ProjectId } from '$lib/models/projects';
 import type { PageLoad } from './$types';
 
-// The diagram gallery's presentation size; synchronization is never paginated here.
-const PAGE_SIZE = 12;
+/**
+ * The gallery always shows one project. `/widgets` on its own, the palette's and the overview's
+ * way in, opens the project being worked in, else the one whose widget changed last, else the
+ * inbox, so the page never asks someone to pick before it shows anything.
+ */
+const frontDoorProject = (): ProjectId | undefined => {
+	const active = workbench.activeProjectId;
+	if (active && workspaceViews.project(active)) return active;
+	return (
+		workspaceViews.widgetEntries()[0]?.widget.projectId ??
+		workspaceViews.projects.find((project) => project.role === 'inbox')?.id ??
+		workspaceViews.projects[0]?.id
+	);
+};
+
 export const load: PageLoad = async ({ parent, url }) => {
 	const { session } = await parent();
 	const selection = url.searchParams.get('projectId');
-	const selectedProjectId = selection
-		? routeResourceId(projectRecordSchema.shape.id, selection)
-		: null;
 	const query = url.searchParams.get('q')?.trim() ?? '';
-	const requested = Number(url.searchParams.get('page') ?? '1');
-	const page = Number.isInteger(requested) && requested > 0 ? requested : 1;
+	if (!selection) {
+		// Answered inside the route's readiness, so an offline device or a workspace still
+		// downloading waits on the outlet's loading line instead of SvelteKit's error page.
+		const routeReady = prepareRoute(async () => {
+			await session.resources.requireCollections();
+			const projectId = frontDoorProject();
+			if (!projectId) error(404, 'This workspace has no project yet.');
+			const params = new URLSearchParams({ projectId });
+			if (query) params.set('q', query);
+			redirect(303, `/widgets?${params}`);
+		});
+		return { routeReady, gallery: null };
+	}
+	const projectId = routeResourceId(projectRecordSchema.shape.id, selection);
 	const routeReady = prepareRoute(async () => {
-		if (!selectedProjectId) return;
-		const opened = await session.resources.open({ type: 'projects', id: [selectedProjectId] });
+		const opened = await session.resources.open({ type: 'projects', id: [projectId] });
 		requireRouteResource(workspacePresentation, opened, session.resources.online, 'project');
 		await session.resources.requireCollections();
-		const total = workspaceViews.widgets(selectedProjectId, query).length;
-		const canonicalPage = Math.min(page, Math.max(1, Math.ceil(total / PAGE_SIZE)));
-		const params = new URLSearchParams({ projectId: selectedProjectId });
-		if (query) params.set('q', query);
-		if (canonicalPage > 1) params.set('page', String(canonicalPage));
-		const canonical = `/widgets?${params}`;
-		if (`${url.pathname}${url.search}` !== canonical) redirect(303, canonical);
 	});
-	return { routeReady, selectedProjectId, query, page, pageSize: PAGE_SIZE };
+	return { routeReady, gallery: { projectId, query } };
 };

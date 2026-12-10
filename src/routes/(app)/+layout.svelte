@@ -30,7 +30,7 @@
 	// The app is composed here: chats are built by the factory, held by the registry.
 	chatRegistry.provide(createChat);
 	import { workspacePresentation } from '$lib/factories/workspace/presentation';
-	const { effectiveSidebarWidth } = workspacePresentation;
+	const { effectiveSidebarWidth, panelDocks: panelDocksBeside } = workspacePresentation;
 
 	import { rightPanel } from '$lib/stores/shell/right-panel.svelte';
 	import { IsDockedPanel } from '$lib/hooks/is-docked-panel.svelte';
@@ -217,11 +217,41 @@
 	// same one-way handoff `open={data.sidebarOpen}` already makes.
 	let preferredSidebarWidth = $state(untrack(() => data.sidebarWidth));
 	const dockedPanel = new IsDockedPanel();
+	// Followed from the provider, which owns the toggle; seeded from the same cookie.
+	let sidebarOpen = $state(untrack(() => data.sidebarOpen));
+	const widgetInFocus = $derived(
+		(hostsWorkbenchPanes && openResource?.kind === 'widget') ||
+			/^\/widgets\/[^/]+$/.test(page.url.pathname)
+	);
+	// Where the right panel goes is a budget only this layout can see: beside a widget or a split,
+	// the panel docks while the viewport less the rail, the sidebar (squeezed as far as it may go),
+	// the panel and the margins leaves the content its floor (a widget's 688px, a split's 768px).
+	// Everything else keeps today's rule, docked from 96rem. The answer follows navigation, the
+	// sidebar and the window; a panel that stops fitting turns into the sheet, as on a resize.
+	// Only a split on screen asks for the split floor: the workbench remembers its split off its
+	// own routes, where Today or Settings must keep the 96rem rule.
+	const splitOnScreen = $derived(hostsWorkbenchPanes && workbench.splitActive);
+	const panelDocks = $derived(
+		panelDocksBeside(
+			preferredSidebarWidth,
+			sidebarOpen,
+			{ viewportWidth: innerWidth, splitActive: splitOnScreen, widgetInFocus },
+			dockedPanel.current
+		)
+	);
+	// Until the workspace has downloaded, the panel is not mounted, so an agent action goes to
+	// the chat page, which shows the download's progress, instead of waiting out of sight.
+	$effect(() => {
+		rightPanel.setSurface(
+			inventoryLoading ? 'page' : panelDocks ? 'docked' : widgetInFocus ? 'sheet' : 'page'
+		);
+	});
 	const sidebarWidth = $derived(
 		effectiveSidebarWidth(preferredSidebarWidth, {
 			viewportWidth: innerWidth,
-			panelDocked: rightPanel.mode !== 'closed' && dockedPanel.current,
-			splitActive: workbench.splitActive
+			panelDocked: rightPanel.mode !== 'closed' && panelDocks,
+			splitActive: workbench.splitActive,
+			widgetInFocus
 		})
 	);
 
@@ -258,6 +288,7 @@
 
 <Sidebar.Provider
 	open={data.sidebarOpen}
+	onOpenChange={(open) => (sidebarOpen = open)}
 	width={sidebarWidth}
 	onWidthChange={(width) => (preferredSidebarWidth = width)}
 	class="h-dvh min-h-0 overflow-hidden dark:has-data-[variant=inset]:bg-background"
@@ -353,6 +384,7 @@
 			{activeNoteId}
 			{openResource}
 			{activeProjectId}
+			docked={panelDocks}
 		/>
 	{/if}
 </Sidebar.Provider>

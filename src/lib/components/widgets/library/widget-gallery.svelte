@@ -1,104 +1,175 @@
 <script lang="ts">
-	import { workspaceViews } from '$lib/factories/workspace/session';
+	import { tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { SvelteURLSearchParams } from 'svelte/reactivity';
+	import { toast } from 'svelte-sonner';
 	import type { Widget } from '$lib/models/widgets';
-	import type { Project, ProjectId } from '$lib/models/projects';
+	import type { ProjectId } from '$lib/models/projects';
 	import PageShell from '$lib/components/layout/page-shell.svelte';
 	import { Button } from '$lib/components/ui/button';
+	import { Input } from '$lib/components/ui/input';
 	import { Form } from '$lib/components/ui/form';
 	import { Label } from '$lib/components/ui/label';
 	import * as Breadcrumb from '$lib/components/ui/breadcrumb';
-	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+	import * as Dialog from '$lib/components/ui/dialog';
 	import * as InputGroup from '$lib/components/ui/input-group';
-	import * as Pagination from '$lib/components/ui/pagination';
-	import * as AlertDialog from '$lib/components/ui/alert-dialog';
+	import * as Select from '$lib/components/ui/select';
 	import EmptyState from '$lib/components/shared/empty-state.svelte';
 	import * as Icon from '$lib/components/icons';
 	import * as Scene from '$lib/components/icons/scenes';
-	import { formatDateTime } from '$lib/components/shared/labels';
-	import { noteDocuments } from '$lib/factories/notes/document-presentation';
-	import { workspaceSession } from '$lib/factories/workspace/session';
+	import { workspaceApplication, type WorkspaceGraph } from '$lib/factories/workspace/session';
 	import { workbench } from '$lib/stores/workbench/workbench.svelte';
 	import { widgetTab } from '$lib/stores/workbench/tab-ref';
-	import { widgetEdits } from '../widget-edits';
-	import WidgetView from '../widget-view.svelte';
-	import { AgentAction, agentActions } from '$lib/components/agent';
-	import { workspaceViews as sourceViews } from '$lib/factories/workspace/session';
 	import { todayLocalDate } from '$lib/client/todos/local-date';
-	const widgetSources = (widget: Widget) => sourceViews.widgetSources(widget, todayLocalDate());
+	import { widgetEditsOf } from '../widget-edits';
+	import WidgetChooser, { type WidgetPick } from '../widget-chooser.svelte';
+	import WidgetTile from './widget-tile.svelte';
+	import { tileMeta } from './widget-meta';
 
-	export interface WidgetGalleryData {
-		readonly widgets: readonly Widget[];
-		readonly total: number;
-		readonly query: string;
-		readonly page: number;
-		readonly pageSize: number;
-		readonly selectedProjectId: ProjectId | null;
-		readonly project?: Project;
-	}
+	/**
+	 * One project's widgets as tiles that show each whole widget (design system, "Widget
+	 * gallery"). The search matches names and what the widgets show; the project chooser moves
+	 * between projects; the trash link reaches the widgets moved out of the gallery.
+	 */
+	let {
+		projectId,
+		query: initialQuery = '',
+		graph = workspaceApplication,
+		onopen = (widget: Widget) => void workbench.openTab(widgetTab(widget.id)),
+		onsearch
+	}: {
+		projectId: ProjectId;
+		/** The search the URL carries when the page opens. */
+		query?: string;
+		/** The workspace and its views; a test supplies its own. */
+		graph?: WorkspaceGraph;
+		onopen?: (widget: Widget) => void;
+		/** The search as typed, for the route to keep in its URL. */
+		onsearch?: (query: string) => void;
+	} = $props();
 
-	let { data }: { data: WidgetGalleryData } = $props();
+	const views = $derived(graph.views);
+	const edits = $derived(widgetEditsOf(graph));
 
-	let searchValue = $derived(data.query);
-	let removeTarget = $state<Widget | undefined>(undefined);
-	let removing = $state(false);
+	let query = $state(untrack(() => initialQuery));
+	let contentWidth = $state(0);
+	/** Two columns from a 768px content width, drawn at 0.75; one column below, at full size. */
+	const twoColumns = $derived(contentWidth >= 768);
+	const scale = $derived(twoColumns ? 0.75 : 1);
+	const cap = $derived(twoColumns ? 480 : 420);
 
-	// The count is only honest once every note is on this device; until then it says so.
-	const references = $derived.by(() => {
-		if (!removeTarget) return null;
-		const resources = workspaceSession.current?.resources;
-		if (!resources || resources.availability !== 'complete') return null;
-		const id = removeTarget.id;
-		return workspaceViews
-			.all('notes')
-			.filter((note) => noteDocuments.widgetReferences([note]).includes(id)).length;
+	const project = $derived(views.get('projects', projectId));
+	const projects = $derived(views.projects);
+	const everyWidget = $derived(views.widgets(projectId));
+	const widgets = $derived(views.widgets(projectId, query));
+	const placements = $derived(views.widgetPlacements());
+	const trashed = $derived(views.trashedWidgets(projectId).length);
+	const today = todayLocalDate();
+
+	let chooserOpen = $state(false);
+	let renameTarget = $state<Widget | undefined>(undefined);
+	let renameValue = $state('');
+	let grid = $state<HTMLUListElement>();
+
+	$effect(() => {
+		const text = query.trim();
+		untrack(() => onsearch?.(text));
 	});
 
-	// Mirrors the loader's canonical URL, so navigation never takes an extra redirect.
-	function urlFor(page: number, query = data.query): string {
-		const params = new SvelteURLSearchParams({ projectId: data.selectedProjectId! });
-		if (query) params.set('q', query);
-		if (page > 1) params.set('page', String(page));
-		return `/widgets?${params}`;
+	const pickProject = (value: string) => {
+		if (value !== projectId) void goto(`/widgets?projectId=${value}`);
+	};
+
+	function startRename(widget: Widget): void {
+		renameTarget = widget;
+		renameValue = widget.title;
 	}
 
-	async function submitSearch(): Promise<void> {
-		searchValue = searchValue.trim();
-		await goto(urlFor(1, searchValue));
+	async function commitRename(): Promise<void> {
+		const target = renameTarget;
+		if (!target || !renameValue.trim()) return;
+		if ((await edits.rename(target, renameValue)).kind === 'staged') renameTarget = undefined;
 	}
 
-	async function clearSearch(): Promise<void> {
-		searchValue = '';
-		await goto(urlFor(1, ''));
+	/** A widget picked in the chooser is made in this project; its tile leads the grid. */
+	async function create(
+		pick: WidgetPick
+	): Promise<{ kind: 'created' } | { kind: 'failure'; message: string }> {
+		if (pick.kind !== 'template') return { kind: 'created' };
+		query = '';
+		try {
+			await edits.createFromTemplate({ template: pick.template, projectId, title: pick.title });
+		} catch (failure) {
+			const message =
+				failure instanceof Error ? failure.message : 'The widget could not be created';
+			toast.error(message);
+			return { kind: 'failure', message };
+		}
+		toast(`Created “${pick.title}” in ${project?.name ?? 'this project'}.`);
+		return { kind: 'created' };
 	}
 
-	const open = (widget: Widget) => void workbench.openTab(widgetTab(widget.id));
-
-	async function confirmRemove(): Promise<void> {
-		const target = removeTarget;
-		if (!target || removing) return;
-		removing = true;
-		const outcome = await widgetEdits.changeTrash(target.id, 'archive');
-		removing = false;
-		// A refused move keeps the dialog open; the store has already said why.
-		if (outcome.kind === 'staged') removeTarget = undefined;
+	/**
+	 * Move a widget to the trash at once and offer Undo, instead of asking first. Focus moves to
+	 * the tile that takes its place, so the keyboard keeps its position in the grid.
+	 */
+	async function trash(widget: Widget): Promise<void> {
+		const index = widgets.findIndex((entry) => entry.id === widget.id);
+		if ((await edits.changeTrash(widget.id, 'archive')).kind !== 'staged') return;
+		toast(`Moved “${widget.title}” to the trash.`, {
+			duration: 6000,
+			action: {
+				label: 'Undo',
+				onClick: () => {
+					void edits.changeTrash(widget.id, 'restore').then((outcome) => {
+						if (outcome.kind === 'staged') toast(`Restored “${widget.title}”.`);
+					});
+				}
+			}
+		});
+		await tick();
+		// After the menu has handed focus back to a trigger that no longer exists.
+		requestAnimationFrame(() => {
+			const links = grid?.querySelectorAll<HTMLElement>('[data-slot="widget-tile-link"]') ?? [];
+			const next = links[Math.min(index, links.length - 1)];
+			(next ?? document.querySelector<HTMLElement>('[data-slot="widget-new"]'))?.focus();
+		});
 	}
 </script>
+
+{#snippet newWidget(label: string, extra = '')}
+	<Button data-slot="widget-new" class={extra} onclick={() => (chooserOpen = true)}>
+		<Icon.Plus data-icon="inline-start" />
+		{label}
+	</Button>
+{/snippet}
+
+{#snippet projectChooser()}
+	<Select.Root type="single" value={projectId} onValueChange={pickProject}>
+		<Select.Trigger aria-label="Project" class="h-11 w-auto min-w-0 sm:h-9">
+			<span class="truncate">{project?.name ?? 'Project'}</span>
+		</Select.Trigger>
+		<Select.Content>
+			{#each projects as option (option.id)}
+				<Select.Item value={option.id} label={option.name}>
+					<Icon.Folder class="text-brand" />
+					{option.name}
+				</Select.Item>
+			{/each}
+		</Select.Content>
+	</Select.Root>
+{/snippet}
 
 <PageShell
 	width="wide"
 	title="Widgets"
-	description="Checklists, trackers and calculators you can embed in notes. The agent builds them."
+	description="Checklists, trackers and calculators you can embed in notes."
 >
-	<!-- Ancestors only: the trailing crumb would restate the h1 directly beneath it. -->
 	{#snippet breadcrumb()}
-		{#if data.project}
+		{#if project}
 			<Breadcrumb.Root>
 				<Breadcrumb.List>
 					<Breadcrumb.Item>
-						<Breadcrumb.Link href="/projects/{data.project.id}">{data.project.name}</Breadcrumb.Link
-						>
+						<Breadcrumb.Link href="/projects/{project.id}">{project.name}</Breadcrumb.Link>
 					</Breadcrumb.Item>
 				</Breadcrumb.List>
 			</Breadcrumb.Root>
@@ -106,183 +177,124 @@
 	{/snippet}
 
 	{#snippet actions()}
-		{#if data.selectedProjectId}
-			<AgentAction
-				action={agentActions.widgetNew}
-				variant="outline"
-				context={{ projectId: data.selectedProjectId }}
-			/>
+		{#if everyWidget.length > 0}
+			{@render newWidget('New widget', 'hidden sm:inline-flex')}
 		{/if}
 	{/snippet}
 
-	{#if !data.selectedProjectId}
-		<EmptyState
-			scene={Scene.Project}
-			title="Select a project to see its widgets."
-			size="large"
-			label="Widgets"
-		/>
-	{:else}
-		{#if data.widgets.length > 0 || data.query}
-			<Form
-				class="mb-6 max-w-xl"
-				onsubmit={(event) => {
-					event.preventDefault();
-					void submitSearch();
-				}}
-			>
-				<Label class="sr-only" for="widget-search">Search widgets</Label>
-				<InputGroup.Root>
-					<InputGroup.Input
-						id="widget-search"
-						bind:value={searchValue}
-						placeholder="Search a widget title"
-					/>
-					<InputGroup.Addon align="inline-end">
-						{#if data.query}
-							<InputGroup.Button aria-label="Clear search" onclick={clearSearch}>
-								<Icon.Close /> Clear
-							</InputGroup.Button>
-						{/if}
-						<InputGroup.Button type="submit" variant="default">
-							<Icon.Search /> Search
-						</InputGroup.Button>
-					</InputGroup.Addon>
-				</InputGroup.Root>
-			</Form>
-		{/if}
-
-		{#if data.widgets.length === 0 && data.query}
-			<EmptyState icon={Icon.Search} title="No widgets match “{data.query}”.">
-				{#snippet action()}
-					<Button variant="outline" onclick={clearSearch}>Clear search</Button>
-				{/snippet}
-			</EmptyState>
-		{:else if data.widgets.length === 0}
+	<div bind:clientWidth={contentWidth} class="flex min-w-0 flex-col gap-group">
+		{#if everyWidget.length === 0}
+			<div class="flex">{@render projectChooser()}</div>
 			<EmptyState
 				scene={Scene.Widget}
-				title="No widgets yet."
-				hint="A widget is a small tool inside a note, such as a checklist, a tracker or a calculator. Use Build a widget to describe one for the agent, or type /widget in a note to start from a template."
+				title="No widgets in {project?.name ?? 'this project'} yet."
+				hint="Ask the agent to build one, or start from a template."
 				size="large"
 				label="Widgets"
-			/>
+			>
+				{#snippet action()}{@render newWidget('New widget')}{/snippet}
+			</EmptyState>
 		{:else}
-			<!-- A grid of live previews, as the diagram gallery is: the widget is the thing scanned. -->
-			<ul class="grid grid-cols-1 gap-x-6 gap-y-section sm:grid-cols-2 lg:grid-cols-3">
-				{#each data.widgets as widget (widget.id)}
-					<li class="group flex min-w-0 flex-col gap-item" data-widget-card={widget.id}>
-						<Button
-							variant="ghost"
-							class="block h-48 w-full overflow-hidden rounded-2xl p-0 text-left font-normal whitespace-normal hover:bg-transparent"
-							aria-label="Open {widget.title}"
-							onclick={() => open(widget)}
-						>
-							<div class="pointer-events-none">
-								<WidgetView {widget} sources={widgetSources(widget)} />
-							</div>
-						</Button>
-						<div class="flex min-w-0 items-start gap-2">
-							<div class="min-w-0 flex-1">
-								<Button
-									variant="link"
-									class="block h-auto max-w-full truncate p-0 text-left text-sm font-medium text-foreground"
-									onclick={() => open(widget)}
-								>
-									{widget.title}
-								</Button>
-								<p class="provenance-caption">Updated {formatDateTime(widget.updatedAt)}</p>
-							</div>
-							<div
-								class="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 has-data-[state=open]:opacity-100"
-							>
-								<DropdownMenu.Root>
-									<DropdownMenu.Trigger>
-										{#snippet child({ props })}
-											<Button
-												{...props}
-												variant="ghost"
-												size="icon-sm"
-												class="size-7"
-												aria-label="Actions for {widget.title}"
-											>
-												<Icon.Ellipsis class="size-4" />
-											</Button>
-										{/snippet}
-									</DropdownMenu.Trigger>
-									<DropdownMenu.Content align="end">
-										<DropdownMenu.Item onclick={() => open(widget)}>Open</DropdownMenu.Item>
-										<DropdownMenu.Item
-											variant="destructive"
-											onclick={() => (removeTarget = widget)}
-										>
-											Move to trash
-										</DropdownMenu.Item>
-									</DropdownMenu.Content>
-								</DropdownMenu.Root>
-							</div>
-						</div>
-					</li>
-				{/each}
-			</ul>
+			<div class="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+				<Label class="sr-only" for="widget-search">Search widget names and contents</Label>
+				<InputGroup.Root class="h-11 w-full sm:h-9 sm:min-w-0 sm:flex-1">
+					<InputGroup.Addon><Icon.Search /></InputGroup.Addon>
+					<InputGroup.Input
+						id="widget-search"
+						bind:value={query}
+						placeholder="Search widget names and contents"
+						onkeydown={(event) => {
+							if (event.key === 'Escape' && query) {
+								event.preventDefault();
+								query = '';
+							}
+						}}
+					/>
+				</InputGroup.Root>
+				<div class="flex min-w-0 flex-1 items-center justify-between gap-2 sm:flex-none">
+					{@render projectChooser()}
+					{@render newWidget('New', 'h-11 sm:hidden')}
+				</div>
+			</div>
 
-			{#if data.total > data.pageSize}
-				<Pagination.Root
-					count={data.total}
-					perPage={data.pageSize}
-					page={data.page}
-					onPageChange={(page) => void goto(urlFor(page))}
+			{#if widgets.length === 0}
+				<div class="flex flex-col items-start gap-bind" role="status">
+					<p class="text-sm text-foreground">No widget matches “{query.trim()}”.</p>
+					<Button
+						variant="link"
+						class="h-auto p-0 text-foreground underline"
+						onclick={() => (query = '')}
+					>
+						Clear search
+					</Button>
+				</div>
+			{:else}
+				<ul
+					bind:this={grid}
+					aria-label="Widgets"
+					class="grid items-start gap-x-6 gap-y-section {twoColumns
+						? 'grid-cols-2'
+						: 'grid-cols-1'}"
 				>
-					{#snippet children({ pages, currentPage })}
-						<Pagination.Content>
-							<Pagination.Item><Pagination.Previous /></Pagination.Item>
-							{#each pages as page (page.key)}
-								<Pagination.Item>
-									{#if page.type === 'ellipsis'}
-										<Pagination.Ellipsis />
-									{:else}
-										<Pagination.Link {page} isActive={currentPage === page.value}>
-											{page.value}
-										</Pagination.Link>
-									{/if}
-								</Pagination.Item>
-							{/each}
-							<Pagination.Item><Pagination.Next /></Pagination.Item>
-						</Pagination.Content>
-					{/snippet}
-				</Pagination.Root>
+					{#each widgets as widget (widget.id)}
+						<WidgetTile
+							{widget}
+							sources={views.widgetSources(widget, today)}
+							meta={tileMeta(placements, widget)}
+							{scale}
+							{cap}
+							onopen={() => onopen(widget)}
+							onrename={() => startRename(widget)}
+							ontrash={() => void trash(widget)}
+						/>
+					{/each}
+				</ul>
 			{/if}
 		{/if}
-	{/if}
+
+		{#if trashed > 0}
+			<a
+				href="/trash"
+				class="row-interactive mt-4 flex w-fit items-center gap-2 rounded-md text-label font-medium text-muted-foreground"
+			>
+				<Icon.Trash class="size-4" />
+				Trash · {trashed}
+				{trashed === 1 ? 'widget' : 'widgets'}
+			</a>
+		{/if}
+	</div>
 </PageShell>
 
-<!-- One dialog for the grid. It says what removal does to the notes that embed the widget. -->
-<AlertDialog.Root
-	open={removeTarget !== undefined}
+<WidgetChooser bind:open={chooserOpen} {projectId} {graph} onpick={(pick) => void create(pick)} />
+
+<Dialog.Root
+	open={renameTarget !== undefined}
 	onOpenChange={(next) => {
-		if (!next) removeTarget = undefined;
+		if (!next) renameTarget = undefined;
 	}}
 >
-	<AlertDialog.Content>
-		<AlertDialog.Header>
-			<AlertDialog.Title>Move this widget to the trash?</AlertDialog.Title>
-			<AlertDialog.Description>
-				{#if references === null}
-					The reference count is unavailable. Notes that embed this widget will show it as in the
-					trash until you restore it.
-				{:else if references > 0}
-					{references === 1
-						? 'One note embeds this widget and will show it as in the trash until you restore it.'
-						: `${references} notes embed this widget and will show it as in the trash until you restore it.`}
-				{:else}
-					No note embeds this widget. You can restore it from the trash.
-				{/if}
-			</AlertDialog.Description>
-		</AlertDialog.Header>
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel disabled={removing}>Cancel</AlertDialog.Cancel>
-			<AlertDialog.Action disabled={removing} onclick={() => void confirmRemove()}
-				>{removing ? 'Moving…' : 'Move to trash'}</AlertDialog.Action
-			>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>
+	<Dialog.Content class="sm:max-w-md">
+		<Form
+			class="flex flex-col gap-group"
+			onsubmit={(event) => {
+				event.preventDefault();
+				void commitRename();
+			}}
+		>
+			<Dialog.Header>
+				<Dialog.Title>Rename widget</Dialog.Title>
+				<Dialog.Description>Notes that show this widget show the new name too.</Dialog.Description>
+			</Dialog.Header>
+			<div class="flex flex-col gap-bind">
+				<Label for="widget-rename">Name</Label>
+				<Input id="widget-rename" bind:value={renameValue} autocomplete="off" />
+			</div>
+			<Dialog.Footer>
+				<Button variant="outline" type="button" onclick={() => (renameTarget = undefined)}
+					>Cancel</Button
+				>
+				<Button type="submit" disabled={!renameValue.trim()}>Rename</Button>
+			</Dialog.Footer>
+		</Form>
+	</Dialog.Content>
+</Dialog.Root>

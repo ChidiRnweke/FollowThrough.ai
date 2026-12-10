@@ -9,8 +9,10 @@ import type {
 	JsonPatch,
 	JsonPatchOperation,
 	WidgetCandidate,
+	WidgetDraft,
 	WidgetProposal
 } from '$lib/models/widgets';
+import { widgetComputedRoots } from '$lib/models/widgets';
 type JsonObject = { readonly [key: string]: JsonValue };
 
 const isObject = (value: JsonValue): value is JsonObject =>
@@ -266,6 +268,61 @@ const widgetChangesBetween = (widget: Widget, next: WidgetContent): readonly Wid
 	return rename;
 };
 
+/**
+ * The JSON pointer a layout's root Card reads its title from, when it reads one from the data
+ * (every template's `{ "$state": "/title" }`). A read of a computed root names nothing the data
+ * holds.
+ */
+const titlePointer = (content: Pick<Widget, 'layout'>): string | undefined => {
+	const bound = content.layout.elements[content.layout.root]?.props.title ?? null;
+	const pointer = isObject(bound) ? bound.$state : undefined;
+	if (typeof pointer !== 'string') return undefined;
+	const [root] = tokens(pointer);
+	return root !== undefined && !(widgetComputedRoots as readonly string[]).includes(root)
+		? pointer
+		: undefined;
+};
+
+/**
+ * The changes that rename a widget. The record's title is the widget's one name; the string its
+ * root Card reads as a title is written in the same step, so an export or a layout that prints it
+ * never disagrees with the page, the gallery and the note band. The data write is chosen so it
+ * can only land with the rename: an `add` where the pointer's parent is an object (it creates the
+ * member or overwrites it, so a replay onto data that lost the field still lands), a `replace`
+ * where the parent is an array and the index exists (an `add` there would insert). Anywhere else
+ * (a missing parent, an index out of range, a value that is not a string) the record is renamed
+ * alone. Whether the data write would pass the widget's checks is the caller's to decide.
+ */
+const widgetRenameChanges = (widget: Widget, title: string): readonly WidgetChange[] => {
+	const next = title.trim();
+	if (!next || next === widget.title) return [];
+	const rename: WidgetChange = { kind: 'rename', title: next };
+	const pointer = titlePointer(widget);
+	if (!pointer) return [rename];
+	const path = tokens(pointer);
+	const parent = read(widget.data, path.slice(0, -1));
+	const key = path.at(-1)!;
+	const current = read(widget.data, path);
+	if (current === next || (current !== undefined && typeof current !== 'string')) return [rename];
+	if (isObject(parent ?? null))
+		return [rename, { kind: 'data', patch: [{ op: 'add', path: pointer, value: next }] }];
+	if (Array.isArray(parent) && arrayIndex(key, parent.length, false) !== undefined)
+		return [rename, { kind: 'data', patch: [{ op: 'replace', path: pointer, value: next }] }];
+	return [rename];
+};
+
+/** A draft under the name someone chose; the title its root Card reads takes the same name. */
+const namedWidgetDraft = (draft: WidgetDraft, title: string): WidgetDraft => {
+	const name = title.trim() || draft.title;
+	const pointer = titlePointer(draft);
+	if (!pointer) return { ...draft, title: name };
+	const patched = applyJsonPatch(draft.data, [{ op: 'add', path: pointer, value: name }]);
+	// A template's pointer names a member of its own data's root, so the add lands; a draft whose
+	// pointer runs through a missing parent keeps its data and takes only the name.
+	if (patched.kind === 'failure' || !isObject(patched.value)) return { ...draft, title: name };
+	return { ...draft, title: name, data: patched.value };
+};
+
 export interface IWidgetPatchService {
 	propose(
 		widget: Widget,
@@ -274,6 +331,8 @@ export interface IWidgetPatchService {
 		now: DateTime
 	): WidgetProposal;
 	changesBetween(widget: Widget, next: WidgetContent): readonly WidgetChange[];
+	renameChanges(widget: Widget, title: string): readonly WidgetChange[];
+	namedDraft(draft: WidgetDraft, title: string): WidgetDraft;
 	diffData(before: WidgetData, after: WidgetData): JsonPatch;
 	rebaseParts(observed: Widget, local: Widget, onto: Widget): WidgetPartsRebase;
 }
@@ -325,6 +384,12 @@ export class WidgetPatchService implements IWidgetPatchService {
 	}
 	changesBetween(widget: Widget, next: WidgetContent): readonly WidgetChange[] {
 		return widgetChangesBetween(widget, next);
+	}
+	renameChanges(widget: Widget, title: string): readonly WidgetChange[] {
+		return widgetRenameChanges(widget, title);
+	}
+	namedDraft(draft: WidgetDraft, title: string): WidgetDraft {
+		return namedWidgetDraft(draft, title);
 	}
 	diffData(before: WidgetData, after: WidgetData): JsonPatch {
 		return diffWidgetData(before, after);

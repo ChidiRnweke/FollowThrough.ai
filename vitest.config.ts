@@ -161,6 +161,11 @@ export default defineConfig({
 						// A field under 16px on a phone makes iOS Safari zoom the page on focus.
 						'src/lib/components/diagrams/mermaid-node.svelte.spec.ts',
 						'src/lib/components/widgets/widget-json-editor.svelte.spec.ts',
+						// The gallery, the widget page and the chooser: measured tiles, focus and the
+						// trashed state only hold in a real browser.
+						'src/lib/components/widgets/library/widget-gallery.svelte.spec.ts',
+						'src/lib/components/widgets/widget-pane.svelte.spec.ts',
+						'src/lib/components/widgets/widget-chooser.svelte.spec.ts',
 						'src/lib/components/ui/ref-contracts.svelte.spec.ts',
 						// The icon motion contract lives in layout.css; only a real browser resolves it.
 						'src/lib/components/icons/icons.svelte.spec.ts',

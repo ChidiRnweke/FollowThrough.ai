@@ -112,7 +112,7 @@ describe('While a refinement searches', () => {
 describe('Empty states', () => {
 	it('invites a search when nothing has been typed', async () => {
 		const screen = await render(GlobalSearchPanel, { globalSearch, graph: fixture.graph });
-		await expect.element(screen.getByText("Search every note's title and text.")).toBeVisible();
+		await expect.element(screen.getByText('Search every note and widget.')).toBeVisible();
 	});
 
 	it('says when a search found nothing', async () => {
@@ -137,4 +137,24 @@ it('opening the confirmation leaves durable notes unchanged', async () => {
 	const screen = await render(GlobalSearchPanel, { globalSearch, graph: fixture.graph });
 	await screen.getByRole('button', { name: 'Replace all' }).click();
 	expect(fixture.resources.pending).toEqual([]);
+});
+
+describe('Widgets in search results', () => {
+	it('lists a widget found by what it shows, with its project and the line that matched', async () => {
+		const { widgetBuilder } = await import('$lib/testing/widgets/fixtures/widgets');
+		await fixture.store(
+			{
+				type: 'projects',
+				value: projectBuilder({ name: 'Household finances' })
+			},
+			++version
+		);
+		await fixture.store({ type: 'widgets', value: widgetBuilder() }, ++version);
+		globalSearch.edit({ query: 'second step' });
+		const screen = await render(GlobalSearchPanel, { globalSearch, graph: fixture.graph });
+		const row = screen.getByRole('button', { name: /Checklist/ });
+		await expect
+			.element(row)
+			.toHaveTextContent(/Checklist\s*Widget · Household finances\s*Second step/);
+	});
 });

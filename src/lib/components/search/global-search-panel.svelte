@@ -19,6 +19,7 @@
 	import { noteReveal } from '$lib/stores/notes/note-reveal.svelte';
 	import { rightPanel } from '$lib/stores/shell/right-panel.svelte';
 	import { workbench } from '$lib/stores/workbench/workbench.svelte';
+	import { widgetTab } from '$lib/stores/workbench/tab-ref';
 
 	let {
 		globalSearch = defaultSearch,
@@ -64,6 +65,25 @@
 
 	const notes = $derived(graph.views.notes);
 	const hits = $derived(globalSearch.hits(notes));
+	// Widgets are found by name and by what they show, with the same pattern and options. They
+	// are matched as typed, not after the debounce: the search is local and has no replace.
+	const widgetSearch = $derived(
+		globalSearch.query.trim() === ''
+			? ({ kind: 'hits', hits: [] } as const)
+			: graph.views.findWidgets(
+					{
+						text: globalSearch.query,
+						regex: globalSearch.regex,
+						caseSensitive: globalSearch.caseSensitive
+					},
+					globalSearch.projectId
+				)
+	);
+	const widgetHits = $derived(widgetSearch.kind === 'hits' ? widgetSearch.hits : []);
+	// A pattern that does not compile is said once: note search says it the same way.
+	const widgetSearchError = $derived(
+		widgetSearch.kind === 'failure' && !globalSearch.searchError ? widgetSearch.message : undefined
+	);
 	const totalMatches = $derived(
 		hits.reduce((count, hit) => count + hit.titleMatches.length + hit.matches.length, 0)
 	);
@@ -126,8 +146,8 @@
 			<Input
 				bind:ref={searchInput}
 				value={globalSearch.query}
-				placeholder="Search all notes"
-				aria-label="Search all notes"
+				placeholder="Search notes and widgets"
+				aria-label="Search notes and widgets"
 				class="h-11 pr-14 sm:h-8"
 				oninput={(event) => {
 					globalSearch.edit({ query: event.currentTarget.value });
@@ -229,8 +249,10 @@
 				Search includes only notes saved on this device. Some workspace content is unavailable.
 			</p>
 		{/if}
-		{#if globalSearch.searchError}
-			<p class="text-xs text-destructive" role="alert">{globalSearch.searchError}</p>
+		{#if globalSearch.searchError ?? widgetSearchError}
+			<p class="text-xs text-destructive" role="alert">
+				{globalSearch.searchError ?? widgetSearchError}
+			</p>
 		{:else if globalSearch.lastReplace}
 			<p class="text-xs text-muted-foreground" role="status">
 				Replaced {globalSearch.lastReplace.replacedMatches}
@@ -247,16 +269,16 @@
 		{#if globalSearch.query === ''}
 			<EmptyState
 				scene={Scene.Search}
-				title="Search every note's title and text."
+				title="Search every note and widget."
 				hint="Toggle .* for regex."
 				size="large"
 				label="Search"
 			/>
-		{:else if hits.length === 0 && globalSearch.searching}
+		{:else if hits.length === 0 && widgetHits.length === 0 && globalSearch.searching}
 			<div class="flex items-center gap-2 text-xs text-muted-foreground">
 				<Spinner class="size-3.5" /> Searching…
 			</div>
-		{:else if hits.length === 0 && !globalSearch.searchError}
+		{:else if hits.length === 0 && widgetHits.length === 0 && !globalSearch.searchError && !widgetSearchError}
 			<EmptyState
 				scene={Scene.Search}
 				title="No results for “{globalSearch.query}”."
@@ -264,123 +286,153 @@
 				label="No results"
 			/>
 		{:else}
-			<!-- The count row doubles as the in-flight status: while a refinement is running
-			     the results stay on screen, dimmed, and the line becomes a spinner — a search
-			     never blinks the list away and then paints it back. -->
-			<p class="text-xs text-muted-foreground" role="status">
-				{#if globalSearch.searching}
-					<span class="flex items-center gap-2">
-						<Spinner class="size-3.5" /> Searching…
-					</span>
-				{:else}
-					{totalMatches}
-					{totalMatches === 1 ? 'result' : 'results'} in
-					{hits.length}
-					{hits.length === 1 ? 'note' : 'notes'}
-				{/if}
-			</p>
-			<!-- The dim lives on a wrapper so its micro-duration transition and the list's
-			     200ms entrance animation don't fight over one duration property. -->
-			<div
-				class="transition-opacity duration-(--duration-micro) {globalSearch.searching
-					? 'opacity-50'
-					: 'opacity-100'}"
-			>
-				{#key hits}
-					<!-- New results arrive as a 4px rise and fade at the disclosure budget; CSS,
-					     so the reduced-motion guard collapses it to 1ms. -->
-					<!-- The gap between documents is the grouping signal: clearly wider than the
-					     snippet spacing inside one document, no dividers. -->
-					<ul
-						class="animate-in fade-in-0 slide-in-from-bottom-1 duration-200 ease-(--ease-standard) mt-1 flex flex-col gap-row"
-					>
-						{#each hits as hit (hit.noteId)}
-							{@const collapsed = globalSearch.collapsedNoteIds.has(hit.noteId)}
-							{@const count = hit.titleMatches.length + hit.matches.length}
+			{#if widgetHits.length > 0}
+				<section class="mb-group flex flex-col gap-item" aria-label="Widgets">
+					<p class="eyebrow">Widgets</p>
+					<ul class="flex flex-col gap-0.5">
+						{#each widgetHits as hit (hit.widget.id)}
 							<li>
-								<div class="row-quiet flex items-center gap-1 rounded-md px-2 py-1">
-									<Button
-										variant="ghost"
-										size="icon-xs"
-										class="shrink-0 text-muted-foreground"
-										aria-label={collapsed ? 'Expand matches' : 'Collapse matches'}
-										aria-expanded={!collapsed}
-										onclick={() => globalSearch.toggleCollapsed(hit.noteId)}
-									>
-										{#if collapsed}
-											<Icon.ChevronRight data-icon />
-										{:else}
-											<Icon.ChevronDown data-icon />
+								<Button
+									variant="ghost"
+									class="row-interactive flex h-auto w-full items-start justify-start gap-2 rounded-md px-2 py-1.5 text-left font-normal whitespace-normal"
+									onclick={() => void workbench.openTab(widgetTab(hit.widget.id))}
+								>
+									<Icon.Widget class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+									<span class="flex min-w-0 flex-1 flex-col gap-0.5">
+										<span class="truncate text-sm font-medium">{hit.widget.title}</span>
+										<span class="truncate text-label text-muted-foreground"
+											>Widget · {hit.projectName}</span
+										>
+										{#if hit.match.kind === 'content'}
+											<span class="truncate text-label text-muted-foreground">{hit.match.line}</span
+											>
 										{/if}
-									</Button>
-									<!-- The title jumps to the first match; the chevron collapses. One gesture
-							     each, so a click on the document never reads as ambiguous. -->
-									<Button
-										variant="ghost"
-										class="h-auto min-w-0 items-center justify-start gap-1.5 rounded-none px-0 py-0 text-left hover:bg-transparent hover:text-current"
-										onclick={() => {
-											const first = hit.matches[0];
-											if (first) handleOpenMatch(hit, first);
-											else void workbench.openTab(hit.noteId);
-										}}
-									>
-										<Icon.Document data-icon class="shrink-0 text-muted-foreground" />
-										<span class="truncate text-sm font-medium">
-											{#each titleSegments(hit.title, hit.titleMatches) as segment, index (index)}
-												{#if segment.hit}<mark class="search-hit">{segment.text}</mark
-													>{:else}{segment.text}{/if}
-											{/each}
-										</span>
-									</Button>
-									<span
-										class="shrink-0 rounded-full bg-accent px-1.5 text-xs text-muted-foreground tabular-nums"
-									>
-										{count}
-										{count === 1 ? 'match' : 'matches'}
 									</span>
-									{#if hit.matches.length > 0}
-										<Tip text="Replace in this note">
-											{#snippet children({ props })}
-												<Button
-													{...props}
-													variant="ghost"
-													size="sm"
-													class="ml-auto h-6 shrink-0 px-1.5 text-xs"
-													aria-label="Replace in {hit.title}"
-													onclick={() => void replace(hit.noteId)}
-												>
-													Replace
-												</Button>
-											{/snippet}
-										</Tip>
-									{/if}
-								</div>
-								{#if !collapsed}
-									<ul>
-										{#each hit.matches as match (match.start)}
-											<li>
-												<Button
-													variant="ghost"
-													class="row-interactive block h-auto w-full truncate justify-start rounded-md py-1 pr-2 pl-9 text-left text-xs font-normal text-muted-foreground hover:bg-accent hover:text-current"
-													onclick={() => handleOpenMatch(hit, match)}
-												>
-													<!-- Ellipses only where the window was actually cut — a match at
-											     the end of a note gets no fake trailing "…". -->
-													{#if match.snippet.truncatedBefore}…{/if}{inline(
-														match.snippet.before
-													)}<mark class="search-hit">{inline(match.snippet.hit)}</mark>{inline(
-														match.snippet.after
-													)}{#if match.snippet.truncatedAfter}…{/if}
-												</Button>
-											</li>
-										{/each}
-									</ul>
-								{/if}
+								</Button>
 							</li>
 						{/each}
 					</ul>
-				{/key}
-			</div>
+				</section>
+			{/if}
+			{#if hits.length > 0 || globalSearch.searching}
+				<!-- The count row doubles as the in-flight status: while a refinement is running
+			     the results stay on screen, dimmed, and the line becomes a spinner — a search
+			     never blinks the list away and then paints it back. -->
+				<p class="text-xs text-muted-foreground" role="status">
+					{#if globalSearch.searching}
+						<span class="flex items-center gap-2">
+							<Spinner class="size-3.5" /> Searching…
+						</span>
+					{:else}
+						{totalMatches}
+						{totalMatches === 1 ? 'result' : 'results'} in
+						{hits.length}
+						{hits.length === 1 ? 'note' : 'notes'}
+					{/if}
+				</p>
+				<!-- The dim lives on a wrapper so its micro-duration transition and the list's
+			     200ms entrance animation don't fight over one duration property. -->
+				<div
+					class="transition-opacity duration-(--duration-micro) {globalSearch.searching
+						? 'opacity-50'
+						: 'opacity-100'}"
+				>
+					{#key hits}
+						<!-- New results arrive as a 4px rise and fade at the disclosure budget; CSS,
+					     so the reduced-motion guard collapses it to 1ms. -->
+						<!-- The gap between documents is the grouping signal: clearly wider than the
+					     snippet spacing inside one document, no dividers. -->
+						<ul
+							class="animate-in fade-in-0 slide-in-from-bottom-1 duration-200 ease-(--ease-standard) mt-1 flex flex-col gap-row"
+						>
+							{#each hits as hit (hit.noteId)}
+								{@const collapsed = globalSearch.collapsedNoteIds.has(hit.noteId)}
+								{@const count = hit.titleMatches.length + hit.matches.length}
+								<li>
+									<div class="row-quiet flex items-center gap-1 rounded-md px-2 py-1">
+										<Button
+											variant="ghost"
+											size="icon-xs"
+											class="shrink-0 text-muted-foreground"
+											aria-label={collapsed ? 'Expand matches' : 'Collapse matches'}
+											aria-expanded={!collapsed}
+											onclick={() => globalSearch.toggleCollapsed(hit.noteId)}
+										>
+											{#if collapsed}
+												<Icon.ChevronRight data-icon />
+											{:else}
+												<Icon.ChevronDown data-icon />
+											{/if}
+										</Button>
+										<!-- The title jumps to the first match; the chevron collapses. One gesture
+							     each, so a click on the document never reads as ambiguous. -->
+										<Button
+											variant="ghost"
+											class="h-auto min-w-0 items-center justify-start gap-1.5 rounded-none px-0 py-0 text-left hover:bg-transparent hover:text-current"
+											onclick={() => {
+												const first = hit.matches[0];
+												if (first) handleOpenMatch(hit, first);
+												else void workbench.openTab(hit.noteId);
+											}}
+										>
+											<Icon.Document data-icon class="shrink-0 text-muted-foreground" />
+											<span class="truncate text-sm font-medium">
+												{#each titleSegments(hit.title, hit.titleMatches) as segment, index (index)}
+													{#if segment.hit}<mark class="search-hit">{segment.text}</mark
+														>{:else}{segment.text}{/if}
+												{/each}
+											</span>
+										</Button>
+										<span
+											class="shrink-0 rounded-full bg-accent px-1.5 text-xs text-muted-foreground tabular-nums"
+										>
+											{count}
+											{count === 1 ? 'match' : 'matches'}
+										</span>
+										{#if hit.matches.length > 0}
+											<Tip text="Replace in this note">
+												{#snippet children({ props })}
+													<Button
+														{...props}
+														variant="ghost"
+														size="sm"
+														class="ml-auto h-6 shrink-0 px-1.5 text-xs"
+														aria-label="Replace in {hit.title}"
+														onclick={() => void replace(hit.noteId)}
+													>
+														Replace
+													</Button>
+												{/snippet}
+											</Tip>
+										{/if}
+									</div>
+									{#if !collapsed}
+										<ul>
+											{#each hit.matches as match (match.start)}
+												<li>
+													<Button
+														variant="ghost"
+														class="row-interactive block h-auto w-full truncate justify-start rounded-md py-1 pr-2 pl-9 text-left text-xs font-normal text-muted-foreground hover:bg-accent hover:text-current"
+														onclick={() => handleOpenMatch(hit, match)}
+													>
+														<!-- Ellipses only where the window was actually cut — a match at
+											     the end of a note gets no fake trailing "…". -->
+														{#if match.snippet.truncatedBefore}…{/if}{inline(
+															match.snippet.before
+														)}<mark class="search-hit">{inline(match.snippet.hit)}</mark>{inline(
+															match.snippet.after
+														)}{#if match.snippet.truncatedAfter}…{/if}
+													</Button>
+												</li>
+											{/each}
+										</ul>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{/key}
+				</div>
+			{/if}
 		{/if}
 	</div>
 </div>

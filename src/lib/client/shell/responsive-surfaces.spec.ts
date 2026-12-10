@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatHandoff } from '$lib/stores/agent/chat-handoff';
 import { createAskAgent, type AskAgentDependencies } from './responsive-surfaces';
+import type { PanelSurface } from '$lib/stores/shell/right-panel.svelte';
 
 class FakeAskAgentSurface implements AskAgentDependencies {
-	fits = true;
+	chat: PanelSurface = 'docked';
 	opened = false;
 	staged?: ChatHandoff;
 	carried?: ChatHandoff;
 	href?: string;
 
-	readonly panelFits = () => this.fits;
+	readonly surface = () => this.chat;
 	readonly openChat = () => {
 		this.opened = true;
 	};
@@ -38,11 +39,22 @@ describe('agent invocation surface', () => {
 
 	it('carries the prompt when chat needs a full-page navigation', () => {
 		const surface = new FakeAskAgentSurface();
-		surface.fits = false;
+		surface.chat = 'page';
 		createAskAgent(surface)(request);
 		expect({ carried: surface.carried, href: surface.href }).toEqual({
 			carried: request,
 			href: '/chats/new'
+		});
+	});
+
+	it('opens the chat as a sheet over a widget, keeping the page under it', () => {
+		const surface = new FakeAskAgentSurface();
+		surface.chat = 'sheet';
+		createAskAgent(surface)(request);
+		expect({ opened: surface.opened, carried: surface.carried, href: surface.href }).toEqual({
+			opened: true,
+			carried: request,
+			href: undefined
 		});
 	});
 

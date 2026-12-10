@@ -13,16 +13,27 @@ the next person who opens the note, and the agent, sees the same values.
 A widget is its own record in the project. A note shows it by reference, so several notes can show
 one widget, and a change in one place shows everywhere.
 
+## Find your widgets
+
+Each project has a Widgets page. Open it from the project overview, or type **Go to widgets** or a
+widget's name in the command palette (`⌘K`). The page shows every widget in the project as a
+picture of the whole widget, with the notes it is in and when it last changed. The search finds a
+widget by its name or by any word it shows, and the project menu moves to another project.
+**Search notes and widgets** finds widgets too, with the line that matched.
+
 ## Add a widget
 
-- **From the agent.** Describe the tool you want, and the agent builds it from the context it
-  can read, such as the stages and durations in the open note. **Build a widget** on the project's
-  Widgets page opens the chat with the request started for you. In a note, **Build a widget** at the
-  top of the `/widget` picker does the same, and the agent puts the widget in that note.
-- **From a template.** Type `/widget` in a note. The picker previews each template as it will be
-  saved: a checklist, a progress tracker, a decision log, a status board, a savings simulator, a
-  loan calculator, an expense tracker, a habit tracker, a decision matrix, and a project dashboard.
-  It also offers the project's existing widgets, so you can show one widget in more than one note.
+**New widget** on the Widgets page and `/widget` in a note open the same chooser.
+
+- **From the agent.** Describe the tool you want under **Describe what you need** and choose
+  **Ask the agent**. The chat opens with the request started, and the agent builds the widget from
+  the context it can read, such as the stages and durations in the open note. You approve it before
+  it is added.
+- **From a template.** Pick a template from the list: a checklist, a progress tracker, a decision
+  log, a status board, a savings simulator, a loan calculator, an expense tracker, a habit tracker,
+  a decision matrix, or a project dashboard. The chooser previews it as it will be saved. Give it a
+  name and choose **Create widget**, or **Insert widget** in a note. In a note, the chooser also
+  offers the project's existing widgets, so you can show one widget in more than one note.
 
 <Screenshot
 	id="walkthrough-04-widget-proposal"
@@ -38,13 +49,16 @@ In approval mode, a widget from the agent waits for you. The chat shows a previe
 Use a widget where it appears: tick a checkbox, move a slider, or type in a field. The widget saves
 each change, and it works offline like the rest of the workspace.
 
-A widget also opens in its own tab. To change how it works, for example to add a stage or a
-column, choose **Change with agent**. The chat opens with the widget attached, and you finish the
-sentence with what should change.
+A widget also opens on its own page. Its name is the page title: select the pencil to rename it.
+The line under the title says whether your changes are saved and which notes show the widget. To
+change how the widget works, for example to add a stage or a column, choose **Change with agent**.
+The chat opens beside the widget with the widget attached, and you finish the sentence with what
+should change.
 
-The **Advanced** tab shows the JSON the agent writes: the title, the layout, and the data. You can
-edit it by hand if you know the widget catalog. The tab lists any problems with their location and
-keeps **Apply** off until the widget is valid.
+**Edit JSON** in the page's menu shows the JSON the agent writes: the layout and the data, with line
+numbers. You can edit it by hand if you know the widget catalog, which **Open the widget catalog**
+lists. Each problem is described on its line, with **Go to line**, and **Apply** stays off until the
+widget is valid.
 
 ## How a widget looks in a note
 
@@ -74,8 +88,9 @@ cannot reach outside your workspace or into another project.
 ## Delete and restore a widget
 
 A widget moves to the trash before it is deleted, so an unwanted widget can come back. Move a
-widget to the trash from the project's widget gallery. The gallery first tells you how many notes
-show it. A note that shows a widget in the trash says so and offers **Restore**.
+widget to the trash from its menu on the Widgets page or on its own page. A message offers
+**Undo**. **Trash** under the gallery lists what is in the trash. A note that shows a widget in the
+trash says so and offers **Restore**, and so does the widget's own page, which shows it read-only.
 
 ## Export a note with widgets
 

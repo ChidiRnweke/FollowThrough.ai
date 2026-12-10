@@ -1,5 +1,15 @@
 import type { IWidgetSourceService } from '$lib/services/widgets/sources';
-import type { WidgetSources } from '$lib/models/widgets';
+import type { IWidgetSearchService } from '$lib/services/widgets/search-text';
+import type {
+	WidgetEntry,
+	WidgetId,
+	WidgetPlacement,
+	WidgetPlacements,
+	WidgetSearchHit,
+	WidgetSearchPattern,
+	WidgetSearchResult,
+	WidgetSources
+} from '$lib/models/widgets';
 import type { SkillPortability } from '$lib/services/skills/manifest';
 export type SkillFile =
 	| { readonly kind: 'file'; readonly filename: string; readonly content: string }
@@ -106,7 +116,17 @@ export interface WorkspaceViewsController {
 	 * unavailable rather than empty, so a dashboard never reads "0 overdue" from nothing.
 	 */
 	widgetSources(widget: Widget, today: LocalDate): WidgetSources;
+	/** Live widgets in a project, newest change first, matched by name or by what they show. */
 	widgets(projectId: ProjectId, query?: string): readonly Widget[];
+	/** Every live widget in an active project with its project's name, newest change first. */
+	widgetEntries(): readonly WidgetEntry[];
+	/**
+	 * Live widgets whose name or content matches, in one project or across active projects. A
+	 * pattern that does not compile is a failure, never an empty list.
+	 */
+	findWidgets(pattern: WidgetSearchPattern, projectId?: ProjectId): WidgetSearchResult;
+	/** The live notes that embed each widget, once every note is on this device. */
+	widgetPlacements(): WidgetPlacements;
 	trashedWidgets(projectId?: ProjectId): readonly Widget[];
 	diagram(diagramId: string): Diagram | null;
 	diagrams(projectId: ProjectId, query?: string): readonly Diagram[];
@@ -175,7 +195,8 @@ export class WorkspaceViews implements WorkspaceViewsController {
 		private readonly schedulePresentation: SchedulePresentation,
 		private readonly scheduleRecurrence: ScheduleRecurrence,
 		private readonly noteEmbeds: NoteEmbedInventory,
-		private readonly drawioEmbeds: DrawioEmbedRules
+		private readonly drawioEmbeds: DrawioEmbedRules,
+		private readonly widgetSearch: IWidgetSearchService
 	) {}
 	get currentShell(): ShellContext {
 		const accountId = this.session.current?.bootstrap.accountId;
@@ -457,18 +478,54 @@ export class WorkspaceViews implements WorkspaceViewsController {
 		if (!widget || !this.isActiveProject(widget.projectId)) return null;
 		return widget;
 	}
-	/** Active widgets in a project, newest change first, matched by title. */
 	widgets(projectId: ProjectId, query = ''): readonly Widget[] {
-		if (!this.isActiveProject(projectId)) return [];
-		const search = query.trim().toLowerCase();
+		const found = this.findWidgets({ text: query, regex: false, caseSensitive: false }, projectId);
+		// A literal is escaped before it compiles, so it cannot fail; if it ever does, say so.
+		if (found.kind === 'failure') throw new Error(found.message);
+		return found.hits.map((hit) => hit.widget);
+	}
+	widgetEntries(): readonly WidgetEntry[] {
+		const projects = new Map(
+			this.projects.filter((project) => !project.archivedAt).map((project) => [project.id, project])
+		);
 		return this.all('widgets')
-			.filter(
-				(widget) =>
-					widget.projectId === projectId &&
-					!widget.archivedAt &&
-					(!search || widget.title.toLowerCase().includes(search))
-			)
-			.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+			.flatMap((widget) => {
+				const project = projects.get(widget.projectId);
+				return project && !widget.archivedAt ? [{ widget, projectName: project.name }] : [];
+			})
+			.sort(
+				(a, b) =>
+					b.widget.updatedAt.localeCompare(a.widget.updatedAt) ||
+					a.widget.id.localeCompare(b.widget.id)
+			);
+	}
+	findWidgets(pattern: WidgetSearchPattern, projectId?: ProjectId): WidgetSearchResult {
+		const hits: WidgetSearchHit[] = [];
+		for (const entry of this.widgetEntries()) {
+			if (projectId && entry.widget.projectId !== projectId) continue;
+			const match = this.widgetSearch.match(entry.widget, pattern);
+			if (match.kind === 'failure') return match;
+			if (match.kind === 'name' || match.kind === 'content') hits.push({ ...entry, match });
+		}
+		return { kind: 'hits', hits };
+	}
+	widgetPlacements(): WidgetPlacements {
+		if (this.session.current?.resources.availability !== 'complete') return { kind: 'unknown' };
+		const notes = new Map<WidgetId, WidgetPlacement[]>();
+		for (const note of this.all('notes')) {
+			if (note.archivedAt || !this.isActiveProject(note.projectId)) continue;
+			const embedded = new Set(
+				this.noteEmbeds
+					.embeds(note.document)
+					.flatMap((embed) => (embed.kind === 'widget' ? [embed.widgetId] : []))
+			);
+			for (const widgetId of embedded)
+				notes.set(widgetId, [
+					...(notes.get(widgetId) ?? []),
+					{ noteId: note.id, title: note.title }
+				]);
+		}
+		return { kind: 'known', notes };
 	}
 	trashedWidgets(projectId?: ProjectId): readonly Widget[] {
 		return this.all('widgets')

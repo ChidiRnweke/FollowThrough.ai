@@ -14,7 +14,3 @@ export class IsDockedPanel extends MediaQuery {
 		super(DOCKED_PANEL_QUERY);
 	}
 }
-
-/** Non-reactive check, for one-shot decisions outside of a component. */
-export const dockedPanelFits = (): boolean =>
-	typeof window !== 'undefined' && window.matchMedia(`(${DOCKED_PANEL_QUERY})`).matches;
