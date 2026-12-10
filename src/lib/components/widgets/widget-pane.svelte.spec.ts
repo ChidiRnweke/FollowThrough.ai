@@ -79,6 +79,26 @@ describe('The header carries the one title', () => {
 			.toEqual(['Month-end checklist', 'Month-end checklist']);
 	});
 
+	it('offers rename beside the title at rest; the button starts the edit and Escape cancels it', async () => {
+		const screen = await open();
+		const rename = screen.getByRole('button', { name: 'Rename widget' });
+		const box = rename.element().getBoundingClientRect();
+		expect({
+			opacity: getComputedStyle(rename.element()).opacity,
+			target: box.width >= 32 && box.height >= 32
+		}).toEqual({ opacity: '1', target: true });
+		await rename.click();
+		const field = screen.getByLabelText('Widget name');
+		await expect.element(field).toHaveFocus();
+		await field.fill('Not this name');
+		await userEvent.keyboard('{Escape}');
+		await expect.element(screen.getByLabelText('Widget name')).not.toBeInTheDocument();
+		await expect
+			.element(screen.getByRole('heading', { level: 1 }))
+			.toHaveTextContent(checklist.title);
+		expect(fixture.graph.views.widget(checklist.id)?.title).toBe(checklist.title);
+	});
+
 	it('wraps a long title at 390px instead of cutting it off', async () => {
 		await page.viewport(390, 844);
 		const screen = await open(status.id);
@@ -135,6 +155,12 @@ describe('A widget in the trash', () => {
 		await expect
 			.element(screen.getByRole('button', { name: 'Change with agent' }))
 			.not.toBeInTheDocument();
+		// One read-only treatment: the disabled controls, with no fade laid over the whole widget.
+		const body = document.querySelector<HTMLElement>('[data-slot="widget-page-body"]')!;
+		const fades: string[] = [];
+		for (let node: HTMLElement | null = body; node; node = node.parentElement)
+			if (getComputedStyle(node).opacity !== '1') fades.push(node.dataset.slot ?? node.tagName);
+		expect(fades).toEqual([]);
 		await screen.getByRole('button', { name: 'Restore' }).click();
 		await expect.poll(() => fixture.graph.views.widget(trashed.id)?.archivedAt).toBeUndefined();
 	});

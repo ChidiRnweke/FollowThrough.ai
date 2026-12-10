@@ -463,13 +463,14 @@ the section's mark: `Scene.ReadAlone` (read with), `Scene.Unlinked` (linked), `S
   the list and the preview follows; Enter creates. A name field, filled with the template's name,
   names the widget before it is made. In a note, the project's widgets follow the templates.
 - **Widget page:** the header carries the one title (`page-title`, renamed in place through a
-  pencil, as a note's is), a `text-label` status line that stays ("Saved", "Saving…", "Saved on
+  pencil button beside it, visible at rest), a `text-label` status line that stays ("Saved", "Saving…", "Saved on
   this device" offline, "Not saved · Try again" on failure, then where the widget is embedded),
   and the actions: **Change with agent** and a menu with Edit JSON, Copy link and Move to trash.
   At 390px the title wraps and the actions are one menu with Change with agent first. The body is
   the widget at a 640px measure. Change with agent docks the chat beside the widget from 80rem
   (the shell decides; elsewhere the panel docks from 96rem) and opens the sheet below that, so the
-  widget is never replaced by the chat. A widget in the trash opens read-only at 60% opacity under
+  widget is never replaced by the chat. A widget in the trash opens read-only, in the disabled look
+  of its controls and no further fade (a fade on top took muted labels below 4.5:1), under
   a `--muted` notice with **Restore** and **Delete forever**; its status line says since when and
   how many notes show a placeholder. Moving to the trash and restoring answer with a toast; the
   move offers **Undo**.

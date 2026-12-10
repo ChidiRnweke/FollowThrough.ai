@@ -239,7 +239,7 @@
 											{...props}
 											variant="ghost"
 											size="icon-sm"
-											class="size-11 shrink-0 text-muted-foreground sm:size-8 sm:opacity-0 sm:transition-opacity sm:group-hover/title:opacity-100 sm:focus-visible:opacity-100"
+											class="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8"
 											aria-label="Rename widget"
 											onclick={() => (renaming = true)}
 										>
@@ -327,7 +327,10 @@
 					</div>
 				</div>
 			{/if}
-			<div class="w-full max-w-160 {trashed ? 'opacity-60' : ''}" data-slot="widget-page-body">
+			<!-- A trashed widget takes the read-only look of its disabled controls and nothing more: a
+			     60% fade on top took muted labels to 2.35:1 on paper; the disabled look keeps them at
+			     4.95:1 in light and 7.29:1 in dark. -->
+			<div class="w-full max-w-160" data-slot="widget-page-body">
 				<WidgetView
 					surface="page"
 					widget={current}
