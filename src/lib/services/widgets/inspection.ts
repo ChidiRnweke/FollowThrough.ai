@@ -424,8 +424,10 @@ const showsOf = (at: Drawn): string => {
 		}
 		case 'Progress':
 			return labelled(`${shown(prop('value'))} of ${shown(prop('max'))}`);
+		case 'Button':
+			return label || '(no label)';
 		default:
-			return labelled(brief(shown(prop('value'))) || at.element.type);
+			return labelled(brief(shown(prop('value'))) || '(empty)');
 	}
 };
 
@@ -724,7 +726,7 @@ const describe = (finding: WidgetFinding): string => {
 		case 'markdown':
 			return `${finding.element} prints Markdown as typed, since widget text is plain: "${brief(finding.text)}".`;
 		case 'dead-control':
-			return `Control "${finding.label}" (${finding.element}) changes nothing else in the widget: nothing reads ${finding.pointer}.`;
+			return `Control "${finding.label}" (${finding.element}) changes nothing else the widget shows when it moves.`;
 	}
 };
 
@@ -842,7 +844,10 @@ export class WidgetInspectionService implements IWidgetInspectionService {
 		});
 		return {
 			elements: repeats,
-			findings: [...findingsOn(layout, state, 'known'), ...dead]
+			findings: [...findingsOn(layout, state, 'known'), ...dead].map((finding) => ({
+				finding,
+				says: describe(finding)
+			}))
 		};
 	}
 

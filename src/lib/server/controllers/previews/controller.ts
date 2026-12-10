@@ -1,6 +1,6 @@
 import { NotFoundError } from '$lib/errors';
 import type { Diagram, DrawioDiagram } from '$lib/models/diagrams';
-import type { Note, NoteId } from '$lib/models/notes';
+import type { Note, NoteId, NoteSummary } from '$lib/models/notes';
 import type {
 	DiagramPreview,
 	DiagramPreviewSource,
@@ -10,7 +10,13 @@ import type {
 	PreviewDiagramInput,
 	PreviewNoteInput
 } from '$lib/models/previews';
-import type { Widget, WidgetId } from '$lib/models/widgets';
+import type { Widget, WidgetId, WidgetShows, WidgetSourceRows } from '$lib/models/widgets';
+import type { IWidgetEvaluationService } from '$lib/services/widgets/edits';
+import type { IWidgetInspectionService } from '$lib/services/widgets/inspection';
+import type { IWidgetSourceService } from '$lib/services/widgets/sources';
+import type { Todo, TodoListFilter } from '$lib/models/todos';
+import type { ProjectId } from '$lib/models/projects';
+import type { LocalDate } from '$lib/models/workspace';
 import type {
 	DiagramPreviewRendering,
 	DrawPreview
@@ -34,6 +40,13 @@ export interface PreviewsDependencies {
 	readonly noteReader: { get(id: NoteId): Promise<Note> };
 	readonly diagramReader: DiagramFinder & DiagramLookup;
 	readonly widgetReader: { get(id: WidgetId): Promise<Widget> };
+	/** Works out a widget's formulas, so the preview says what it shows. */
+	readonly widgetEvaluation: IWidgetEvaluationService;
+	readonly widgetInspection: IWidgetInspectionService;
+	readonly widgetSources: IWidgetSourceService;
+	/** The project's todos and notes, read only for a widget that shows them. */
+	readonly todoLister: { list(filter: TodoListFilter): Promise<readonly Todo[]> };
+	readonly noteLister: { list(projectId?: ProjectId): Promise<readonly NoteSummary[]> };
 	readonly embeds: NoteEmbedInventory;
 	readonly drawioEmbeds: DrawioEmbedRules;
 	readonly renderer: DiagramPreviewRendering;
@@ -132,13 +145,50 @@ export class Previews implements PreviewsController {
 							? { kind: 'unavailable' }
 							: found.value.archivedAt
 								? { kind: 'trashed' }
-								: { kind: 'resolved', title: found.value.title }
+								: {
+										kind: 'resolved',
+										title: found.value.title,
+										shows: await this.shows(found.value)
+									}
 				};
 			}
 			case 'unidentified_embed':
 			case 'drawio_code_block':
 				return embed;
 		}
+	}
+
+	/**
+	 * What a person sees in the widget on its data now, as the widgets controller reports it to
+	 * the tool that wrote it: a widget whose reads find nothing used to preview as "shown".
+	 */
+	private async shows(widget: Widget): Promise<WidgetShows> {
+		const { layout, data } = widget;
+		const rows = await this.sourceRows(widget);
+		const { widgetEvaluation: evaluation, widgetInspection: inspection } = this.dependencies;
+		return inspection.shows({
+			layout,
+			state: evaluation.resolve(layout, data, rows),
+			moved: inspection.controlProbes(layout, data).map((probe) => ({
+				probe,
+				states: probe.moved.map((moved) => evaluation.resolve(layout, moved, rows).state)
+			}))
+		});
+	}
+
+	/** The rows a widget's sources show now. Today is the server's UTC date, as export reads it. */
+	private async sourceRows(widget: Widget): Promise<WidgetSourceRows> {
+		if (!widget.layout.sources) return {};
+		const [todos, notes] = await Promise.all([
+			this.dependencies.todoLister.list({ projectId: widget.projectId }),
+			this.dependencies.noteLister.list(widget.projectId)
+		]);
+		return this.dependencies.widgetSources.rows(widget.layout.sources, {
+			projectId: widget.projectId,
+			today: new Date().toISOString().slice(0, 10) as LocalDate,
+			todos,
+			notes
+		});
 	}
 
 	/** Light, as a note first opens; an agent checks shapes and text, not the user's theme. */

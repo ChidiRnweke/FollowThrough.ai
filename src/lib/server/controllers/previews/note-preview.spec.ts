@@ -25,8 +25,23 @@ import {
 } from '$lib/testing/workspace/fixtures/domain-builders';
 import { describe, expect, it } from 'vitest';
 import { Previews } from './controller';
+import { WidgetEvaluationService } from '$lib/services/widgets/edits';
+import { WidgetInspectionService } from '$lib/services/widgets/inspection';
+import { WidgetSourceService } from '$lib/services/widgets/sources';
+import { memberSyntaxGuide } from '$lib/testing/widgets/fixtures/guides';
 
 const markdown = new NoteMarkdownCodec();
+
+/** The checklist template on its own data: three items, the field to add one, nothing wrong. */
+const CHECKLIST_SHOWS = {
+	elements: [
+		{ element: 'card', type: 'Card', shows: 'Checklist' },
+		{ element: 'item', type: 'Checkbox', shows: 'First step: not ticked (first of 3)' },
+		{ element: 'draft', type: 'TextInput', shows: 'New item: (empty)' },
+		{ element: 'addButton', type: 'Button', shows: 'Add' }
+	],
+	findings: []
+};
 const image = { pngBase64: 'iVBORw0KGgo=', width: 120, height: 40 };
 
 /** Draws every source except Mermaid that says "broken", and records what it was asked to draw. */
@@ -65,6 +80,11 @@ const setup = (body: string, diagrams: readonly Diagram[], widgets: readonly Wid
 		noteReader: reader([note]),
 		diagramReader,
 		widgetReader: reader(widgets),
+		widgetEvaluation: new WidgetEvaluationService(),
+		widgetInspection: new WidgetInspectionService(),
+		widgetSources: new WidgetSourceService(),
+		todoLister: { list: async () => [] },
+		noteLister: { list: async () => [] },
 		embeds: new NoteEmbedService(),
 		drawioEmbeds: new DrawioEmbedRuleService(),
 		renderer,
@@ -120,7 +140,7 @@ describe('Previewing a note', () => {
 					{
 						kind: 'widget',
 						widgetId: testWidgetId(1),
-						outcome: { kind: 'resolved', title: 'Launch checklist' }
+						outcome: { kind: 'resolved', title: 'Launch checklist', shows: CHECKLIST_SHOWS }
 					},
 					{ kind: 'widget', widgetId: testWidgetId(2), outcome: { kind: 'unavailable' } },
 					{ kind: 'drawio_code_block', language: 'drawio' }
@@ -128,6 +148,23 @@ describe('Previewing a note', () => {
 			},
 			drawn: ['drawio', 'mermaid', 'mermaid']
 		});
+	});
+});
+
+describe('Previewing a note with a widget whose reads find nothing', () => {
+	// The production guide previewed as "shown" while every part of it was blank.
+	it('says what the widget shows and what is wrong with it', async () => {
+		const guide = widgetBuilder({ ...memberSyntaxGuide, id: testWidgetId(1) });
+		const { controller, note } = setup(`:::widgetNode {widgetId='${guide.id}'} :::`, [], [guide]);
+		const [entry] = (await controller.previewNote({ noteId: note.id }, signal)).entries;
+		expect(
+			entry?.kind === 'widget' && entry.outcome.kind === 'resolved'
+				? entry.outcome.shows.findings.map(({ says }) => says)
+				: entry
+		).toEqual([
+			'`/derived/topic.purpose` finds nothing; `$state` takes a JSON pointer: `/derived/topic/purpose`',
+			'`/derived/topic.rows` finds nothing; `$state` takes a JSON pointer: `/derived/topic/rows`'
+		]);
 	});
 });
 

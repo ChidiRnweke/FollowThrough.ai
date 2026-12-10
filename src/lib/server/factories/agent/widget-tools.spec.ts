@@ -19,7 +19,7 @@ import { InMemoryProjectRepository } from '$lib/testing/projects/fakes/in-memory
 import { testTokenizer } from '$lib/testing/tokenization/fixtures/tokenizer';
 import { InMemoryWidgetRepository } from '$lib/testing/widgets/fakes/in-memory-widget-repository';
 import { testWidgetId, widgetBuilder } from '$lib/testing/widgets/fixtures/widgets';
-import { memberSyntaxGuide } from '$lib/testing/widgets/fixtures/guides';
+import { memberSyntaxGuide, topicGuide } from '$lib/testing/widgets/fixtures/guides';
 import { capabilityDependencies } from '$lib/testing/workspace/fakes/dependency-builder';
 import { InMemoryTransactionRunner } from '$lib/testing/workspace/fakes/in-memory-transaction';
 import {
@@ -205,6 +205,42 @@ describe('agent widget tools', () => {
 		).rejects.toThrow(
 			'layout is not valid JSON at character 82: …","props":{"text":"Hi"},"children":[]}}} ⟨here⟩ ,"derived":{}}. The outer object closes before this point: a `}` or `]` too many comes before it.'
 		);
+	});
+	// An agent cannot open the widget it wrote; the result tells it what a person sees.
+	it('say what a created widget shows, element by element', async () => {
+		const { tool } = setup();
+		const output = await tool('create_widget')
+			.prepare({
+				title: 'Support guide',
+				projectId: testProjectId(),
+				layout: JSON.stringify(topicGuide.layout),
+				data: JSON.stringify(topicGuide.data)
+			})
+			.execute(new AbortController().signal);
+		expect(JSON.parse(JSON.stringify(output)).shows).toEqual([
+			'guide (Card): Support guide',
+			'picker (Select): Topic: Returns (1 of 2)',
+			'name (Heading): Returns',
+			'purpose (Text): Take a bike back within 30 days.',
+			'steps (Table): 2 rows; first: Check the order date | Desk'
+		]);
+	});
+	// A stored widget may predate write-time inspection; a data edit still saves, and says why
+	// it shows blanks.
+	it('report the faults of a stored widget after a data edit, which still saves', async () => {
+		const { repository, tool } = setup();
+		repository.widgets = [widgetBuilder({ ...memberSyntaxGuide })];
+		const output = await tool('edit_widget_data')
+			.prepare({
+				widgetId: testWidgetId(),
+				expectedDataRevision: 1,
+				patch: JSON.stringify([{ op: 'replace', path: '/focus', value: 'repairs' }])
+			})
+			.execute(new AbortController().signal);
+		expect(JSON.parse(JSON.stringify(output)).problems).toEqual([
+			'`/derived/topic.purpose` finds nothing; `$state` takes a JSON pointer: `/derived/topic/purpose`',
+			'`/derived/topic.rows` finds nothing; `$state` takes a JSON pointer: `/derived/topic/rows`'
+		]);
 	});
 	it('give the agent the catalog it must write to', async () => {
 		const { tool } = setup();

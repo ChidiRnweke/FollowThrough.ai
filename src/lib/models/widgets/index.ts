@@ -1478,7 +1478,13 @@ export interface WidgetShownElement {
  */
 export interface WidgetShows {
 	readonly elements: readonly WidgetShownElement[];
-	readonly findings: readonly WidgetFinding[];
+	readonly findings: readonly WidgetReportedFinding[];
+}
+
+/** A finding with the words that tell an author what to do about it. */
+export interface WidgetReportedFinding {
+	readonly finding: WidgetFinding;
+	readonly says: string;
 }
 
 /**

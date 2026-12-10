@@ -210,7 +210,8 @@ export const widgetIntegrity = (
 				states: probe.moved.map((moved) => widgetEvaluation.resolve(layout, moved, sources).state)
 			}))
 		})
-		.findings.filter((finding) => finding.kind !== 'no-rows');
+		.findings.map(({ finding }) => finding)
+		.filter((finding) => finding.kind !== 'no-rows');
 };
 
 /** A finding in the words the agent tools use. */

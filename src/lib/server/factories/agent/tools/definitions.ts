@@ -42,6 +42,7 @@ import {
 	createdDiagram,
 	createdDiagrams,
 	createdWidget,
+	widgetShows,
 	deletedArtifact,
 	diagramFile,
 	exportSettings,
@@ -753,12 +754,12 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 			async (input) => {
 				const creation = readWidgetCreation(input);
 				if (creation.draft.kind === 'failure') throw creation.draft.error;
-				const { widget } = await controllers.widgets().create({
+				const { widget, shows } = await controllers.widgets().create({
 					id: crypto.randomUUID() as WidgetId,
 					...(creation.projectId ? { projectId: creation.projectId } : {}),
 					draft: creation.draft.draft
 				});
-				return createdWidget(widget, creation.noteId);
+				return { ...createdWidget(widget, creation.noteId), ...widgetShows(shows) };
 			}
 		),
 		list_widgets: defineTool(
@@ -777,7 +778,10 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 			'read_widget',
 			'read',
 			agentToolInputSchemas.read_widget,
-			async (input) => controllers.widgets().get(input)
+			async (input) => {
+				const { widget, shows } = await controllers.widgets().get(input);
+				return { widget, ...widgetShows(shows) };
+			}
 		),
 		edit_widget_data: defineTool(
 			'edit_widget_data',
@@ -785,10 +789,11 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 			agentToolInputSchemas.edit_widget_data,
 			async (input) => {
 				const edit = readWidgetDataEdit(input);
-				return controllers.widgets().edit({
+				const { widget, shows } = await controllers.widgets().edit({
 					widgetId: edit.widgetId,
 					edit: { kind: 'data', expectedDataRevision: edit.expectedDataRevision, patch: edit.patch }
 				});
+				return { widget, ...widgetShows(shows) };
 			}
 		),
 		edit_widget_layout: defineTool(
@@ -797,7 +802,7 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 			agentToolInputSchemas.edit_widget_layout,
 			async (input) => {
 				const edit = readWidgetLayoutEdit(input);
-				return controllers.widgets().edit({
+				const { widget, shows } = await controllers.widgets().edit({
 					widgetId: edit.widgetId,
 					edit: {
 						kind: 'layout',
@@ -805,6 +810,7 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 						patch: edit.patch
 					}
 				});
+				return { widget, ...widgetShows(shows) };
 			}
 		)
 	});

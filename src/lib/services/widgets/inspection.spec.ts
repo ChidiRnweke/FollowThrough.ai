@@ -360,7 +360,10 @@ describe('what a widget shows', () => {
 
 	it('reports a choice that changes nothing else', () => {
 		expect(shows(fixedTopicGuide).findings).toEqual([
-			{ kind: 'dead-control', element: 'picker', label: 'Topic', pointer: '/focus' }
+			{
+				finding: { kind: 'dead-control', element: 'picker', label: 'Topic', pointer: '/focus' },
+				says: 'Control "Topic" (picker) changes nothing else the widget shows when it moves.'
+			}
 		]);
 	});
 });

@@ -17,6 +17,10 @@ import type {
 import type { IWidgetCatalogService } from '$lib/services/widgets/catalog-prompt';
 import type { IWidgetEditingService, IWidgetEvaluationService } from '$lib/services/widgets/edits';
 import type { IWidgetInspectionService } from '$lib/services/widgets/inspection';
+import type { IWidgetSourceService } from '$lib/services/widgets/sources';
+import type { Todo, TodoListFilter } from '$lib/models/todos';
+import type { NoteSummary } from '$lib/models/notes';
+import type { LocalDate } from '$lib/models/workspace';
 import type { IWidgetPatchService } from '$lib/services/widgets/patches';
 import type { IWidgetSearchService } from '$lib/services/widgets/search-text';
 import type { IWidgetLifecycleService } from '$lib/services/widgets/trash';
@@ -29,7 +33,9 @@ import {
 	type EditWidgetInput,
 	type Widget,
 	type WidgetEditResult,
-	type WidgetId
+	type WidgetId,
+	type WidgetShows,
+	type WidgetSourceRows
 } from '$lib/models/widgets';
 import type { DateTime, AtomicOperation as TransactionRunner } from '$lib/models/workspace';
 import type {
@@ -50,7 +56,8 @@ import type { WorkspaceMutationGuard } from '$lib/server/services/workspace/muta
  */
 export interface WidgetsController {
 	synchronize(input: WidgetMutationRequest): Promise<WorkspaceMutationResult>;
-	get(input: { readonly widgetId: WidgetId }): Promise<{ widget: Widget }>;
+	/** The widget, and what it shows on its data now. */
+	get(input: { readonly widgetId: WidgetId }): Promise<ShownWidget>;
 	/** The catalog a layout must fit, written for an agent that is about to write one. */
 	catalog(): Promise<{ catalogVersion: number; reference: string }>;
 	/** @throws ProjectChoiceRequiredError if the request names no project. */
@@ -59,17 +66,23 @@ export interface WidgetsController {
 	 * @throws ValidationError if the draft uses a component or prop the catalog rejects.
 	 * @throws ProjectChoiceRequiredError if the request names no project.
 	 */
-	create(input: WithProjectChoice<CreateWidgetInput>): Promise<{ widget: Widget }>;
+	create(input: WithProjectChoice<CreateWidgetInput>): Promise<ShownWidget>;
 	/**
 	 * @throws StaleRevisionError if the edited part changed since the edit was made.
 	 * @throws ValidationError if the patch does not apply or its result is not a valid widget.
 	 */
-	edit(input: EditWidgetInput): Promise<{ widget: Widget }>;
+	edit(input: EditWidgetInput): Promise<ShownWidget>;
 	/** Move a widget to the trash. Notes that embed it show it as in the trash. */
 	archive(input: { readonly widgetId: WidgetId }): Promise<{ widget: Widget }>;
 	restore(input: { readonly widgetId: WidgetId }): Promise<{ widget: Widget }>;
 	/** @throws ValidationError unless the widget is in the trash. */
 	delete(input: { readonly widgetId: WidgetId }): Promise<void>;
+}
+
+/** A saved widget and what a person sees in it on its current data (ADR 0043). */
+export interface ShownWidget {
+	readonly widget: Widget;
+	readonly shows: WidgetShows;
 }
 
 export interface WidgetsDependencies {
@@ -84,6 +97,11 @@ export interface WidgetsDependencies {
 	widgetEvaluation: IWidgetEvaluationService;
 	/** Finds the faults a person would see; some refuse a layout write (ADR 0043). */
 	widgetInspection: IWidgetInspectionService;
+	/** Turns the project's todos and notes into the rows a widget's sources read. */
+	widgetSources: IWidgetSourceService;
+	/** The project's todos and notes, read only for a widget that shows them. */
+	todoLister: { list(filter: TodoListFilter): Promise<readonly Todo[]> };
+	noteLister: { list(projectId?: ProjectId): Promise<readonly NoteSummary[]> };
 	widgetPatches: IWidgetPatchService;
 	widgetCandidateReader: WidgetCandidateReader;
 	lifecycle: IWidgetLifecycleService;
@@ -135,7 +153,7 @@ export class Widgets implements WidgetsController {
 					const command = input.command;
 					switch (command.kind) {
 						case 'createWidget':
-							await this.create(command);
+							await this.save(command);
 							break;
 						case 'editWidget':
 							await this.write(command.widgetId, (current) =>
@@ -167,8 +185,8 @@ export class Widgets implements WidgetsController {
 		}
 	}
 
-	async get(input: { readonly widgetId: WidgetId }): Promise<{ widget: Widget }> {
-		return { widget: await this.dependencies.widgetReader.get(input.widgetId) };
+	async get(input: { readonly widgetId: WidgetId }): Promise<ShownWidget> {
+		return this.shown(await this.dependencies.widgetReader.get(input.widgetId));
 	}
 
 	async catalog(): Promise<{ catalogVersion: number; reference: string }> {
@@ -190,7 +208,12 @@ export class Widgets implements WidgetsController {
 		return { widgets: await this.dependencies.widgetLister.listForProject(projectId) };
 	}
 
-	async create(input: WithProjectChoice<CreateWidgetInput>): Promise<{ widget: Widget }> {
+	async create(input: WithProjectChoice<CreateWidgetInput>): Promise<ShownWidget> {
+		return this.shown(await this.save(input));
+	}
+
+	/** Decide and save a new widget; a workspace command needs no report of what it shows. */
+	private async save(input: WithProjectChoice<CreateWidgetInput>): Promise<Widget> {
 		const projectId =
 			input.projectId ??
 			this.dependencies.projectChoice.requireChoice(
@@ -211,18 +234,18 @@ export class Widgets implements WidgetsController {
 					widgetCatalog
 				)
 			);
-			const created = await this.dependencies.widgetWriter.create(widget);
-			await this.index(created);
-			return { widget: created };
+			const saved = await this.dependencies.widgetWriter.create(widget);
+			await this.index(saved);
+			return saved;
 		});
 	}
 
-	async edit(input: EditWidgetInput): Promise<{ widget: Widget }> {
-		return {
-			widget: await this.write(input.widgetId, (current) =>
+	async edit(input: EditWidgetInput): Promise<ShownWidget> {
+		return this.shown(
+			await this.write(input.widgetId, (current) =>
 				this.applyWidgetEdit(current, input.edit, widgetCatalog, this.dependencies.now())
 			)
-		};
+		);
 	}
 
 	async archive(input: { readonly widgetId: WidgetId }): Promise<{ widget: Widget }> {
@@ -264,6 +287,42 @@ export class Widgets implements WidgetsController {
 			});
 			await this.index(saved);
 			return saved;
+		});
+	}
+
+	/**
+	 * What a person sees in the widget on its data now, every control moved once to find one that
+	 * changes nothing. The preview of a note works the same out for each widget it embeds.
+	 */
+	private async shown(widget: Widget): Promise<ShownWidget> {
+		const { layout, data } = widget;
+		const rows = await this.sourceRows(widget);
+		const { widgetEvaluation: evaluation, widgetInspection: inspection } = this.dependencies;
+		return {
+			widget,
+			shows: inspection.shows({
+				layout,
+				state: evaluation.resolve(layout, data, rows),
+				moved: inspection.controlProbes(layout, data).map((probe) => ({
+					probe,
+					states: probe.moved.map((moved) => evaluation.resolve(layout, moved, rows).state)
+				}))
+			})
+		};
+	}
+
+	/** The rows a widget's sources show now. Today is the server's UTC date, as export reads it. */
+	private async sourceRows(widget: Widget): Promise<WidgetSourceRows> {
+		if (!widget.layout.sources) return {};
+		const [todos, notes] = await Promise.all([
+			this.dependencies.todoLister.list({ projectId: widget.projectId }),
+			this.dependencies.noteLister.list(widget.projectId)
+		]);
+		return this.dependencies.widgetSources.rows(widget.layout.sources, {
+			projectId: widget.projectId,
+			today: new Date().toISOString().slice(0, 10) as LocalDate,
+			todos,
+			notes
 		});
 	}
 

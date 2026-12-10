@@ -1,4 +1,5 @@
 import { NotFoundError } from '$lib/errors';
+import type { WidgetShows } from '$lib/models/widgets';
 import type { MemoryEntry } from '$lib/models/memory';
 import type { NoteDocumentFile } from '$lib/server/controllers/notes/controller';
 import type { SkillInstructions } from '$lib/server/controllers/skills/controller';
@@ -326,6 +327,16 @@ export const exportSettings = <Input extends { readonly projectId: ProjectId }>(
  * (ADR 0003), so the result hands back the embed line and names that edit, as
  * {@link createdWidget} does.
  */
+/**
+ * What a widget shows, as an agent reads it after writing or reading one: a line per element a
+ * person sees, and the faults a person would notice. An agent cannot open the widget, and a
+ * widget whose reads find nothing looked "shown" to every check it could make before.
+ */
+export const widgetShows = (shows: WidgetShows) => ({
+	shows: shows.elements.map((entry) => `${entry.element} (${entry.type}): ${entry.shows}`),
+	...(shows.findings.length > 0 ? { problems: shows.findings.map((entry) => entry.says) } : {})
+});
+
 /** The line that shows a diagram in a note. Single quotes, for the reason `createdWidget` gives. */
 const drawioEmbed = (output: DiagramWriteOutput) =>
 	`:::drawio {diagramId='${output.diagramId}'} :::`;
@@ -448,7 +459,14 @@ const noteEntry = (entry: NotePreviewEntry, images: PreviewImage[]): AgentPayloa
 			return { kind: 'mermaid', ...drawing(entry.outcome, images) };
 		case 'widget':
 			return entry.outcome.kind === 'resolved'
-				? { kind: 'widget', widgetId: entry.widgetId, status: 'shown', title: entry.outcome.title }
+				? {
+						kind: 'widget',
+						widgetId: entry.widgetId,
+						// A widget shows even with faults; its problems say what a person sees wrong.
+						status: entry.outcome.shows.findings.length > 0 ? 'shown_with_problems' : 'shown',
+						title: entry.outcome.title,
+						...widgetShows(entry.outcome.shows)
+					}
 				: {
 						kind: 'widget',
 						widgetId: entry.widgetId,
