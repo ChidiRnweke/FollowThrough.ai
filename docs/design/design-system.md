@@ -410,6 +410,28 @@ the section's mark: `Scene.ReadAlone` (read with), `Scene.Unlinked` (linked), `S
   borderless divided list (`row-interactive`), naming revisions by date and publication state
   (never a version number), with the change summary stated once. Panes are labelled "Previous"
   against "Current draft". Never editable.
+- **Embedded interactive objects (widgets):** a widget in a note is a framed object, not more
+  prose. It takes the full note measure, a `group` gap (24px) from the text above and below, and
+  never inherits the note's type: `prose` and the editor's heading, list and margin rules stop at
+  its edge. The frame is `rounded-xl` with a 1px inset `--border` ring over `--background` in both
+  themes. A filled header band (`--widget-band`: `--muted` in light, `--sidebar` in dark, with a
+  1px `--border` hairline as its bottom edge) names it: `Icon.Widget` 16px muted, the widget's
+  title at 14/20 weight 500, the root Card's description under it at `text-label` muted (two lines
+  at most), and a ghost **Open** action. The root Card draws no box of its own; the band replaces
+  it. The body pads 20px under the band and 24px at the sides and bottom (16px all round when
+  the widget is narrower than 448px). Inside it, a section heading (16/24, 600) is the largest
+  text and binds 8px to what follows it; body text is 14/20; a control's label sits above it at
+  13/18 weight 500 muted, 4px away; footnotes are captions (12/16 muted) 4px apart. Spacing
+  between blocks is the ladder: `item` inside a group, `row` between fields, `group` between
+  blocks, `section` (40px) from the controls to the result they explain. A two-column table
+  reads as terms and their explanations: the first column at weight 600 and 30% of the width,
+  header cells at `text-label` 500 muted, rows divided by hairlines, and below 448px each row
+  stacks its term over its text. A choice among four options or fewer is a row of outline toggle
+  pills when they all fit on one line, otherwise the Select; a row never wraps to leave an orphan
+  pill. A note is the `--muted` callout with `Icon.Info`, never an edge bar or a tinted wash. A
+  part the widget cannot show states what failed and why, with a way to fix it, in place of the
+  part; it never shows an empty box. On the widget's own page the page is the frame: no band and
+  no ring, the root Card's description is the page's lead, and the body keeps the same recipe.
 - **Offline fallback:** a focused single-action status page — product mark, plain-language
   connection explanation, one retry action. Never imply that uncached server data or
   online-only mutations are available.
