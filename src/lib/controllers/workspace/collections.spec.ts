@@ -12,7 +12,8 @@ import {
 	testNoteId,
 	testSuggestionId,
 	testActor,
-	testNow
+	testNow,
+	madeFromNote
 } from '$lib/testing/workspace/fixtures/domain-builders';
 import { createWorkspaceViews } from '$lib/factories/workspace/views';
 
@@ -129,7 +130,7 @@ describe('shared project collections', () => {
 	});
 	it('searches active project drawio content and excludes note diagrams', () => {
 		const diagram = resourceDataSchemas.diagrams.parse({
-			...diagramBuilder(),
+			...diagramBuilder(madeFromNote()),
 			kind: 'drawio',
 			currentRevision: 1,
 			publishedRevision: 0
@@ -139,7 +140,7 @@ describe('shared project collections', () => {
 				{ type: 'projects', value: projectBuilder() },
 				{ type: 'diagrams', value: diagram },
 				{ type: 'diagrams', value: { ...diagram, id: testDiagramId(2), archivedAt: testNow } },
-				{ type: 'diagrams', value: diagramBuilder({ id: testDiagramId(3) }) }
+				{ type: 'diagrams', value: diagramBuilder(madeFromNote(), { id: testDiagramId(3) }) }
 			)
 				.diagrams(testProjectId(), 'SERVICE')
 				.map((item) => item.id)

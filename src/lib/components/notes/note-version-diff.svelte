@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { NoteId, ProseMirrorDocument } from '$lib/models/notes';
-	import type { Diagram } from '$lib/models/diagrams';
+	import type { DrawioEmbedResolution } from '$lib/models/diagrams';
 	import { noteComparison } from '$lib/factories/notes/comparison';
 	import type { PerNoteEditorSlot } from './editor-context';
 	import { cn } from '$lib/utils';
@@ -21,7 +21,7 @@
 		showCounts = true,
 		focus = false,
 		perNote,
-		diagrams,
+		resolveDrawio,
 		noteId
 	}: {
 		base: ProseMirrorDocument;
@@ -63,7 +63,7 @@
 		 */
 		focus?: boolean;
 		perNote?: PerNoteEditorSlot;
-		diagrams?: readonly Diagram[];
+		resolveDrawio?: (reference: string) => DrawioEmbedResolution;
 		noteId?: NoteId;
 	} = $props();
 
@@ -131,7 +131,7 @@
 					sublabel={baseSublabel}
 					{compact}
 					{perNote}
-					{diagrams}
+					{resolveDrawio}
 					{noteId}
 					class={cn(
 						'min-w-0',
@@ -157,7 +157,7 @@
 				showLabel={layout !== 'candidate'}
 				{compact}
 				{perNote}
-				{diagrams}
+				{resolveDrawio}
 				{noteId}
 				class={cn('min-w-0', stackedPane)}
 			/>

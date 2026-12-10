@@ -11,7 +11,7 @@
 	import { workspacePresentation } from '$lib/factories/workspace/presentation';
 	const { noteHasUnpublishedChanges } = workspacePresentation;
 
-	import { workspaceSession } from '$lib/factories/workspace/session';
+	import { workspaceSession, workspaceViews } from '$lib/factories/workspace/session';
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import type { DrawioDiagram } from '$lib/models/diagrams';
@@ -137,6 +137,10 @@
 	// device, so its base is captured here, before the first render.
 	let note = $state(untrack(() => ({ ...draft.adopt() })));
 	let conflictOpen = $state(untrack(() => draft.status === 'conflict'));
+	// Asked per embed against the device's workspace, so a diagram picked into the note shows
+	// before the note is saved, and one that moves to the trash says so.
+	const resolveDrawio = (reference: string) =>
+		workspaceViews.drawioEmbed(note.projectId, reference);
 	const sectionNumbering = $derived(view.sectionNumbering);
 
 	async function changeSectionNumbering(level: SectionNumberingLevel): Promise<void> {
@@ -859,7 +863,7 @@
 			{inlineSuggestionsEnabled}
 			document={note.document}
 			references={view.references}
-			diagrams={view.diagrams}
+			{resolveDrawio}
 			skills={shell.skills}
 			{linkableNotes}
 			onOpenNote={(noteId, options) =>
@@ -903,6 +907,7 @@
 		{reviewingSuggestion}
 		{perNote}
 		diagrams={view.diagrams}
+		{resolveDrawio}
 		onUseRemote={useRemoteVersion}
 		onKeepLocal={keepLocalVersion}
 		onSelectRevision={(revisionId) => void history.select(revisionId)}

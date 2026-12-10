@@ -10,10 +10,15 @@ import type {
 } from '$lib/server/services/deliverables/diagram-rendering';
 import { MermaidThemeService } from '$lib/services/diagrams/mermaid-theme';
 import { NoteEmbedService } from '$lib/services/notes/embeds';
-import { drawioBuilder } from '$lib/testing/diagrams/fakes/in-memory-diagram-skills';
+import {
+	drawioBuilder,
+	InMemoryDiagrams
+} from '$lib/testing/diagrams/fakes/in-memory-diagram-skills';
+import { DrawioEmbedRuleService } from '$lib/services/diagrams/embeds';
 import { testWidgetId, widgetBuilder } from '$lib/testing/widgets/fixtures/widgets';
 import {
 	noteBuilder,
+	testActor,
 	testDiagramId,
 	testNow,
 	testProjectId
@@ -54,11 +59,14 @@ const reader = <T extends { readonly id: string }>(records: readonly T[]) => ({
 const setup = (body: string, diagrams: readonly Diagram[], widgets: readonly Widget[] = []) => {
 	const note = noteBuilder({ title: 'Gateway design', ...markdown.read(body) });
 	const renderer = new RecordingRenderer();
+	const diagramReader = new InMemoryDiagrams(testActor());
+	diagramReader.diagrams = [...diagrams];
 	const controller = new Previews({
 		noteReader: reader([note]),
-		diagramReader: reader(diagrams),
+		diagramReader,
 		widgetReader: reader(widgets),
 		embeds: new NoteEmbedService(),
+		drawioEmbeds: new DrawioEmbedRuleService(),
 		renderer,
 		mermaidThemes: new MermaidThemeService()
 	});

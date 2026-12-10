@@ -11,6 +11,10 @@ import { NoteEditingService as NoteEditingRulesService } from '$lib/services/not
 import { NoteLifecycleService as NoteLifecycleRulesService } from '$lib/services/notes/lifecycle';
 import { NotePresentationService } from '$lib/services/notes/presentation';
 import { NoteReferenceService } from '$lib/services/notes/references';
+import { NoteEmbedService } from '$lib/services/notes/embeds';
+import { DrawioEmbedRuleService } from '$lib/services/diagrams/embeds';
+import { DiagramLibraryService } from '$lib/server/services/diagrams/library';
+import { InMemoryProjectRepository } from '$lib/testing/projects/fakes/in-memory-project-repository';
 import { NoteSectionNumberingService } from '$lib/services/notes/section-numbering';
 import { NoteTextSearchService } from '$lib/services/notes/text-search';
 import { ProvenancePresentationService } from '$lib/services/provenance/presentation';
@@ -63,6 +67,9 @@ export const noteViewFixture = (note = noteBuilder()) => {
 		provenance,
 		testClock
 	);
+	const diagrams = new InMemoryDiagramRepository(testActor());
+	const diagramProjects = new InMemoryProjectRepository(testActor());
+	diagramProjects.projects = projects.projects;
 	const todos = new InMemoryTodos(testActor());
 	const suggestions = createSuggestionServices(
 		testActor(),
@@ -86,6 +93,8 @@ export const noteViewFixture = (note = noteBuilder()) => {
 			todoPresentation: new TodoPresentationService(),
 			textSearch: new NoteTextSearchService(),
 			noteReferences: new NoteReferenceService(),
+			noteEmbeds: new NoteEmbedService(),
+			drawioEmbeds: new DrawioEmbedRuleService(),
 			sections: new NoteSectionNumberingService(),
 			noteCreationRules: new NoteLifecycleRulesService(),
 			noteTrashRules: new NoteLifecycleRulesService(),
@@ -98,12 +107,20 @@ export const noteViewFixture = (note = noteBuilder()) => {
 			userPreferences: new InMemoryUserPreferencesRepository(testActor()),
 			relationshipReader: graph.reader,
 			referenceReader: library.reader,
-			diagramLister: new InMemoryDiagramRepository(testActor()),
+			diagramReader: new DiagramLibraryService(
+				testActor(),
+				diagrams,
+				notes,
+				anchors,
+				provenance,
+				diagramProjects,
+				testClock
+			),
 			todoLister: todos,
 			todoContextReader: todos,
 			suggestionReader: suggestions.reader,
 			suggestionExpirer: suggestions.expirer
 		})
 	);
-	return { controller, notes, graph, library, todos };
+	return { controller, notes, graph, library, todos, diagrams };
 };

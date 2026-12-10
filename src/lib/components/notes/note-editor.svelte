@@ -13,7 +13,7 @@
 		type EditorState
 	} from '@tiptap/pm/state';
 	import { Decoration, DecorationSet } from '@tiptap/pm/view';
-	import type { Diagram, DiagramId } from '$lib/models/diagrams';
+	import type { DiagramId, DrawioEmbedResolution } from '$lib/models/diagrams';
 	import type { AgentRunId } from '$lib/models/agent';
 	import {
 		proseMirrorDocumentSchema,
@@ -55,7 +55,6 @@
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { Separator } from '$lib/components/ui/separator';
-	import SafeSvgPreview from '$lib/components/shared/safe-svg-preview.svelte';
 	import * as Icon from '$lib/components/icons';
 	import { agentActions } from '../agent/agent-actions';
 	import {
@@ -191,7 +190,7 @@
 		onconvertMermaid,
 		onrejectDrawio,
 		onInsertionPointMoved,
-		diagrams = [],
+		resolveDrawio,
 		activeAction,
 		actionCancelling = false,
 		oncancelaction,
@@ -223,7 +222,8 @@
 		) => Promise<{ readonly source: string; readonly title?: string }>;
 		onconvertMermaid: (source: string, instruction?: string) => Promise<DiagramSuggestion>;
 		onrejectDrawio: (suggestionId: SuggestionId) => Promise<void>;
-		diagrams?: readonly Diagram[];
+		/** Which diagram each draw.io embed shows, asked per embed as the document changes. */
+		resolveDrawio: (reference: string) => DrawioEmbedResolution;
 		/** Each remap of a pending diagram's insert point, so the parent can persist it. */
 		onInsertionPointMoved?: (runId: AgentRunId, position: number) => void;
 		/** The AI selection action running against this note, if any. */
@@ -470,13 +470,9 @@
 					throw new Error('The draw.io conversion is no longer available.');
 				await onrejectDrawio(candidate.id);
 			},
-			getDrawioDiagram: (reference) => {
-				const candidate = diagrams.find((diagram) => diagram.id === reference);
-				return candidate?.kind === 'drawio' ? candidate : undefined;
-			},
+			getDrawioDiagram: (reference) => resolveDrawio(reference),
 			resolveDrawioHref: (reference) => `/diagrams/${reference}`,
 			onPickProjectDiagram: () => (pickingProjectDiagram = true),
-			drawioPreview: SafeSvgPreview,
 			// Pasted/dropped images upload as note attachments; the src is the stable
 			// content endpoint (a 302 to a fresh presigned URL), never the expiring
 			// upload URL itself.

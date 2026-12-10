@@ -1,5 +1,5 @@
 import { NotFoundError } from '$lib/errors';
-import type { Diagram, DiagramId, DrawioDiagram } from '$lib/models/diagrams';
+import type { Diagram, DrawioDiagram } from '$lib/models/diagrams';
 import type { Note, NoteId } from '$lib/models/notes';
 import type {
 	DiagramPreview,
@@ -17,6 +17,8 @@ import type {
 } from '$lib/server/services/deliverables/diagram-rendering';
 import type { MermaidThemeRules } from '$lib/services/diagrams/mermaid-theme';
 import type { NoteEmbedInventory } from '$lib/services/notes/embeds';
+import type { DrawioEmbedRules } from '$lib/services/diagrams/embeds';
+import type { DiagramFinder, DiagramLookup } from '$lib/server/services/diagrams/library';
 
 /**
  * How a note or a diagram renders, for a caller that cannot open the app (ADR 0054). Nothing
@@ -30,9 +32,10 @@ export interface PreviewsController {
 
 export interface PreviewsDependencies {
 	readonly noteReader: { get(id: NoteId): Promise<Note> };
-	readonly diagramReader: { get(id: DiagramId): Promise<Diagram> };
+	readonly diagramReader: DiagramFinder & DiagramLookup;
 	readonly widgetReader: { get(id: WidgetId): Promise<Widget> };
 	readonly embeds: NoteEmbedInventory;
+	readonly drawioEmbeds: DrawioEmbedRules;
 	readonly renderer: DiagramPreviewRendering;
 	readonly mermaidThemes: MermaidThemeRules;
 }
@@ -97,21 +100,17 @@ export class Previews implements PreviewsController {
 					outcome: await draw({ kind: 'mermaid', source: embed.source })
 				};
 			case 'drawio': {
-				const found = await lookup(() => this.dependencies.diagramReader.get(embed.diagramId));
-				// The export refuses the same three cases: the editor shows no diagram for them.
-				if (
-					found.kind === 'failure' ||
-					found.value.kind !== 'drawio' ||
-					found.value.projectId !== note.projectId
-				)
+				const embedded = this.dependencies.drawioEmbeds.resolve(
+					note.projectId,
+					await this.dependencies.diagramReader.find(embed.diagramId)
+				);
+				if (embedded.kind !== 'resolved')
 					return {
 						kind: 'drawio',
 						diagramId: embed.diagramId,
-						resolution: { kind: 'unavailable' }
+						resolution: { kind: embedded.kind }
 					};
-				const diagram = found.value;
-				if (diagram.archivedAt)
-					return { kind: 'drawio', diagramId: diagram.id, resolution: { kind: 'trashed' } };
+				const { diagram } = embedded;
 				return {
 					kind: 'drawio',
 					diagramId: diagram.id,

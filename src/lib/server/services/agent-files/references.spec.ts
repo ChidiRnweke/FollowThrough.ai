@@ -4,7 +4,9 @@ import { testTokenizer } from '$lib/testing/tokenization/fixtures/tokenizer';
 import {
 	diagramBuilder,
 	noteBuilder,
-	testProjectId
+	testProjectId,
+	madeFromNote,
+	drawioDiagramBuilder
 } from '$lib/testing/workspace/fixtures/domain-builders';
 import { AgentFileReferenceService } from './virtual-files';
 
@@ -68,13 +70,13 @@ it('keeps attachment text paths compatible', () => {
 	);
 });
 it('keeps Mermaid paths compatible', () => {
-	const diagram = diagramBuilder();
+	const diagram = diagramBuilder(madeFromNote());
 	expect(references().diagramPath(diagram)).toBe(
 		`/projects/${diagram.projectId}/diagrams/${diagram.id}.mmd`
 	);
 });
 it('keeps draw.io paths compatible', () => {
-	const diagram = { ...diagramBuilder(), kind: 'drawio' as const };
+	const diagram = drawioDiagramBuilder(madeFromNote());
 	expect(references().diagramPath(diagram)).toBe(
 		`/projects/${diagram.projectId}/diagrams/${diagram.id}.drawio`
 	);

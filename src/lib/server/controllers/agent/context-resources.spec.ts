@@ -12,14 +12,15 @@ import {
 	testConversationId,
 	testDiagramId,
 	testProjectId,
-	testProvenanceId
+	testProvenanceId,
+	madeFromNote
 } from '$lib/testing/workspace/fixtures/domain-builders';
 import type { ContextResourceRef } from '$lib/models/agent';
 
 const prepare = async (contextResources: readonly ContextResourceRef[]) => {
 	const fixture = agentContextFixture();
 	fixture.resources.widgets = [widgetBuilder()];
-	fixture.resources.diagrams = [diagramBuilder()];
+	fixture.resources.diagrams = [diagramBuilder(madeFromNote())];
 	fixture.resources.attachments = [attachmentViewBuilder()];
 	return fixture.builder.build(
 		testActor(),

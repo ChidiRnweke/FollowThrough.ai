@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { NoteHistoryReadState } from '$lib/models/notes';
 	import type { Note, NoteId, NoteRevision, NoteRevisionSummary } from '$lib/models/notes';
-	import type { Diagram } from '$lib/models/diagrams';
+	import type { DrawioEmbedResolution } from '$lib/models/diagrams';
 	import { noteComparison } from '$lib/factories/notes/comparison';
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
@@ -23,7 +23,7 @@
 		selectedId = $bindable(undefined),
 		selected,
 		perNote,
-		diagrams,
+		resolveDrawio,
 		noteId,
 		onselect,
 		onrestore
@@ -38,8 +38,8 @@
 		selected?: NoteRevision;
 		/** Per-note stores so embedded todos resolve against this note. */
 		perNote?: PerNoteEditorSlot;
-		/** The note's diagrams, so draw.io blocks render their preview in the panes. */
-		diagrams?: readonly Diagram[];
+		/** Which diagram each draw.io block shows, so the panes draw them as the note does. */
+		resolveDrawio?: (reference: string) => DrawioEmbedResolution;
 		noteId?: NoteId;
 		onselect: (revisionId: NoteRevision['id']) => void;
 		onrestore: (revisionId: NoteRevision['id']) => Promise<boolean>;
@@ -146,7 +146,7 @@
 							candidateSublabel={hasDraft ? 'Includes unpublished changes' : undefined}
 							showCounts={false}
 							{perNote}
-							{diagrams}
+							{resolveDrawio}
 							{noteId}
 						/>
 					{:else}

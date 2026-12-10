@@ -13,6 +13,8 @@ import { NotePresentationService } from '$lib/services/notes/presentation';
 import { ProjectTreePresentationService } from '$lib/services/projects/presentation';
 import { SuggestionPresentationService } from '$lib/services/suggestions/presentation';
 import { MemoryPresentationService } from '$lib/services/memory/presentation';
+import { NoteEmbedService } from '$lib/services/notes/embeds';
+import { DrawioEmbedRuleService } from '$lib/services/diagrams/embeds';
 import { WorkspaceViews, type WorkspaceViewsController } from '$lib/controllers/workspace/views';
 import type { WorkspaceRecord } from '$lib/models/workspace-records';
 import { WorkspaceProjectionStore } from '$lib/stores/workspace/projection.svelte';
@@ -39,7 +41,9 @@ export const workspaceViewsOver = (
 		new SkillPortabilityService(),
 		new WidgetSourceService(),
 		new SchedulePresentationService(),
-		new ScheduleRules()
+		new ScheduleRules(),
+		new NoteEmbedService(),
+		new DrawioEmbedRuleService()
 	);
 
 /** Views over a fixed set of records, as a server parity check or a scenario supplies them. */

@@ -19,6 +19,7 @@ import { DocumentBundleService } from '$lib/server/services/deliverables/bundle'
 import { WidgetLibrary } from '$lib/server/services/widgets/library';
 import { ArtifactFileService } from '$lib/services/deliverables/artifact-files';
 import { ExportPreparationService } from '$lib/services/deliverables/export-preparation';
+import { DrawioEmbedRuleService } from '$lib/services/diagrams/embeds';
 import { ExportSettingsRuleService } from '$lib/services/deliverables/settings';
 import { WorkspaceCommandRulesService } from '$lib/services/workspace/commands';
 import { agentToolResultsFixture } from '$lib/testing/agent/fixtures/tool-results';
@@ -78,6 +79,7 @@ export const exportControllerFixture = (overrides: ExportOverrides = {}) => {
 			noteReader: notes,
 			provenanceRecorder: provenance,
 			prepareExport: new ExportPreparationService(),
+			drawioEmbeds: new DrawioEmbedRuleService(),
 			widgetExports: new WidgetExportService(),
 			widgetSources: new WidgetSourceService(),
 			widgetEvaluation: new WidgetEvaluationService(),

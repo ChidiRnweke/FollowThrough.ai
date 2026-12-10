@@ -1,24 +1,28 @@
 <script lang="ts">
 	import type { NodeViewProps } from '@tiptap/core';
-	import type { Component } from 'svelte';
-	import type { DrawioPreviewProps, DrawioReferenceView } from './commands/nodes.js';
+	import type { DrawioEmbedView, DrawioOptions } from './commands/nodes.js';
 	import { Button } from '$lib/components/ui/button';
 	import * as Icon from '$lib/components/icons';
+	import EmptyState from '$lib/components/shared/empty-state.svelte';
+	import SafeSvgPreview from '$lib/components/shared/safe-svg-preview.svelte';
 	import { NodeViewWrapper } from './index.js';
 
+	/** What this pane can say about the embed: the app's answer, or that it was not asked. */
+	type DrawioCardState = DrawioEmbedView | { readonly kind: 'not_resolved_here' };
+
 	const { node, extension }: NodeViewProps = $props();
-	const options = $derived(
-		// chisel-ignore narrowing:no-cast-probe -- Tiptap types Extension.options as any, so the option shape this node view is configured with cannot be recovered from the framework type.
-		extension.options as {
-			getDiagram?: (reference: string) => DrawioReferenceView | undefined;
-			resolveHref?: (reference: string) => string | undefined;
-			preview?: Component<DrawioPreviewProps>;
-		}
-	);
+	// Tiptap types Extension.options as any; this node view is configured with DrawioOptions.
+	const options = $derived(extension.options as DrawioOptions);
 	const reference = $derived(node.attrs.diagramId as string);
-	const diagram = $derived(options.getDiagram?.(reference));
-	const href = $derived(options.resolveHref?.(reference));
-	const Preview = $derived(options.preview);
+	const embed: DrawioCardState = $derived(
+		options.getDiagram ? options.getDiagram(reference) : { kind: 'not_resolved_here' }
+	);
+	const title = $derived(
+		embed.kind === 'resolved' || embed.kind === 'trashed'
+			? (embed.diagram.title ?? 'Untitled diagram')
+			: 'draw.io diagram'
+	);
+	const href = $derived(embed.kind === 'resolved' ? options.resolveHref?.(reference) : undefined);
 </script>
 
 <NodeViewWrapper
@@ -27,13 +31,17 @@
 >
 	<div class="flex min-h-11 items-center gap-2 border-b border-border px-3 py-2">
 		<Icon.Diagram class="size-4 text-primary" />
-		<p class="min-w-0 flex-1 truncate text-sm font-medium">
-			{diagram?.title ?? 'draw.io diagram'}
-		</p>
-		<!-- A review pane renders the node without a diagram source, and nothing is on
-		     its way there: say what is true rather than waiting forever on "Loading…". -->
+		<p class="min-w-0 flex-1 truncate text-sm font-medium">{title}</p>
 		<span class="text-xs text-muted-foreground" role="status">
-			{diagram ? 'Saved' : 'Not shown here'}
+			{#if embed.kind === 'resolved'}
+				{embed.diagram.renderedSvg ? 'Saved' : 'Not published'}
+			{:else if embed.kind === 'trashed'}
+				In the trash
+			{:else if embed.kind === 'unavailable'}
+				Unavailable
+			{:else}
+				Not shown here
+			{/if}
 		</span>
 		{#if href}
 			<Button {href} variant="ghost" size="sm">
@@ -43,14 +51,34 @@
 		{/if}
 	</div>
 	<div class="flex min-h-24 items-center justify-center overflow-x-auto bg-background p-4">
-		{#if diagram?.renderedSvg && Preview}
-			<Preview
-				svg={diagram.renderedSvg}
-				alt={diagram?.title ? `Preview of ${diagram.title}` : 'draw.io diagram preview'}
+		{#if embed.kind === 'resolved' && embed.diagram.renderedSvg}
+			<SafeSvgPreview
+				svg={embed.diagram.renderedSvg}
+				alt="Preview of {title}"
 				class="max-h-96 max-w-full"
 			/>
+		{:else if embed.kind === 'resolved'}
+			<EmptyState
+				icon={Icon.Diagram}
+				title="No preview yet."
+				hint="Publish the diagram in draw.io to show it here."
+			/>
+		{:else if embed.kind === 'trashed'}
+			<EmptyState
+				icon={Icon.Trash}
+				title="This diagram is in the trash."
+				hint="Restore it from the trash to show it here."
+			/>
+		{:else if embed.kind === 'unavailable'}
+			<EmptyState
+				icon={Icon.Diagram}
+				title="This diagram is not available."
+				hint="It was deleted, belongs to another project, or is not on this device yet."
+			/>
 		{:else}
-			<p class="text-sm text-muted-foreground">Preview unavailable</p>
+			<!-- A review pane renders the document without its note's diagrams; nothing is on its
+			     way here, so it says where the diagram can be seen. -->
+			<EmptyState icon={Icon.Diagram} title="Open the note to see this diagram." />
 		{/if}
 	</div>
 </NodeViewWrapper>

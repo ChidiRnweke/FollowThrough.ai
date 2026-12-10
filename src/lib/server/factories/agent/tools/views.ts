@@ -181,7 +181,10 @@ export const projectNoteView = (
 		etag: view.etag,
 		backlinks: view.backlinks,
 		references: view.references,
-		diagrams: view.diagrams,
+		// Only the diagrams made from this note, not every diagram it embeds: the body already names
+		// each embed, `preview_note` reports how each one renders, and a full record per figure
+		// (source and SVG) would grow this result with every figure the note shows.
+		diagrams: view.diagrams.filter((diagram) => diagram.sourceNoteId === view.note.id),
 		todos: view.todos,
 		pendingSuggestions: view.pendingSuggestions
 	};

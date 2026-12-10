@@ -1,4 +1,3 @@
-import type { Component } from 'svelte';
 import { Plugin } from '@tiptap/pm/state';
 import {
 	DrawioNode as DrawioSchema,
@@ -76,25 +75,33 @@ export const MermaidNode = MermaidSchema.extend<MermaidOptions>({
 	}
 });
 
-export interface DrawioReferenceView {
+/** What the card draws of a diagram. */
+export interface DrawioCardDiagram {
 	readonly title?: string;
+	/** The preview its last publish stored; a diagram never published has none. */
 	readonly renderedSvg?: string;
 }
 
-export interface DrawioPreviewProps {
-	readonly svg: string;
-	readonly alt: string;
-	readonly class?: string;
-}
+/**
+ * Which diagram a draw.io embed shows, as the app decides it for the note. The editor draws
+ * the answer and never decides it: every reader of a note shares the one rule.
+ */
+export type DrawioEmbedView =
+	| { readonly kind: 'resolved'; readonly diagram: DrawioCardDiagram }
+	| { readonly kind: 'trashed'; readonly diagram: DrawioCardDiagram }
+	| { readonly kind: 'unavailable' };
 
 export interface DrawioOptions {
-	getDiagram?: (reference: string) => DrawioReferenceView | undefined;
+	/**
+	 * Which diagram the embed with this id shows, for the note this editor holds. A pane that
+	 * renders a document without its note's diagrams (a review or a comparison) has none.
+	 */
+	getDiagram?: (reference: string) => DrawioEmbedView;
 	resolveHref?: (reference: string) => string | undefined;
-	preview?: Component<DrawioPreviewProps>;
 }
 
 export const DrawioNode = DrawioSchema.extend<DrawioOptions>({
 	addOptions() {
-		return { getDiagram: undefined, resolveHref: undefined, preview: undefined };
+		return { getDiagram: undefined, resolveHref: undefined };
 	}
 });

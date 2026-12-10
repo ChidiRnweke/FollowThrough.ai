@@ -16,7 +16,7 @@ import type {
 import type { AppContextSnapshotV1, DateTime } from '$lib/models/workspace';
 import type { MemoryEntry, MemoryEntryId } from '$lib/models/memory';
 import type { Note, NoteId, NoteRevision, NoteRevisionId } from '$lib/models/notes';
-import type { DiagramId, MermaidDiagram } from '$lib/models/diagrams';
+import type { DiagramId, DrawioDiagram, MermaidDiagram } from '$lib/models/diagrams';
 import type { Project, ProjectId } from '$lib/models/projects';
 import type { ProvenanceId, SourceAnchor, SourceAnchorId } from '$lib/models/provenance';
 import type { SuggestionId } from '$lib/models/suggestions';
@@ -267,17 +267,55 @@ export const appContextBuilder = (
 });
 
 /**
- * A diagram created from a note. Override `sourceNoteId` with `undefined` for the
- * studio case, where the diagram belongs to its project and to no note.
+ * Where a diagram came from, which decides whether it names a note. A diagram made from a
+ * note (generated from a selection, or accepted from a suggestion) records that note. A studio
+ * diagram, written in a project conversation or by an MCP client, belongs to its project only:
+ * a note shows it through an embed in its document, never through `sourceNoteId`. Both are
+ * common, so every diagram fixture names its origin.
  */
-export const diagramBuilder = (overrides: Partial<MermaidDiagram> = {}): MermaidDiagram => ({
+export type DiagramFixtureOrigin =
+	{ readonly kind: 'note'; readonly noteId: NoteId } | { readonly kind: 'studio' };
+export const madeFromNote = (noteId: NoteId = testNoteId()): DiagramFixtureOrigin => ({
+	kind: 'note',
+	noteId
+});
+export const madeInStudio: DiagramFixtureOrigin = { kind: 'studio' };
+const originFields = (origin: DiagramFixtureOrigin): { readonly sourceNoteId?: NoteId } =>
+	origin.kind === 'note' ? { sourceNoteId: origin.noteId } : {};
+
+export const diagramBuilder = (
+	origin: DiagramFixtureOrigin,
+	overrides: Partial<Omit<MermaidDiagram, 'sourceNoteId'>> = {}
+): MermaidDiagram => ({
 	id: testDiagramId(),
 	userId: testActor().userId,
 	projectId: testProjectId(),
-	sourceNoteId: testNoteId(),
+	...originFields(origin),
 	kind: 'mermaid',
 	source: 'flowchart LR\nA --> B',
 	searchableText: 'Service A calls Service B',
+	createdAt: testNow,
+	updatedAt: testNow,
+	...overrides
+});
+
+/** A published draw.io diagram, with the preview its publication stored. */
+export const drawioDiagramBuilder = (
+	origin: DiagramFixtureOrigin,
+	overrides: Partial<Omit<DrawioDiagram, 'sourceNoteId'>> = {}
+): DrawioDiagram => ({
+	id: testDiagramId(),
+	userId: testActor().userId,
+	projectId: testProjectId(),
+	...originFields(origin),
+	kind: 'drawio',
+	title: 'Request flow',
+	source: '<mxfile><diagram id="flow"><mxGraphModel><root /></mxGraphModel></diagram></mxfile>',
+	renderedSvg: '<svg xmlns="http://www.w3.org/2000/svg"><text>Request flow</text></svg>',
+	searchableText: 'Gateway Queue Worker',
+	currentRevision: 1,
+	publishedRevision: 1,
+	publishedAt: testNow,
 	createdAt: testNow,
 	updatedAt: testNow,
 	...overrides

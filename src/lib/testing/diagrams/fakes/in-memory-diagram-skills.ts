@@ -13,7 +13,11 @@ import type { Note, TextSelection } from '$lib/models/notes';
 import type { ProvenanceId } from '$lib/models/provenance';
 import type { Skill } from '$lib/models/skills';
 import { ExternalServiceError, NotFoundError, StaleRevisionError } from '$lib/errors';
-import type { DiagramFinder, DiagramWriter } from '$lib/server/services/diagrams/library';
+import type {
+	DiagramFinder,
+	DiagramLookup,
+	DiagramWriter
+} from '$lib/server/services/diagrams/library';
 import type { DiagramIndexing as DiagramIndexer } from '$lib/server/services/knowledge-search/retrieval';
 import type { SkillCreator } from '$lib/server/services/skills/library';
 import {
@@ -60,7 +64,7 @@ export const drawioBuilder = (overrides: Partial<DrawioDiagram> = {}): DrawioDia
 });
 
 export class InMemoryDiagrams
-	implements DiagramFinder, DiagramWriter, DiagramIndexer, SnapshotParticipant
+	implements DiagramFinder, DiagramLookup, DiagramWriter, DiagramIndexer, SnapshotParticipant
 {
 	constructor(private readonly actor: ActorContext) {}
 	diagrams: Diagram[] = [];
@@ -79,6 +83,12 @@ export class InMemoryDiagrams
 		);
 		if (!diagram) throw new NotFoundError('Diagram was not found');
 		return diagram;
+	}
+
+	async find(diagramId: DiagramId): Promise<Diagram | undefined> {
+		return this.diagrams.find(
+			(candidate) => candidate.id === diagramId && candidate.userId === this.actor.userId
+		);
 	}
 
 	getForWrite(diagramId: DiagramId): Promise<Diagram> {

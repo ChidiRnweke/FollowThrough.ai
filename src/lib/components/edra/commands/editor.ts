@@ -23,8 +23,7 @@ import VideoExtendedComp from '../VideoExtended.svelte';
 import IFrameComp from '../IFrame.svelte';
 import DrawioComp from '../Drawio.svelte';
 import type { Component } from 'svelte';
-import type { DrawioPreviewProps, DrawioReferenceView } from './nodes.js';
-import { MermaidNode } from './nodes.js';
+import { MermaidNode, type DrawioEmbedView } from './nodes.js';
 import type { NoteLinkTarget } from './NoteLinkSuggestion.js';
 import CalloutComp from '../Callout.svelte';
 import TableOfContents, {
@@ -84,9 +83,8 @@ export interface EdraEditorProps {
 	onCancelMermaid?: (kind: 'revise' | 'convert') => void;
 	onReviewDrawio?: (reference: string) => void;
 	onDismissDrawio?: (reference: string) => Promise<void>;
-	getDrawioDiagram?: (reference: string) => DrawioReferenceView | undefined;
+	getDrawioDiagram?: (reference: string) => DrawioEmbedView;
 	resolveDrawioHref?: (reference: string) => string | undefined;
-	drawioPreview?: Component<DrawioPreviewProps>;
 	/**
 	 * Opens the project-diagram picker. The editor raises the request; the app
 	 * presents the list and inserts the reference the user chooses.
@@ -160,8 +158,7 @@ export const createEditor = (props?: EdraEditorProps, extraExtensions: Extension
 			}),
 			Drawio(DrawioComp).configure({
 				getDiagram: props?.getDrawioDiagram,
-				resolveHref: props?.resolveDrawioHref,
-				preview: props?.drawioPreview
+				resolveHref: props?.resolveDrawioHref
 			}),
 			DiagramDeletion,
 			SlashCommand.configure({ renderer: createSlashCommandRenderer }),

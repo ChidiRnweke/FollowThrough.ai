@@ -1,4 +1,5 @@
 import type { DiagramSuggestion } from '$lib/models/suggestions';
+import type { DrawioEmbedResolution } from '$lib/models/diagrams';
 import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import NoteWorkspaceDialogs from './note-workspace-dialogs.svelte';
@@ -41,7 +42,8 @@ const base = {
 	onAcceptDrawio: async () => undefined,
 	historyRevisions: [],
 	onSelectRevision: () => undefined,
-	onRestoreRevision: async () => true
+	onRestoreRevision: async () => true,
+	resolveDrawio: (): DrawioEmbedResolution => ({ kind: 'unavailable' })
 };
 
 describe('NoteWorkspaceDialogs conflict resolution', () => {

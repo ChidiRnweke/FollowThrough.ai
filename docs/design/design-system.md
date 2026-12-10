@@ -524,7 +524,10 @@ the section's mark: `Scene.ReadAlone` (read with), `Scene.Unlinked` (linked), `S
   block stays unchanged with a restrained review row; acceptance inserts a flat draw.io preview
   immediately after it, dismissal removes only the pending state. Accepted references render a
   reserved, non-shifting image preview with title, saved status, and one "Open in draw.io"
-  action. The note-scoped draw.io editor is a focused editing mode — quiet back, explicit Save,
+  action. Any diagram of the note's project renders this way, wherever it was made. A reference
+  without a preview says why in the same card, each with its own status and line: not
+  published yet, in the trash, unavailable (deleted, another project, or not on this device),
+  or not shown in a review pane. The note-scoped draw.io editor is a focused editing mode — quiet back, explicit Save,
   accessible loading/saving/failure announcements, leave protection — reusing the document
   visual system, not a second workbench shell.
 - **Chat:** the contextual right panel stays inline at `2xl` and opens as a Sheet below; durable

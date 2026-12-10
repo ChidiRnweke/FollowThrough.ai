@@ -3,7 +3,11 @@ import { agentContext } from '$lib/factories/agent/context';
 import type { MentionableResources } from '$lib/models/chat';
 import { widgetBuilder, testWidgetId } from '$lib/testing/widgets/fixtures/widgets';
 import { attachmentViewBuilder } from '$lib/testing/attachments/fixtures/views';
-import { diagramBuilder, projectBuilder } from '$lib/testing/workspace/fixtures/domain-builders';
+import {
+	diagramBuilder,
+	projectBuilder,
+	madeFromNote
+} from '$lib/testing/workspace/fixtures/domain-builders';
 import type { NoteId, NoteSummary } from '$lib/models/notes';
 import type { SkillSummary } from '$lib/models/skills';
 import { testProjectId } from '$lib/testing/workspace/fixtures/domain-builders';
@@ -110,7 +114,7 @@ describe('mention candidates', () => {
 			agentContext
 				.candidates('', [], [], 'complete', {
 					widgets: [widgetBuilder()],
-					diagrams: [diagramBuilder()],
+					diagrams: [diagramBuilder(madeFromNote())],
 					attachments: [attachmentViewBuilder()],
 					projects: [projectBuilder()]
 				})
@@ -143,8 +147,10 @@ describe('mention candidates', () => {
 
 	it('names an untitled diagram so it can still be picked', () => {
 		expect(
-			agentContext.candidates('', [], [], 'complete', { ...none, diagrams: [diagramBuilder()] })[0]
-				?.name
+			agentContext.candidates('', [], [], 'complete', {
+				...none,
+				diagrams: [diagramBuilder(madeFromNote())]
+			})[0]?.name
 		).toBe('Untitled diagram');
 	});
 

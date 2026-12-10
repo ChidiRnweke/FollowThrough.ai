@@ -18,6 +18,8 @@ import type { WorkspaceViewState } from '$lib/models/workspace-views';
 import type { TodoPresentation } from '$lib/services/todos/presentation';
 import type { ProjectTreePresentation } from '$lib/services/projects/presentation';
 import type { NotePresentation } from '$lib/services/notes/presentation';
+import type { NoteEmbedInventory } from '$lib/services/notes/embeds';
+import type { DrawioEmbedRules } from '$lib/services/diagrams/embeds';
 
 import { TOOL_DESCRIPTIONS, LOCKED_TOOL_NAMES } from '$lib/models/agent/tool-catalog';
 import type { UserId } from '$lib/models/identity';
@@ -29,7 +31,7 @@ import type {
 	StoredMessage
 } from '$lib/models/agent';
 import type { ArtifactView } from '$lib/models/deliverables';
-import type { Diagram } from '$lib/models/diagrams';
+import type { Diagram, DrawioEmbedResolution } from '$lib/models/diagrams';
 import type { Widget } from '$lib/models/widgets';
 import type { TrashedNote } from '$lib/models/notes';
 import type { AttachmentView } from '$lib/models/attachments';
@@ -108,6 +110,11 @@ export interface WorkspaceViewsController {
 	trashedWidgets(projectId?: ProjectId): readonly Widget[];
 	diagram(diagramId: string): Diagram | null;
 	diagrams(projectId: ProjectId, query?: string): readonly Diagram[];
+	/**
+	 * Which diagram a draw.io embed with this id shows in a note of the project, as this device
+	 * knows it. An editor asks per embed, so a diagram inserted since the last save resolves too.
+	 */
+	drawioEmbed(projectId: ProjectId, diagramId: string): DrawioEmbedResolution;
 	artifacts(projectId: ProjectId, query?: string): readonly ArtifactView[];
 	capabilityCounts(
 		projectId?: ProjectId
@@ -166,7 +173,9 @@ export class WorkspaceViews implements WorkspaceViewsController {
 		private readonly portability: SkillPortability,
 		private readonly sourceRows: IWidgetSourceService,
 		private readonly schedulePresentation: SchedulePresentation,
-		private readonly scheduleRecurrence: ScheduleRecurrence
+		private readonly scheduleRecurrence: ScheduleRecurrence,
+		private readonly noteEmbeds: NoteEmbedInventory,
+		private readonly drawioEmbeds: DrawioEmbedRules
 	) {}
 	get currentShell(): ShellContext {
 		const accountId = this.session.current?.bootstrap.accountId;
@@ -476,6 +485,13 @@ export class WorkspaceViews implements WorkspaceViewsController {
 		if (!diagram || this.get('projects', diagram.projectId)?.archivedAt) return null;
 		return diagram;
 	}
+	drawioEmbed(projectId: ProjectId, diagramId: string): DrawioEmbedResolution {
+		const found = this.get('diagrams', diagramId);
+		return this.drawioEmbeds.resolve(
+			projectId,
+			found && this.isActiveProject(found.projectId) ? found : undefined
+		);
+	}
 	diagrams(projectId: ProjectId, query = ''): readonly Diagram[] {
 		if (!this.isActiveProject(projectId)) return [];
 		const search = query.toLowerCase();
@@ -651,8 +667,15 @@ export class WorkspaceViews implements WorkspaceViewsController {
 				note,
 				backlinks,
 				references,
-				diagrams: this.all('diagrams').filter(
-					(diagram) => diagram.sourceNoteId === noteId && !diagram.archivedAt
+				diagrams: this.drawioEmbeds.noteDiagrams(
+					this.all('diagrams').filter(
+						(diagram) => diagram.sourceNoteId === noteId && !diagram.archivedAt
+					),
+					this.noteEmbeds
+						.embeds(note.document)
+						.flatMap((embed) =>
+							embed.kind === 'drawio' ? [this.drawioEmbed(note.projectId, embed.diagramId)] : []
+						)
 				),
 				todos: this.todos({ noteId }),
 				pendingSuggestions,

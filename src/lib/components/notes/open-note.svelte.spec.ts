@@ -51,7 +51,8 @@ const openNote = (document: ProseMirrorDocument) =>
 		onconvertMermaid: async () => {
 			throw new Error('Not used by this test');
 		},
-		onrejectDrawio: async () => undefined
+		onrejectDrawio: async () => undefined,
+		resolveDrawio: () => ({ kind: 'unavailable' })
 	});
 
 /** `EditorContent` mounts the view an effect later than the first render. */

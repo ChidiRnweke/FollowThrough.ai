@@ -10,4 +10,14 @@ describe('Sanitized SVG preview rendering', () => {
 		});
 		await expect.element(screen.getByRole('img', { name: 'Architecture preview' })).toBeVisible();
 	});
+
+	it('says so when the stored SVG cannot be drawn', async () => {
+		const screen = await render(SafeSvgPreview, {
+			svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>Architecture',
+			alt: 'Architecture preview'
+		});
+		await expect
+			.element(screen.getByRole('status'))
+			.toHaveTextContent('This preview could not be drawn.');
+	});
 });

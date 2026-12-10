@@ -9,7 +9,9 @@ import {
 	memoryEntryBuilder,
 	noteBuilder,
 	testActor,
-	testNow
+	testNow,
+	madeFromNote,
+	madeInStudio
 } from '$lib/testing/workspace/fixtures/domain-builders';
 
 const indexedChunks = async (content: string, targetTokens: number, overlapTokens: number) => {
@@ -160,7 +162,7 @@ describe('Search indexing invariants', () => {
 describe('Diagram indexing invariants', () => {
 	it('stores diagram text as a diagram-scoped search document', async () => {
 		const repository = new InMemorySearchRepository(testActor());
-		const diagram = diagramBuilder();
+		const diagram = diagramBuilder(madeFromNote());
 		await createContentIndex(repository, 'test-embedding', undefined, true).indexDiagram(diagram, {
 			kind: 'note',
 			title: noteBuilder().title
@@ -176,7 +178,7 @@ describe('Diagram indexing invariants', () => {
 	it('indexes no chunks for a diagram that is in the trash', async () => {
 		const repository = new InMemorySearchRepository(testActor());
 		const indexer = createContentIndex(repository, 'test-embedding', undefined, true);
-		const diagram = diagramBuilder();
+		const diagram = diagramBuilder(madeFromNote());
 		await indexer.indexDiagram(diagram, { kind: 'note', title: noteBuilder().title });
 		await indexer.indexDiagram({ ...diagram, archivedAt: testNow }, { kind: 'standalone' });
 		expect(repository.documents).toHaveLength(0);
@@ -187,7 +189,7 @@ describe('Diagram indexing invariants', () => {
 		const note = noteBuilder({ plainText: 'note content' });
 		await createContentIndex(repository, 'test-embedding', undefined, true).indexNote(note);
 		const indexer = createContentIndex(repository, 'test-embedding', undefined, true);
-		const diagram = diagramBuilder();
+		const diagram = diagramBuilder(madeFromNote());
 		await indexer.indexDiagram(diagram, { kind: 'note', title: noteBuilder().title });
 		await indexer.indexDiagram(
 			{ ...diagram, searchableText: 'revised diagram' },
@@ -201,7 +203,7 @@ describe('Diagram indexing invariants', () => {
 		const note = noteBuilder({ plainText: 'note content' });
 		await createContentIndex(repository, 'test-embedding', undefined, true).indexNote(note);
 		const indexer = createContentIndex(repository, 'test-embedding', undefined, true);
-		const diagram = diagramBuilder();
+		const diagram = diagramBuilder(madeFromNote());
 		await indexer.indexDiagram(diagram, { kind: 'note', title: noteBuilder().title });
 		await indexer.indexDiagram({ ...diagram, searchableText: '' }, { kind: 'standalone' });
 		expect(repository.documents.map((item) => item.document.content)).toEqual(['note content']);
@@ -212,7 +214,7 @@ describe('Diagram indexing invariants', () => {
 	it('indexes a diagram that has no source note', async () => {
 		const repository = new InMemorySearchRepository(testActor());
 		const indexer = createContentIndex(repository, 'test-embedding', undefined, true);
-		const diagram = diagramBuilder({ sourceNoteId: undefined, title: 'Delivery pipeline' });
+		const diagram = diagramBuilder(madeInStudio, { title: 'Delivery pipeline' });
 		await indexer.indexDiagram(diagram, { kind: 'standalone' });
 		expect(repository.documents[0]?.document.projectId).toBe(diagram.projectId);
 	});
@@ -223,7 +225,7 @@ describe('Diagram indexing invariants', () => {
 	it('titles an untitled note-less diagram rather than indexing it blank', async () => {
 		const repository = new InMemorySearchRepository(testActor());
 		const indexer = createContentIndex(repository, 'test-embedding', undefined, true);
-		await indexer.indexDiagram(diagramBuilder({ sourceNoteId: undefined, title: undefined }), {
+		await indexer.indexDiagram(diagramBuilder(madeInStudio, { title: undefined }), {
 			kind: 'standalone'
 		});
 		expect(repository.documents[0]?.document.sourceTitle).toBe('Diagram: Untitled diagram');

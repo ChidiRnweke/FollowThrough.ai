@@ -18,7 +18,8 @@ const renderNote = async () => {
 		onconvertMermaid: async () => {
 			throw new Error('Not used by this test');
 		},
-		onrejectDrawio: async () => undefined
+		onrejectDrawio: async () => undefined,
+		resolveDrawio: () => ({ kind: 'unavailable' })
 	});
 	await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 	const editor = screen.component.getEditor();

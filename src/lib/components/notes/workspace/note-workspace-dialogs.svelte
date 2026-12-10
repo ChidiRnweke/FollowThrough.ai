@@ -2,7 +2,7 @@
 	import type { DiagramSuggestion } from '$lib/models/suggestions';
 
 	import type { WriteConflictView } from '$lib/models/outbox';
-	import type { Diagram } from '$lib/models/diagrams';
+	import type { Diagram, DrawioEmbedResolution } from '$lib/models/diagrams';
 	import type { Note, NoteRevision, NoteRevisionId, NoteRevisionSummary } from '$lib/models/notes';
 	import type { PerNoteEditorSlot } from '../editor-context';
 	import { DrawioReviewDialog } from '$lib/components/diagrams';
@@ -25,6 +25,7 @@
 		reviewingSuggestion,
 		perNote,
 		diagrams,
+		resolveDrawio,
 		onUseRemote,
 		onKeepLocal,
 		onAcceptDrawio,
@@ -43,8 +44,10 @@
 		conflictRecord?: WriteConflictView<Note>;
 		reviewingSuggestion: DiagramSuggestion | null;
 		perNote?: PerNoteEditorSlot;
-		/** Passed through so the history panes render draw.io blocks as they look in the note. */
+		/** The note's diagrams, whose published previews an export of the note embeds. */
 		diagrams?: readonly Diagram[];
+		/** Which diagram each draw.io block shows, so the history panes draw them as the note does. */
+		resolveDrawio: (reference: string) => DrawioEmbedResolution;
 		onUseRemote: () => Promise<void>;
 		onKeepLocal: () => Promise<void>;
 		onAcceptDrawio: (output: { readonly xml: string; readonly svg: string }) => Promise<void>;
@@ -61,7 +64,7 @@
 	selected={historySelected}
 	readState={historyReadState}
 	{perNote}
-	{diagrams}
+	{resolveDrawio}
 	noteId={note.id}
 	onselect={onSelectRevision}
 	onrestore={onRestoreRevision}

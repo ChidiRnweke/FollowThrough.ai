@@ -10,6 +10,8 @@ import type { IWidgetExportService } from '$lib/services/widgets/export-blocks';
 import type { IWidgetSourceService } from '$lib/services/widgets/sources';
 import type { WorkspaceCommandRules } from '$lib/services/workspace/commands';
 import type { IWidgetEvaluationService } from '$lib/services/widgets/edits';
+import type { DrawioEmbedRules } from '$lib/services/diagrams/embeds';
+import type { DiagramLookup } from '$lib/server/services/diagrams/library';
 
 import type { Todo, TodoListFilter } from '$lib/models/todos';
 import type { Widget, WidgetExport, WidgetId, WidgetSourceRows } from '$lib/models/widgets';
@@ -35,7 +37,7 @@ import type {
 	TemplateId
 } from '$lib/models/deliverables';
 import { type ExportInput, type PreparedExport } from '$lib/models/deliverables';
-import type { Diagram, DiagramId } from '$lib/models/diagrams';
+import type { DiagramId } from '$lib/models/diagrams';
 import type { ActorContext } from '$lib/models/identity';
 import type { Note, NoteId, NoteSummary } from '$lib/models/notes';
 import type { ProjectId, ProjectTemplate, TemplateUpload } from '$lib/models/projects';
@@ -175,7 +177,9 @@ export interface DeliverablesDependencies {
 	noteLister: {
 		list(projectId?: ProjectId): Promise<readonly NoteSummary[]>;
 	};
-	diagramReader: { get(id: DiagramId): Promise<Diagram> };
+	diagramReader: DiagramLookup;
+	/** Which diagram a draw.io embed shows; the note's editor and its preview use the same rule. */
+	drawioEmbeds: DrawioEmbedRules;
 	diagramRenderer: DiagramRasterization;
 	readonly mermaidThemes: MermaidThemeRules;
 	readonly widgetExports: IWidgetExportService;
@@ -371,17 +375,19 @@ export class Deliverables implements DeliverablesController {
 					const key = createHash('sha256').update(reference.source, 'utf8').digest('hex');
 					if (!input.diagramPngs?.[key]) pendingDiagrams.set(key, { ...reference, key });
 				} else {
-					const diagram = await this.dependencies.diagramReader.get(
-						reference.diagramId as DiagramId
+					const embedded = this.dependencies.drawioEmbeds.resolve(
+						note.projectId,
+						await this.dependencies.diagramReader.find(reference.diagramId as DiagramId)
 					);
-					if (
-						diagram.projectId !== note.projectId ||
-						diagram.kind !== 'drawio' ||
-						diagram.archivedAt
-					)
+					if (embedded.kind === 'unavailable')
 						throw new ValidationError(
 							'An exported draw.io diagram is unavailable in the source note’s project'
 						);
+					if (embedded.kind === 'trashed')
+						throw new ValidationError(
+							'An exported draw.io diagram is in the trash; restore it or remove it from the note'
+						);
+					const { diagram } = embedded;
 					if (diagram.currentRevision !== diagram.publishedRevision)
 						throw new ValidationError(
 							'Publish the current draw.io diagram before exporting it; its preview is out of date'

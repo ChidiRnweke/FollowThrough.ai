@@ -12,13 +12,17 @@ import {
 	DiagramDeletion,
 	deleteDiagramBackward
 } from '$lib/components/edra/commands/DiagramDeletion';
-import type { DateTime } from '$lib/models/workspace';
-import type { DiagramId } from '$lib/models/diagrams';
+import type { DiagramId, DrawioEmbedResolution } from '$lib/models/diagrams';
+import {
+	drawioDiagramBuilder,
+	madeInStudio
+} from '$lib/testing/workspace/fixtures/domain-builders';
 import type { NoteId, ProseMirrorDocument } from '$lib/models/notes';
 import type { ProjectId } from '$lib/models/projects';
 
 const PROJECT_ID = '00000000-0000-4000-8000-000000000004' as ProjectId;
-import type { UserId } from '$lib/models/identity';
+/** These tests are about editing, not about which diagram an embed shows. */
+const notResolved = (): DrawioEmbedResolution => ({ kind: 'unavailable' });
 
 const MermaidNode = Node.create({
 	name: 'mermaid',
@@ -314,27 +318,10 @@ describe('Note editor keyboard integration', () => {
 					throw new Error('Not used by this test');
 				},
 				onrejectDrawio: async () => undefined,
-				diagrams:
-					type === 'drawio'
-						? [
-								{
-									id: '00000000-0000-4000-8000-000000000001' as DiagramId,
-									userId: '00000000-0000-4000-8000-000000000003' as UserId,
-									projectId: '00000000-0000-4000-8000-000000000004' as ProjectId,
-									sourceNoteId: '00000000-0000-4000-8000-000000000002' as NoteId,
-									kind: 'drawio',
-									title: 'Architecture',
-									source: '<mxfile/>',
-									renderedSvg: '<svg xmlns="http://www.w3.org/2000/svg"/>',
-									searchableText: 'Architecture',
-									currentRevision: 1,
-									publishedRevision: 1,
-									publishedAt: '1970-01-01T00:00:00.000Z' as DateTime,
-									createdAt: '1970-01-01T00:00:00.000Z' as DateTime,
-									updatedAt: '1970-01-01T00:00:00.000Z' as DateTime
-								}
-							]
-						: []
+				resolveDrawio: (reference) => ({
+					kind: 'resolved',
+					diagram: drawioDiagramBuilder(madeInStudio, { id: reference as DiagramId })
+				})
 			});
 			screen.component.focusEnd();
 			await userEvent.keyboard('{Backspace}');
@@ -376,7 +363,8 @@ describe('Agent-updated block shimmer', () => {
 			onconvertMermaid: async () => {
 				throw new Error('Not used by this test');
 			},
-			onrejectDrawio: async () => undefined
+			onrejectDrawio: async () => undefined,
+			resolveDrawio: notResolved
 		});
 		// Let the editor's view settle into the document (EditorContent mounts it
 		// after first render) so the shimmer targets the element the user sees.
@@ -437,7 +425,8 @@ describe('Agent-updated block shimmer', () => {
 			onconvertMermaid: async () => {
 				throw new Error('Not used by this test');
 			},
-			onrejectDrawio: async () => undefined
+			onrejectDrawio: async () => undefined,
+			resolveDrawio: notResolved
 		});
 		await new Promise((resolve) =>
 			requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))
@@ -473,7 +462,8 @@ describe('Agent-updated block shimmer', () => {
 			onconvertMermaid: async () => {
 				throw new Error('Not used by this test');
 			},
-			onrejectDrawio: async () => undefined
+			onrejectDrawio: async () => undefined,
+			resolveDrawio: notResolved
 		});
 		screen.component.replaceDocument(after, before);
 		// A selection change is the first transaction after any real adoption: the workspace
@@ -508,7 +498,8 @@ describe('Agent-updated block shimmer', () => {
 			onconvertMermaid: async () => {
 				throw new Error('Not used by this test');
 			},
-			onrejectDrawio: async () => undefined
+			onrejectDrawio: async () => undefined,
+			resolveDrawio: notResolved
 		});
 		screen.component.replaceDocument(after);
 		await new Promise((resolve) =>
@@ -536,6 +527,7 @@ describe('Diagram insert point tracking', () => {
 				throw new Error('Not used by this test');
 			},
 			onrejectDrawio: async () => undefined,
+			resolveDrawio: notResolved,
 			...props
 		});
 		return screen;
@@ -602,6 +594,7 @@ describe('Deselect on editor blur', () => {
 				throw new Error('Not used by this test');
 			},
 			onrejectDrawio: async () => undefined,
+			resolveDrawio: notResolved,
 			...props
 		});
 
