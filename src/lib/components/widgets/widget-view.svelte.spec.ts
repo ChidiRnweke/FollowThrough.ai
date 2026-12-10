@@ -37,6 +37,16 @@ describe('Widget view', () => {
 		});
 		await expect.element(screen.getByRole('checkbox').first()).toBeDisabled();
 	});
+	it('offers Change with agent beside a part it cannot show, where the widget can change', async () => {
+		const screen = await render(WidgetView, {
+			sources: noSources,
+			onChange: async () => ({ kind: 'staged' }),
+			widget: widgetBuilder({
+				layout: { root: 'gone', elements: { gone: { type: 'Gauge', props: {}, children: [] } } }
+			})
+		});
+		await expect.element(screen.getByRole('button', { name: 'Change with agent' })).toBeVisible();
+	});
 	it('names an element the catalog no longer has instead of dropping it', async () => {
 		const screen = await render(WidgetView, {
 			sources: noSources,
