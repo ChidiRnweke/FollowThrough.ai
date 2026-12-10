@@ -10,6 +10,7 @@ import { AUTHORING_BUILDS, AUTHORING_EDITS } from './authoring';
 import {
 	everyTopicGuide,
 	fixedTopicGuide,
+	literalTopicsGuide,
 	memberSyntaxGuide,
 	numericKeyGuide,
 	staleOptionGuide,
@@ -25,7 +26,13 @@ import {
 	tidewaterReleases,
 	werkplaatsGids
 } from './guide-content';
-import { guideNote, guideReference, type GuideContent, type GuideTopic } from './guides';
+import {
+	browseEveryTopic,
+	guideNote,
+	guideReference,
+	type GuideContent,
+	type GuideTopic
+} from './guides';
 
 const editing = createWidgetEditingController();
 const noRecords: WidgetSourceRecords = {
@@ -134,7 +141,7 @@ const describedGuide: WidgetDraft = {
 
 describe('a guide whose purpose is its card description', () => {
 	it('is passed, because a person sees the description', () => {
-		expect(findings(describedGuide, probeOf('widget-guide-handbook'))).toEqual([]);
+		expect(findings(describedGuide, browseEveryTopic(kestrelHandbook.topics))).toEqual([]);
 	});
 });
 
@@ -164,6 +171,7 @@ describe('the guide probe on guides the write path accepts and a person sees bro
 		['a choice that drives nothing', fixedTopicGuide],
 		['a record removed under a kept option', staleOptionGuide],
 		['every topic at once', everyTopicGuide],
+		['every topic copied into the layout', literalTopicsGuide],
 		['years kept as numbers', numericKeyGuide],
 		['options translated away from the note', translatedOptionsGuide]
 	])('saves the guide with %s', (_name, draft) => {
@@ -191,6 +199,18 @@ describe('the guide probe on guides the write path accepts and a person sees bro
 	it('fails a guide that shows every topic and offers nothing to pick', () => {
 		expect(firstFinding(everyTopicGuide, probeOf('widget-guide-handbook'))).toMatch(
 			/^step 1 \(pick .*Warranty claims.*\): nothing offers .* to pick; choices: none$/
+		);
+	});
+
+	it('fails a guide with no step count at the first count the request asked for', () => {
+		expect(firstFinding(guideReference(kestrelHandbook), probeOf('widget-guide-handbook'))).toMatch(
+			/^step \d+ \(read .* ≈ 6\): .* should read about 6; it reads "Check the order date/
+		);
+	});
+
+	it('fails a guide that copied its topics into the layout when the data changes', () => {
+		expect(firstFinding(literalTopicsGuide, probeOf('widget-guide-handbook'))).toMatch(
+			/^step \d+ \(see \/Probewater\/i\): nothing shows \/Probewater\/i$/
 		);
 	});
 

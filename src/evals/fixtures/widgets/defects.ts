@@ -12,6 +12,8 @@ import { guideReference } from './guides';
  */
 
 const kestrel = guideReference(kestrelHandbook);
+const kestrelPicker = kestrel.layout.elements.picker;
+if (!kestrelPicker) throw new Error('The guide reference picks its topic with a "picker" element');
 
 const mapReads = (
 	draft: WidgetDraft,
@@ -205,3 +207,57 @@ export const markdownLabelGuide = withText(
 	'boundaryText',
 	'**Boundary:** ${/derived/topic/boundary}'
 );
+
+/**
+ * Seen live: every topic copied into the layout, one section per topic behind a `visible`
+ * condition, with only the step tables read from the data. It browses correctly; it ignores a
+ * request to keep the topics in the data, so editing a purpose there changes nothing on screen.
+ */
+export const literalTopicsGuide: WidgetDraft = {
+	title: kestrel.title,
+	layout: {
+		root: 'guide',
+		elements: {
+			guide: {
+				type: 'Stack',
+				props: {},
+				children: ['picker', ...kestrelHandbook.topics.map((topic) => `${topic.id}-view`)]
+			},
+			picker: kestrelPicker,
+			...Object.fromEntries(
+				kestrelHandbook.topics.flatMap((topic, index): [string, WidgetElement][] => [
+					[
+						`${topic.id}-view`,
+						{
+							type: 'Card',
+							props: { title: topic.name, description: topic.purpose },
+							children: [`${topic.id}-count`, `${topic.id}-steps`, `${topic.id}-boundary`],
+							visible: { $state: '/focus', eq: topic.id }
+						}
+					],
+					[
+						`${topic.id}-count`,
+						{ type: 'Metric', props: { label: 'Steps', value: topic.rows.length }, children: [] }
+					],
+					[
+						`${topic.id}-steps`,
+						{
+							type: 'Table',
+							props: {
+								columns: [
+									{ key: 'step', label: 'Step' },
+									{ key: 'owner', label: 'Owner' },
+									{ key: 'timing', label: 'Timing' }
+								],
+								rows: { $state: `/topics/${index}/rows` }
+							},
+							children: []
+						}
+					],
+					[`${topic.id}-boundary`, { type: 'Text', props: { text: topic.boundary }, children: [] }]
+				])
+			)
+		}
+	},
+	data: kestrel.data
+};

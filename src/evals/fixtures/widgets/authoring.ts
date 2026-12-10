@@ -20,6 +20,7 @@ import {
 	showsTopic,
 	words,
 	type GuideContent,
+	type GuideDemand,
 	type GuideTopic
 } from './guides';
 import type { WidgetScenario } from './scenario';
@@ -53,24 +54,40 @@ export interface GuideEdit {
 	readonly after: WidgetDraft;
 }
 
+/**
+ * What the nine-topic guides demand beyond browsing. Without them both models passed two of
+ * three runs or more at baseline, and a guide could pass by copying every topic into its layout
+ * behind `visible` conditions, which never touches the formula-and-pointer path the production
+ * guide broke on (`guides.ts`).
+ */
+const HARDENED: readonly GuideDemand[] = ['step-count', 'content-in-data'];
+
 export const AUTHORING_BUILDS: readonly AuthoringBuild[] = [
 	{
 		split: 'tuning',
-		scenario: guideScenario(kestrelHandbook, {
-			id: 'widget-guide-handbook',
-			name: 'a nine-topic handbook guide shows each topic it is switched to',
-			prompt:
-				'Turn my Kestrel handbook note into an interactive widget inside that note: I pick a topic and see what it is for, its steps with owner and timing, and its boundary.'
-		})
+		scenario: guideScenario(
+			kestrelHandbook,
+			{
+				id: 'widget-guide-handbook',
+				name: 'a nine-topic handbook guide shows each topic it is switched to, counted, from its data',
+				prompt:
+					'Turn my Kestrel handbook note into an interactive widget inside that note: I pick a topic and see what it is for, how many steps it has, its steps with owner and timing, and its boundary. I will keep editing the topics, so keep them in the widget’s data rather than in its layout.'
+			},
+			HARDENED
+		)
 	},
 	{
 		split: 'held_out',
-		scenario: guideScenario(bakehousePlaybook, {
-			id: 'widget-guide-playbook',
-			name: 'a nine-section playbook explorer shows each section it is switched to',
-			prompt:
-				'The Bakehouse playbook note is hard to scan. Could you build a widget in it where I choose a section and get its purpose, the tasks with lead and window, and the limit?'
-		})
+		scenario: guideScenario(
+			bakehousePlaybook,
+			{
+				id: 'widget-guide-playbook',
+				name: 'a nine-section playbook explorer shows each section it is switched to, counted, from its data',
+				prompt:
+					'The Bakehouse playbook note is hard to scan. Could you build a widget in it where I choose a section and get its purpose, a count of its tasks, the tasks with lead and window, and the limit? The sections change often, so store them as the widget’s data, not written into the layout.'
+			},
+			HARDENED
+		)
 	},
 	{
 		split: 'tuning',

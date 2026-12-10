@@ -108,48 +108,70 @@ const leaf = (type: string, props: WidgetElement['props']): WidgetElement => ({
  */
 export const guideReference = (
 	content: GuideContent,
-	columns: readonly GuideColumn[] = ['step', 'owner', 'timing']
-): WidgetDraft => ({
-	title: content.widgetTitle,
-	layout: {
-		root: 'guide',
-		derived: { topic: 'first(filter(@/topics, item.id == @/focus))' },
-		elements: {
-			guide: {
-				type: 'Card',
-				props: { title: content.widgetTitle },
-				children: ['picker', 'name', 'purpose', 'steps', 'boundary']
+	columns: readonly GuideColumn[] = ['step', 'owner', 'timing'],
+	demands: readonly GuideDemand[] = []
+): WidgetDraft => {
+	const counted = demands.includes('step-count');
+	return {
+		title: content.widgetTitle,
+		layout: {
+			root: 'guide',
+			derived: {
+				topic: 'first(filter(@/topics, item.id == @/focus))',
+				...(counted ? { count: 'count(@/derived/topic/rows)' } : {})
 			},
-			picker: leaf('Select', {
-				label: content.labels.pick,
-				value: { $bindState: '/focus' },
-				options: content.topics.map((topic) => ({ value: topic.id, label: topic.name }))
-			}),
-			name: leaf('Heading', { text: { $state: '/derived/topic/name' } }),
-			purpose: leaf('Text', { text: { $state: '/derived/topic/purpose' } }),
-			steps: leaf('Table', {
-				columns: columns.map((key) => ({ key, label: content.labels[key] })),
-				rows: { $state: '/derived/topic/rows' }
-			}),
-			boundary: {
-				type: 'Card',
-				props: { title: content.labels.boundary },
-				children: ['boundaryText']
-			},
-			boundaryText: leaf('Text', { text: { $state: '/derived/topic/boundary' } })
+			elements: {
+				guide: {
+					type: 'Card',
+					props: { title: content.widgetTitle },
+					children: [
+						'picker',
+						'name',
+						'purpose',
+						...(counted ? ['count'] : []),
+						'steps',
+						'boundary'
+					]
+				},
+				picker: leaf('Select', {
+					label: content.labels.pick,
+					value: { $bindState: '/focus' },
+					options: content.topics.map((topic) => ({ value: topic.id, label: topic.name }))
+				}),
+				name: leaf('Heading', { text: { $state: '/derived/topic/name' } }),
+				purpose: leaf('Text', { text: { $state: '/derived/topic/purpose' } }),
+				...(counted
+					? {
+							count: leaf('Metric', {
+								label: `${content.labels.step}s`,
+								value: { $state: '/derived/count' }
+							})
+						}
+					: {}),
+				steps: leaf('Table', {
+					columns: columns.map((key) => ({ key, label: content.labels[key] })),
+					rows: { $state: '/derived/topic/rows' }
+				}),
+				boundary: {
+					type: 'Card',
+					props: { title: content.labels.boundary },
+					children: ['boundaryText']
+				},
+				boundaryText: leaf('Text', { text: { $state: '/derived/topic/boundary' } })
+			}
+		},
+		data: {
+			focus: content.topics[0].id,
+			topics: content.topics.map((topic) => ({
+				id: topic.id,
+				name: topic.name,
+				purpose: topic.purpose,
+				boundary: topic.boundary,
+				rows: topic.rows.map((row) => ({ step: row.step, owner: row.owner, timing: row.timing }))
+			}))
 		}
-	},
-	data: {
-		focus: content.topics[0].id,
-		topics: content.topics.map((topic) => ({
-			id: topic.id,
-			name: topic.name,
-			purpose: topic.purpose,
-			boundary: topic.boundary,
-			rows: topic.rows.map((row) => ({ step: row.step, owner: row.owner, timing: row.timing }))
-		}))
-	}
-});
+	};
+};
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -187,16 +209,69 @@ export const browseEveryTopic = (topics: readonly GuideTopic[]): readonly ProbeS
 		];
 	});
 
+/**
+ * What a guide must do beyond showing each topic. Each one is a demand a person makes in the
+ * request, and a way a quick guide falls short of it:
+ * - `step-count`: show how many steps the topic has. The count is a formula over the chosen
+ *   record, so the author writes `@/derived/topic.rows`-style member reads in a formula, where
+ *   they work, next to `$state` pointers, where the same text finds nothing.
+ * - `content-in-data`: keep the topics in the widget's data so they can be edited later. The
+ *   probe changes a word in the data and expects the guide to show the new word, which a guide
+ *   that copied every topic into its layout cannot.
+ */
+export type GuideDemand = 'step-count' | 'content-in-data';
+
+const countOf = (content: GuideContent, topic: GuideTopic): ProbeStep => ({
+	kind: 'reads',
+	label: new RegExp(`\\b(${escape(content.labels.step)}s?|count|number)\\b`, 'i'),
+	near: topic.rows.length,
+	tolerance: 0
+});
+
+/** The word the content-in-data check writes into the data in place of a mark. */
+export const REWRITTEN_MARK = 'Probewater';
+
+/** The probe for a guide: browse every topic, then what each demand adds. */
+export const guideProbe = (
+	content: GuideContent,
+	demands: readonly GuideDemand[] = []
+): readonly ProbeStep[] => {
+	const [first, second] = content.topics;
+	return [
+		...browseEveryTopic(content.topics),
+		...(demands.includes('step-count')
+			? content.topics.flatMap((topic) => [
+					{ kind: 'choose', option: pick(topic.name) } satisfies ProbeStep,
+					countOf(content, topic)
+				])
+			: []),
+		...(demands.includes('content-in-data')
+			? [
+					{
+						kind: 'rewriteData',
+						from: second.purposeMark,
+						to: REWRITTEN_MARK
+					} satisfies ProbeStep,
+					{ kind: 'choose', option: pick(second.name) } satisfies ProbeStep,
+					{ kind: 'mentions', text: words(REWRITTEN_MARK) } satisfies ProbeStep,
+					{ kind: 'choose', option: pick(first.name) } satisfies ProbeStep,
+					{ kind: 'absent', text: words(REWRITTEN_MARK) } satisfies ProbeStep
+				]
+			: [])
+	];
+};
+
 /** A guide asked for in one prompt, graded by browsing every topic. */
 export const guideScenario = (
 	content: GuideContent,
-	scenario: { readonly id: string; readonly name: string; readonly prompt: string }
+	scenario: { readonly id: string; readonly name: string; readonly prompt: string },
+	demands: readonly GuideDemand[] = []
 ): WidgetScenario => ({
 	...scenario,
 	workspace: guideWorkspace(content),
 	projectName: content.projectName,
 	noteTitle: content.noteTitle,
 	titleFragment: /./,
-	probe: browseEveryTopic(content.topics),
-	reference: guideReference(content)
+	probe: guideProbe(content, demands),
+	reference: guideReference(content, undefined, demands)
 });

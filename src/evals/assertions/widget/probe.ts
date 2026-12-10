@@ -58,6 +58,12 @@ export type ProbeStep =
 	  }
 	/** Change the project's todos, as work done elsewhere in the app would. */
 	| { readonly kind: 'addTodo'; readonly todo: ProbeTodo }
+	/**
+	 * Change words in the widget's data, wherever they are, as an edit to the data would. A
+	 * widget asked to keep its content in the data shows the new words; one that copied the
+	 * content into its layout still shows the old ones.
+	 */
+	| { readonly kind: 'rewriteData'; readonly from: string; readonly to: string }
 	/** A labelled value reads as a number within `tolerance` (relative) of `near`. */
 	| {
 			readonly kind: 'reads';
@@ -675,6 +681,31 @@ const choose = (
 			};
 };
 
+const rewritten = (value: JsonValue, from: string, to: string): JsonValue =>
+	typeof value === 'string'
+		? value.replaceAll(from, to)
+		: Array.isArray(value)
+			? value.map((entry) => rewritten(entry, from, to))
+			: isJsonObject(value)
+				? Object.fromEntries(
+						Object.entries(value).map(([key, entry]) => [key, rewritten(entry, from, to)])
+					)
+				: value;
+
+const rewriteData = (
+	state: ProbeState,
+	step: Extract<ProbeStep, { kind: 'rewriteData' }>
+): StepOutcome =>
+	JSON.stringify(state.data).includes(step.from)
+		? {
+				kind: 'applied',
+				state: { ...state, data: asData(rewritten(state.data, step.from, step.to)) }
+			}
+		: {
+				kind: 'failure',
+				explanation: `the data does not hold "${step.from}"; the widget keeps that content in its layout`
+			};
+
 /** Where a field writes: a checkbox binds `checked`, every other input binds `value`. */
 const fieldPointer = (element: WidgetElement): string | undefined =>
 	element.type === 'Checkbox' ? bound(element.props.checked) : bound(element.props.value);
@@ -814,6 +845,8 @@ const act = (widget: Widget, state: ProbeState, step: ProbeStep): StepOutcome =>
 			return addTodo(state, step.todo);
 		case 'choose':
 			return choose(widget, state, step);
+		case 'rewriteData':
+			return rewriteData(state, step);
 		default:
 			return { kind: 'checked' };
 	}
@@ -841,6 +874,8 @@ const describeStep = (step: ProbeStep): string => {
 			return `see ${step.text}`;
 		case 'choose':
 			return `pick ${step.option}`;
+		case 'rewriteData':
+			return `change "${step.from}" to "${step.to}" in the data`;
 		case 'noChoice':
 			return `find no pick ${step.option}`;
 		case 'absent':
