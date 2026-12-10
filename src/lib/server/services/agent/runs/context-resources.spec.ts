@@ -6,7 +6,8 @@ import { attachmentViewBuilder } from '$lib/testing/attachments/fixtures/views';
 import {
 	diagramBuilder,
 	projectBuilder,
-	runAgentInputBuilder
+	runAgentInputBuilder,
+	madeFromNote
 } from '$lib/testing/workspace/fixtures/domain-builders';
 import type { DrawioDiagram } from '$lib/models/diagrams';
 
@@ -20,7 +21,7 @@ const formatted = (resource: AttachedResource) =>
 	}).contextResources[0];
 
 const drawio = (): DrawioDiagram => ({
-	...diagramBuilder(),
+	...diagramBuilder(madeFromNote()),
 	kind: 'drawio',
 	source: '<mxfile><diagram><mxGraphModel/></diagram></mxfile>',
 	searchableText: 'Gateway Billing',
@@ -58,7 +59,7 @@ describe('Attached resource context', () => {
 
 	it('inlines a Mermaid diagram as its source', () => {
 		expect(
-			formatted({ kind: 'diagram', diagram: diagramBuilder(), filePath: '/d.mmd' })
+			formatted({ kind: 'diagram', diagram: diagramBuilder(madeFromNote()), filePath: '/d.mmd' })
 		).toMatchObject({ text: { inclusion: 'inline', text: 'flowchart LR\nA --> B' } });
 	});
 

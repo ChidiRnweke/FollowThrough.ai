@@ -13,7 +13,8 @@ import {
 	diagramBuilder,
 	testActor,
 	testConversationId,
-	testProjectId
+	testProjectId,
+	madeFromNote
 } from '$lib/testing/workspace/fixtures/domain-builders';
 
 /** Seeded rows belong to `testActor()`; `viewer` is the account the files are read as. */
@@ -53,7 +54,7 @@ it('rejects a note mounted under a different project', async () => {
 });
 it('does not read another actor’s diagram source', async () => {
 	const { diagrams, files } = setup(testActor(2));
-	const diagram = diagramBuilder();
+	const diagram = diagramBuilder(madeFromNote());
 	diagrams.diagrams = [diagram];
 	expect(
 		await files.sed(`/projects/${diagram.projectId}/diagrams/${diagram.id}.mmd`, wholeFile)

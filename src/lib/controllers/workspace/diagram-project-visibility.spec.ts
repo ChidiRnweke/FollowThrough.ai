@@ -8,9 +8,10 @@ const { workspaceResourceKey } = new WorkspaceCommandRulesService();
 import {
 	projectBuilder,
 	diagramBuilder,
-	testNow
+	testNow,
+	madeFromNote
 } from '$lib/testing/workspace/fixtures/domain-builders';
-const diagram = diagramBuilder();
+const diagram = diagramBuilder(madeFromNote());
 const setup = (archived: boolean) => {
 	const records: WorkspaceRecord[] = [
 		{ type: 'projects', value: projectBuilder(archived ? { archivedAt: testNow } : {}) },
