@@ -23,6 +23,12 @@ export const CONTENT_MIN_PX = 480; // 30rem
  */
 export const CONTENT_MIN_SPLIT_PX = 768; // 48rem
 
+/**
+ * A widget's own page: the widget's 640px measure plus the pane's 24px gutters. The right panel
+ * docks beside a widget only while the content keeps this much.
+ */
+export const CONTENT_MIN_WIDGET_PX = 688; // 43rem
+
 /** The icon rail, always on screen beside the panel. Mirrors `SIDEBAR_WIDTH_ICON`. */
 export const SIDEBAR_RAIL_PX = 56; // 3.5rem
 
@@ -36,4 +42,6 @@ export interface SidebarConstraints {
 	readonly panelDocked: boolean;
 	/** A second note pane is on screen. */
 	readonly splitActive: boolean;
+	/** A widget is the content in focus, so the content keeps the widget's measure. */
+	readonly widgetInFocus: boolean;
 }

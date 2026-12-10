@@ -14,19 +14,3 @@ export class IsDockedPanel extends MediaQuery {
 		super(DOCKED_PANEL_QUERY);
 	}
 }
-
-/** Non-reactive check, for one-shot decisions outside of a component. */
-export const dockedPanelFits = (): boolean =>
-	typeof window !== 'undefined' && window.matchMedia(`(${DOCKED_PANEL_QUERY})`).matches;
-
-/**
- * Width at which the chat fits beside a widget's page: a widget reads at a 640px measure, so it
- * keeps its full width next to the 384px panel from here on, where a note would not.
- */
-export const BESIDE_WIDGET_BREAKPOINT = '80rem';
-
-export class HasRoomBesideWidget extends MediaQuery {
-	constructor() {
-		super(`min-width: ${BESIDE_WIDGET_BREAKPOINT}`);
-	}
-}

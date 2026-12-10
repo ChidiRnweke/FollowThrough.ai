@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatHandoff } from '$lib/stores/agent/chat-handoff';
 import { createAskAgent, type AskAgentDependencies } from './responsive-surfaces';
-import type { ChatSurface } from '$lib/stores/shell/right-panel.svelte';
+import type { PanelSurface } from '$lib/stores/shell/right-panel.svelte';
 
 class FakeAskAgentSurface implements AskAgentDependencies {
-	chat: ChatSurface = 'docked';
+	chat: PanelSurface = 'docked';
 	opened = false;
 	staged?: ChatHandoff;
 	carried?: ChatHandoff;

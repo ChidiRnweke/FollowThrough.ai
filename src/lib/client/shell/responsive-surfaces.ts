@@ -1,13 +1,15 @@
 import { goto } from '$app/navigation';
 import type { ConversationId } from '$lib/models/agent';
 import type { TodoView } from '$lib/models/todos';
-import { dockedPanelFits } from '$lib/hooks/is-docked-panel.svelte';
 import { chatRegistry } from '$lib/stores/agent/registries/chat-registry.svelte';
 import { stageChatHandoff, type ChatHandoff } from '$lib/stores/agent/chat-handoff';
-import { rightPanel, type ChatSurface } from '$lib/stores/shell/right-panel.svelte';
+import { rightPanel, type PanelSurface } from '$lib/stores/shell/right-panel.svelte';
+
+/** Whether the right panel is docked beside the content now, as the app shell decided it. */
+const panelDocked = (): boolean => rightPanel.surface === 'docked';
 
 export function openTodoSurface(view: TodoView, returnTo: string): void {
-	if (dockedPanelFits()) {
+	if (panelDocked()) {
 		rightPanel.openTodo(view.todo.id);
 		return;
 	}
@@ -16,7 +18,7 @@ export function openTodoSurface(view: TodoView, returnTo: string): void {
 
 /** Shows one existing chat: in the docked panel when it fits, as its own page when it does not. */
 export function openConversationSurface(conversationId: ConversationId): void {
-	if (dockedPanelFits()) {
+	if (panelDocked()) {
 		rightPanel.openConversation(conversationId);
 		return;
 	}
@@ -28,7 +30,7 @@ export function openChatSurface(trigger?: HTMLElement): void {
 }
 
 export interface AskAgentDependencies {
-	readonly surface: () => ChatSurface;
+	readonly surface: () => PanelSurface;
 	readonly openChat: (trigger?: HTMLElement) => void;
 	readonly stage: (request: ChatHandoff) => void;
 	readonly handoff: (request: ChatHandoff) => void;
@@ -60,12 +62,12 @@ export const createAskAgent =
  * The branches differ only in where the panel is about to exist. Docked, it is
  * mounted already, so the prompt goes through the store. As a sheet or a page it
  * mounts afterwards, so the prompt rides sessionStorage until it does. The app
- * shell decides which (`rightPanel.chatSurface`): it docks from 96rem, and
- * beside a widget from 80rem; below that a widget opens the sheet, so the
- * widget is still there when the chat closes, and other screens open the page.
+ * shell decides which (`rightPanel.surface`) from the room the content needs;
+ * a widget that the panel does not fit beside opens the sheet, so the widget
+ * is still there when the chat closes, and other screens open the page.
  */
 export const askAgent = createAskAgent({
-	surface: () => rightPanel.chatSurface,
+	surface: () => rightPanel.surface,
 	openChat: (trigger) => rightPanel.openChat(trigger),
 	// `peek`, not `for`: staging a prompt reads the panel's session, it does not
 	// take a reference to it. The panel's own hold is what keeps it alive.
