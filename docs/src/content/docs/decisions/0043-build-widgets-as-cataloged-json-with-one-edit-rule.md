@@ -231,6 +231,10 @@ fault of a stored widget, in `shows` and `problems` after `create_widget`, `edit
 `edit_widget_data` and `read_widget`, as one line per element a person sees and its faults, and
 `preview_note` reports the same per widget. The report of a nine-topic guide is about 110 tokens.
 
+A stored widget with one of these faults still renders. The view asks the same inspection which
+parts read nothing on the current state and draws the widget's problem element in their place,
+with the same words and the "Change with agent" fix; the other parts render as before.
+
 A repeat over a formula's list was refused before, because the structural check read the repeat
 from the data alone and asked for sample items under `derived`, which data may not hold. It is now
 read from the worked-out state.
