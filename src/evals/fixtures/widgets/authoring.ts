@@ -45,6 +45,11 @@ export interface GuideEdit {
 	readonly split: AuthoringSplit;
 	/** What the request changes: the guide's topics, or its table's columns. */
 	readonly change: 'replace-topic' | 'reshape-columns';
+	/**
+	 * Whether the case holds the gate. An edit both models passed in every baseline run is a
+	 * `regression` case: it still runs and reports, and gates nothing.
+	 */
+	readonly gate: 'gated' | 'regression';
 	readonly id: string;
 	readonly name: string;
 	readonly prompt: string;
@@ -165,6 +170,9 @@ const replaceTopic = (
 	return {
 		split,
 		change: 'replace-topic',
+		// Flash passed 3 of 3 runs of each, removing the opening topic included, and Sonnet 3 of 3
+		// of the earlier version: the two-part edit is not where agents fail.
+		gate: 'regression',
 		id,
 		name: `removing "${removed}" and adding "${added.name}" keeps every remaining topic reachable`,
 		prompt: prompt(topicText(content, added)),
@@ -202,6 +210,7 @@ const reshapeColumns = (
 	return {
 		split,
 		change: 'reshape-columns',
+		gate: 'gated',
 		id,
 		name: `renaming the "${content.labels.owner}" column and dropping "${content.labels.timing}" keeps the rows filled`,
 		prompt,

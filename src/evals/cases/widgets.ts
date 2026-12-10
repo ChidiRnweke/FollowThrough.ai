@@ -343,11 +343,19 @@ function editCase(scenario: EditScenario): EvalCase {
  * choice's options are literal layout; the records are data), so either tool, or both, may be
  * right; the verdict reads only what the person then sees, and that no second widget appeared.
  */
+/**
+ * The annotation of an edit both models passed in every baseline run. It is not an archetype,
+ * so no acceptance criterion gates it: the case stays to catch a regression, and its result is
+ * reported, but it cannot hold the suite's gate (`suites/acceptance-criteria.ts`).
+ */
+const WIDGET_REGRESSION = 'widget_edit_regression';
+
 function guideEditCase(edit: GuideEdit): EvalCase {
+	const archetype = edit.gate === 'gated' ? ARCHETYPES.widgetEdit : WIDGET_REGRESSION;
 	return {
 		id: edit.id,
 		name: edit.name,
-		splits: [ARCHETYPES.widgetEdit, ARCHETYPES.widgetIntegrity, 'widget_authoring', edit.split],
+		splits: [archetype, ARCHETYPES.widgetIntegrity, 'widget_authoring', edit.split],
 		input: { prompt: edit.prompt },
 		expected: { probeSteps: edit.probe.length },
 		metadata: {
@@ -405,7 +413,7 @@ function guideEditCase(edit: GuideEdit): EvalCase {
 				edit: edited.explanation,
 				integrity: integrity.explanation
 			});
-			annotate(ARCHETYPES.widgetEdit, edited, ['applied', 'not_applied']);
+			annotate(archetype, edited, ['applied', 'not_applied']);
 			annotate(ARCHETYPES.widgetIntegrity, integrity, ['intact', 'faulty']);
 			expect(verdict.passed, verdict.explanation).toBe(true);
 		}
