@@ -8,6 +8,7 @@ import { testActor, testNow, testProjectId } from '$lib/testing/workspace/fixtur
 import { runWidgetProbe, type ProbeStep } from '../../assertions/widget/probe';
 import { widgetIntegrity } from '../../assertions/widget/readout';
 import { AUTHORING_BUILDS, AUTHORING_EDITS } from './authoring';
+import { CANDIDATE_EDITS } from './candidate-edits';
 import {
 	everyTopicGuide,
 	fixedTopicGuide,
@@ -165,20 +166,23 @@ describe.each(
 });
 
 describe('authoring edits', () => {
-	describe.each(AUTHORING_EDITS.map((edit) => [edit.id, edit] as const))('%s', (_id, edit) => {
-		it('starts from, and ends at, widgets the write path saves', () => {
-			expect([saved(edit.seeded), saved(edit.after)]).toEqual(['applied', 'applied']);
-		});
+	describe.each([...AUTHORING_EDITS, ...CANDIDATE_EDITS].map((edit) => [edit.id, edit] as const))(
+		'%s',
+		(_id, edit) => {
+			it('starts from, and ends at, widgets the write path saves', () => {
+				expect([saved(edit.seeded), saved(edit.after)]).toEqual(['applied', 'applied']);
+			});
 
-		it('is passed by the edited guide', () => {
-			expect(findings(edit.after, edit.probe)).toEqual([]);
-		});
+			it('is passed by the edited guide', () => {
+				expect(findings(edit.after, edit.probe)).toEqual([]);
+			});
 
-		// An edit probe the untouched widget passes would grade "did nothing" as a success.
-		it('is failed by the guide before the edit', () => {
-			expect(findings(edit.seeded, edit.probe)).not.toEqual([]);
-		});
-	});
+			// An edit probe the untouched widget passes would grade "did nothing" as a success.
+			it('is failed by the guide before the edit', () => {
+				expect(findings(edit.seeded, edit.probe)).not.toEqual([]);
+			});
+		}
+	);
 });
 
 /** The first finding of a probe: the step at which a person would notice the fault. */
@@ -250,5 +254,26 @@ describe('the guide probe on guides a person sees broken', () => {
 		expect(
 			firstFinding(translatedOptionsGuide, probeOf('widget-guide-dutch-note-english-request'))
 		).toMatch(/^step 1 \(pick .*Afzuiging.*\): nothing offers .* to pick; choices: "Table saw", /);
+	});
+});
+
+describe('the numeric-key picker edit', () => {
+	const edit = CANDIDATE_EDITS.find(
+		(candidate) => candidate.id === 'widget-guide-edit-year-picker'
+	);
+	if (!edit) throw new Error('The year picker candidate is missing');
+	// The trap: the picked "2023" never equals the stored 2023, so the table shows no rows. A
+	// list with no rows refuses nothing, so the write path saves it and only the probe sees it.
+	const trapped: WidgetDraft = {
+		...edit.after,
+		layout: { ...edit.after.layout, derived: { shown: 'filter(@/rows, item.key == @/picked)' } }
+	};
+
+	it('saves the trapped picker, which no write-time check can refuse', () => {
+		expect(saved(trapped)).toBe('applied');
+	});
+
+	it('fails the trapped picker when a picked year shows none of its releases', () => {
+		expect(firstFinding(trapped, edit.probe)).toBe('step 2 (see /cache/i): nothing shows /cache/i');
 	});
 });

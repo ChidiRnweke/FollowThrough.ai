@@ -43,8 +43,8 @@ export interface AuthoringBuild {
 /** An existing guide changed in one turn. `after` is a widget the edit should leave. */
 export interface GuideEdit {
 	readonly split: AuthoringSplit;
-	/** What the request changes: the guide's topics, or its table's columns. */
-	readonly change: 'replace-topic' | 'reshape-columns';
+	/** What the request changes: the guide's topics, its table's columns, or how it is picked. */
+	readonly change: 'replace-topic' | 'reshape-columns' | 'add-picker';
 	/**
 	 * Whether the case holds the gate. An edit both models passed in every baseline run is a
 	 * `regression` case: it still runs and reports, and gates nothing.

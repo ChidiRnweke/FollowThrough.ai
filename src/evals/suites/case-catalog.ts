@@ -20,7 +20,7 @@ import { multiTurnCorrectnessCases } from '../cases/multi-turn-correctness';
 import { inlineSuggestionCases } from '../cases/inline-suggestion';
 import { timeAwarenessCases, parallelExecutionCases } from '../cases/time-awareness';
 import { completionRegressionCases } from '../cases/completion';
-import { widgetAuthoringCases, widgetCases } from '../cases/widgets';
+import { widgetAuthoringCandidateCases, widgetAuthoringCases, widgetCases } from '../cases/widgets';
 
 export const EVAL_SECTIONS = {
 	'tool-retrieval': [...toolRetrievalCases, ...toolSetRetrievalCases],
@@ -45,7 +45,8 @@ export const EVAL_SECTIONS = {
 	'multi-turn-correctness': multiTurnCorrectnessCases,
 	completion: completionRegressionCases,
 	widgets: widgetCases,
-	'widget-authoring': widgetAuthoringCases
+	'widget-authoring': widgetAuthoringCases,
+	'widget-authoring-candidates': widgetAuthoringCandidateCases
 } satisfies Record<string, readonly EvalCase[]>;
 
 export type EvalSection = keyof typeof EVAL_SECTIONS;
@@ -79,7 +80,9 @@ export const EVAL_SECTION_QUESTIONS: Record<EvalSection, string> = {
 	completion: 'Production regression canaries: does the agent finish the task?',
 	widgets: 'Do the widgets the agent builds work when used?',
 	'widget-authoring':
-		'Do guides the agent builds over a note show each record, and do edits keep them working?'
+		'Do guides the agent builds over a note show each record, and do edits keep them working?',
+	'widget-authoring-candidates':
+		'Do harder guide edits, every row changed or keys that are numbers, keep each record showing?'
 };
 
 export const ALL_EVAL_CASES: readonly EvalCase[] = Object.values(EVAL_SECTIONS).flat();

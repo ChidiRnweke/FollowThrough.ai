@@ -7,6 +7,7 @@ import { testActor, testNow, testProjectId } from '$lib/testing/workspace/fixtur
 import { WidgetSourceService } from '$lib/services/widgets/sources';
 import { WIDGET_SCENARIOS } from '../../fixtures/widgets';
 import { AUTHORING_BUILDS, AUTHORING_EDITS } from '../../fixtures/widgets/authoring';
+import { CANDIDATE_EDITS } from '../../fixtures/widgets/candidate-edits';
 import {
 	fixedTopicGuide,
 	markdownLabelGuide,
@@ -66,7 +67,7 @@ describe('widget integrity on widgets that work', () => {
 
 	it.each([
 		...AUTHORING_BUILDS.map(({ scenario }) => [scenario.id, scenario.reference] as const),
-		...AUTHORING_EDITS.flatMap((edit) => [
+		...[...AUTHORING_EDITS, ...CANDIDATE_EDITS].flatMap((edit) => [
 			[`${edit.id} (before)`, edit.seeded] as const,
 			[`${edit.id} (after)`, edit.after] as const
 		])

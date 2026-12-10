@@ -20,6 +20,7 @@ import {
 } from '../assertions/widget/saved';
 import { personaWorkspace } from '../fixtures/workspaces/profile';
 import { WIDGET_SCENARIOS } from '../fixtures/widgets';
+import { CANDIDATE_EDITS } from '../fixtures/widgets/candidate-edits';
 import {
 	AUTHORING_BUILDS,
 	AUTHORING_EDITS,
@@ -730,6 +731,10 @@ export const widgetAuthoringCases: readonly EvalCase[] = [
 		mcpBuildCase(build.scenario, build.split)
 	)
 ];
+
+/** Harder guide edits, calibrated and not yet run in a baseline (`fixtures/widgets/candidate-edits.ts`). */
+export const widgetAuthoringCandidateCases: readonly EvalCase[] =
+	CANDIDATE_EDITS.map(guideEditCase);
 
 export const widgetCases: readonly EvalCase[] = [
 	...WIDGET_SCENARIOS.map((scenario) => buildCase(scenario)),
