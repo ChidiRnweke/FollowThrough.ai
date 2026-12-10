@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.12.1](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.12.0...v6.12.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **shell:** leave room under the last sidebar item ([#542](https://github.com/ChidiRnweke/FollowThrough.ai/issues/542)) ([9c1b05f](https://github.com/ChidiRnweke/FollowThrough.ai/commit/9c1b05f62b4b56459499ad70e96d0f43de17ced5))
+
 ## [6.12.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.11.0...v6.12.0) (2026-12-10)
 
 
