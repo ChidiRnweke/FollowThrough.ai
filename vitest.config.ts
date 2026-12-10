@@ -136,6 +136,8 @@ export default defineConfig({
 						// Drives real svelte-dnd-action drags against the zone geometry of the tree;
 						// dropping into folders broke silently when that geometry drifted.
 						'src/lib/components/projects/project-tree-drop.svelte.spec.ts',
+						// Measured geometry: the room under the sidebar's last row once it scrolls.
+						'src/lib/components/shell/navigation/app-sidebar.svelte.spec.ts',
 						'src/lib/controllers/notes/selection-submissions.svelte.spec.ts',
 						'src/lib/controllers/notes/diagram-submissions.svelte.spec.ts',
 						'src/lib/client/notes/action-run-storage.svelte.spec.ts',

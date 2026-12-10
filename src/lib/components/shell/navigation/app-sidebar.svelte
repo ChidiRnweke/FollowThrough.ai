@@ -356,8 +356,10 @@
 				</Button>
 			</Sidebar.Header>
 			<Sidebar.Content>
+				<!-- The list starts a `row` step under "Go to…" and ends one above the panel's
+				     edge. The end room is padding inside the scroller, so it scrolls with the tree. -->
 				<Sidebar.Group
-					class="min-h-0 flex-1 overflow-y-auto gap-y-1 py-1 data-loading:pointer-events-none"
+					class="min-h-0 flex-1 overflow-y-auto gap-y-1 pt-1 pb-row data-loading:pointer-events-none"
 					data-loading={loading || undefined}
 				>
 					<Sidebar.GroupLabel>Projects</Sidebar.GroupLabel>
