@@ -95,7 +95,9 @@ import type {
 	WorkspaceMutationCurrent,
 	WorkspaceMutationResult
 } from '$lib/models/workspace-mutations';
-import type { DiagramLister } from '$lib/server/services/diagrams/library';
+import type { DiagramLister, DiagramLookup } from '$lib/server/services/diagrams/library';
+import type { DrawioEmbedRules } from '$lib/services/diagrams/embeds';
+import type { NoteEmbedInventory } from '$lib/services/notes/embeds';
 import type { UserPreferencesReader } from '$lib/server/services/identity/user-preferences';
 import type { NoteArchiveImportPreparation } from '$lib/server/services/notes/import';
 import type { NotePatchPreparation } from '$lib/server/services/notes/patches';
@@ -297,6 +299,8 @@ export interface NotesDependencies {
 	readonly todoPresentation: TodoPresentation;
 	readonly textSearch: NoteTextSearch;
 	readonly noteReferences: NoteReferences;
+	readonly noteEmbeds: NoteEmbedInventory;
+	readonly drawioEmbeds: DrawioEmbedRules;
 	readonly sections: NoteSectionNumbering;
 	readonly noteEditingRules: NoteEditingRules;
 	readonly notePublicationRules: NotePublicationRules;
@@ -313,7 +317,7 @@ export interface NotesDependencies {
 	userPreferences: UserPreferencesReader;
 	relationshipReader: RelationshipReader;
 	referenceReader: ReferenceReader;
-	diagramLister: DiagramLister;
+	diagramReader: DiagramLister & DiagramLookup;
 	todoLister: TodoLister;
 	todoContextReader: TodoContextReader;
 	suggestionReader: SuggestionReader;
@@ -536,11 +540,12 @@ export class Notes implements NotesController {
 	) {}
 	async get(input: GetNoteViewInput): Promise<ResolvedNoteView> {
 		await this.dependencies.suggestionExpirer.expire();
-		const [note, relationships, references, diagrams, todos, pending] = await Promise.all([
-			this.dependencies.noteLibrary.get(input.noteId),
+		// First, because the diagrams a note shows are the ones its document embeds.
+		const note = await this.dependencies.noteLibrary.get(input.noteId);
+		const [relationships, references, diagrams, todos, pending] = await Promise.all([
 			this.dependencies.relationshipReader.findForNote(input.noteId),
 			this.dependencies.referenceReader.listForNote(input.noteId),
-			this.dependencies.diagramLister.listForNote(input.noteId),
+			this.noteDiagrams(note),
 			this.dependencies.todoLister.list({ noteId: input.noteId }),
 			this.dependencies.suggestionReader.listByStatus('proposed', input.noteId)
 		]);
@@ -573,6 +578,27 @@ export class Notes implements NotesController {
 			),
 			sectionNumbering
 		});
+	}
+
+	/** The diagrams made from the note and those its draw.io embeds show, under the shared rule. */
+	private async noteDiagrams(note: Note): Promise<readonly Diagram[]> {
+		const embedded = new Set(
+			this.dependencies.noteEmbeds
+				.embeds(note.document)
+				.flatMap((embed) => (embed.kind === 'drawio' ? [embed.diagramId] : []))
+		);
+		const [madeFromNote, embeds] = await Promise.all([
+			this.dependencies.diagramReader.listForNote(note.id),
+			Promise.all(
+				[...embedded].map(async (diagramId) =>
+					this.dependencies.drawioEmbeds.resolve(
+						note.projectId,
+						await this.dependencies.diagramReader.find(diagramId)
+					)
+				)
+			)
+		]);
+		return this.dependencies.drawioEmbeds.noteDiagrams(madeFromNote, embeds);
 	}
 
 	async setSectionNumbering(

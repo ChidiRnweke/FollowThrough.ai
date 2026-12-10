@@ -6,6 +6,7 @@ import {
 	type DiagramLabelPresentation
 } from '$lib/services/diagrams/labels';
 import { DiagramRuleService, type DiagramRules } from '$lib/services/diagrams/editing';
+import { DrawioEmbedRuleService, type DrawioEmbedRules } from '$lib/services/diagrams/embeds';
 import {
 	DiagramGenerationRuleService,
 	type DiagramGenerationRules
@@ -88,6 +89,8 @@ export interface DiagramsCapabilityInput {
 
 export interface DiagramsCapability {
 	readonly rules: DiagramRules;
+	/** Which diagram a note's draw.io embed shows, for every reader of a note. */
+	readonly embedRules: DrawioEmbedRules;
 	readonly diagrams: DiagramLibrary;
 	readonly mermaid: MermaidDocuments;
 	readonly drawio: DrawioDocuments;
@@ -116,6 +119,7 @@ export const createDiagramsCapability = (
 			)
 		),
 		rules: new DiagramRuleService(),
+		embedRules: new DrawioEmbedRuleService(),
 		mermaid: tracedService('MermaidDocumentService', new MermaidDocumentService()),
 		drawio: tracedService('DrawioDocumentService', new DrawioDocumentService()),
 		iconSearch: tracedService('IconifyIconSearch', new IconifyIconSearch(globalThis.fetch)),

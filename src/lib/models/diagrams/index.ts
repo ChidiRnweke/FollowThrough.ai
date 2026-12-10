@@ -135,6 +135,18 @@ export interface DrawioDiagram extends DiagramBase {
 
 export type Diagram = MermaidDiagram | DrawioDiagram;
 
+/**
+ * Which diagram a note's draw.io embed shows. The note's editor, its preview for an MCP host
+ * and its export all read an embed through this one answer, so they cannot disagree.
+ */
+export type DrawioEmbedResolution =
+	/** A draw.io diagram in the note's project. Its preview is the one its last publish stored. */
+	| { readonly kind: 'resolved'; readonly diagram: DrawioDiagram }
+	/** A draw.io diagram in the note's project that is in the trash; it can come back. */
+	| { readonly kind: 'trashed'; readonly diagram: DrawioDiagram }
+	/** No visible record has the id, or it belongs to another project, or it is not draw.io. */
+	| { readonly kind: 'unavailable' };
+
 interface DiagramContentFields {
 	readonly diagramId: DiagramId;
 	readonly source: string;

@@ -1,6 +1,7 @@
 import { testClock } from '$lib/testing/workspace/fixtures/domain-builders';
 import { createWorkspaceViews } from '$lib/factories/workspace/views';
 import type { Url } from '$lib/models/references';
+import type { DateTime } from '$lib/models/workspace';
 import {
 	noteRecordSchema,
 	projectRecordSchema,
@@ -18,6 +19,11 @@ import { NoteEditingService as NoteEditingRulesService } from '$lib/services/not
 import { NoteLifecycleService as NoteLifecycleRulesService } from '$lib/services/notes/lifecycle';
 import { NotePresentationService } from '$lib/services/notes/presentation';
 import { NoteReferenceService } from '$lib/services/notes/references';
+import { NoteEmbedService } from '$lib/services/notes/embeds';
+import { DrawioEmbedRuleService } from '$lib/services/diagrams/embeds';
+import { DiagramLibraryService } from '$lib/server/services/diagrams/library';
+import { InMemoryProjectRepository } from '$lib/testing/projects/fakes/in-memory-project-repository';
+import { noteViewFixture } from '$lib/testing/notes/fixtures/view';
 import { NoteSectionNumberingService } from '$lib/services/notes/section-numbering';
 import { NoteTextSearchService } from '$lib/services/notes/text-search';
 import { ProvenancePresentationService } from '$lib/services/provenance/presentation';
@@ -44,10 +50,17 @@ import { InMemorySuggestionRepository } from '$lib/testing/suggestions/fakes/in-
 import { InMemoryTodos } from '$lib/testing/todos/fakes/in-memory-todos';
 import { capabilityDependencies } from '$lib/testing/workspace/fakes/dependency-builder';
 import {
+	diagramBuilder,
+	drawioDiagramBuilder,
+	madeFromNote,
+	madeInStudio,
 	noteBuilder,
 	projectBuilder,
 	testActor,
-	testNoteId
+	testDiagramId,
+	testNoteId,
+	testNow,
+	testProjectId
 } from '$lib/testing/workspace/fixtures/domain-builders';
 import { describe, expect, it } from 'vitest';
 import { Notes, type NotesDependencies } from './controller';
@@ -140,6 +153,8 @@ describe('note view assembly', () => {
 				todoPresentation: new TodoPresentationService(),
 				textSearch: new NoteTextSearchService(),
 				noteReferences: new NoteReferenceService(),
+				noteEmbeds: new NoteEmbedService(),
+				drawioEmbeds: new DrawioEmbedRuleService(),
 				sections: new NoteSectionNumberingService(),
 				noteCreationRules: new NoteLifecycleRulesService(),
 				noteTrashRules: new NoteLifecycleRulesService(),
@@ -152,7 +167,15 @@ describe('note view assembly', () => {
 				userPreferences: new InMemoryUserPreferencesRepository(actor),
 				relationshipReader: graph.reader,
 				referenceReader: library.reader,
-				diagramLister: new InMemoryDiagramRepository(actor),
+				diagramReader: new DiagramLibraryService(
+					actor,
+					new InMemoryDiagramRepository(actor),
+					notes,
+					anchors,
+					provenance,
+					new InMemoryProjectRepository(actor),
+					testClock
+				),
 				todoLister: todos,
 				todoContextReader: todos,
 				suggestionReader: suggestions.reader,
@@ -181,5 +204,50 @@ describe('note view assembly', () => {
 			new Map(records.map((record) => [JSON.stringify([record.type, record.value.id]), record]))
 		);
 		expect(downloaded.note(note.id)?.view).toEqual(await controller.get({ noteId: note.id }));
+	});
+});
+
+describe("a note view's diagrams", () => {
+	// The in-app note and `get_note` read the same view; they must list the same diagrams.
+	it('lists the same diagrams on the server as on the device: made from the note, or embedded and in its project', async () => {
+		const generated = diagramBuilder(madeFromNote(), {
+			createdAt: '2026-07-10T09:00:00.000Z' as DateTime
+		});
+		const studio = drawioDiagramBuilder(madeInStudio, { id: testDiagramId(2) });
+		const trashed = drawioDiagramBuilder(madeInStudio, {
+			id: testDiagramId(3),
+			archivedAt: testNow
+		});
+		const elsewhere = drawioDiagramBuilder(madeInStudio, {
+			id: testDiagramId(4),
+			projectId: testProjectId(2)
+		});
+		const note = noteBuilder({
+			document: {
+				type: 'doc',
+				content: [studio, trashed, elsewhere, studio].map((diagram) => ({
+					type: 'drawio' as const,
+					attrs: { diagramId: diagram.id }
+				}))
+			}
+		});
+		const fixture = noteViewFixture(note);
+		fixture.diagrams.diagrams = [generated, studio, trashed, elsewhere];
+		const records = [
+			{ type: 'notes', value: noteRecordSchema.parse(note) },
+			{ type: 'projects', value: projectRecordSchema.parse(projectBuilder()) },
+			...fixture.diagrams.diagrams.map((value) => ({
+				type: 'diagrams' as const,
+				value: resourceDataSchemas.diagrams.parse(value)
+			}))
+		] satisfies WorkspaceRecord[];
+		const downloaded = createWorkspaceViews(
+			new Map(records.map((record) => [JSON.stringify([record.type, record.value.id]), record]))
+		);
+		const server = (await fixture.controller.get({ noteId: note.id })).diagrams;
+		expect({
+			server: server.map((diagram) => diagram.id),
+			device: downloaded.note(note.id)?.view.diagrams.map((diagram) => diagram.id)
+		}).toEqual({ server: [generated.id, studio.id], device: [generated.id, studio.id] });
 	});
 });

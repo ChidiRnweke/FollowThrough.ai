@@ -26,6 +26,10 @@ import type {
 export interface DiagramFinder {
 	get(diagramId: DiagramId): Promise<Diagram>;
 }
+/** A lookup where a missing diagram is an answer: an embed may name one that is gone. */
+export interface DiagramLookup {
+	find(diagramId: DiagramId): Promise<Diagram | undefined>;
+}
 export interface DiagramLister {
 	listForNote(noteId: NoteId): Promise<readonly Diagram[]>;
 	listForProject(
@@ -66,6 +70,7 @@ export interface DiagramLifecycle {
 export interface DiagramLibrary
 	extends
 		DiagramFinder,
+		DiagramLookup,
 		DiagramLister,
 		DiagramWriter,
 		DiagramConversationFinder,
@@ -89,6 +94,9 @@ export class DiagramLibraryService implements DiagramLibrary {
 		const diagram = await this.diagrams.findById(diagramId);
 		if (!diagram) throw new NotFoundError('Diagram was not found');
 		return diagram;
+	}
+	find(diagramId: DiagramId): Promise<Diagram | undefined> {
+		return this.diagrams.findById(diagramId);
 	}
 	async getForWrite(diagramId: DiagramId): Promise<Diagram> {
 		const diagram = await this.diagrams.findForWrite(diagramId);

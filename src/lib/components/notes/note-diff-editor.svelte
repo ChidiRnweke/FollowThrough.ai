@@ -1,10 +1,9 @@
 <script lang="ts">
 	import type { NoteId, ProseMirrorDocument } from '$lib/models/notes';
-	import type { Diagram } from '$lib/models/diagrams';
+	import type { DrawioEmbedResolution } from '$lib/models/diagrams';
 	import type { DiffTone, FocusedSideBlock, SourceLine } from '$lib/models/note-comparison';
 	import { paintDiff } from './note-diff-decorations';
 	import NoteDiffSource from './note-diff-source.svelte';
-	import SafeSvgPreview from '$lib/components/shared/safe-svg-preview.svelte';
 	import type { PerNoteEditorSlot } from './editor-context';
 	import { createEditor } from '$lib/components/edra/commands/editor';
 	import { MermaidNodeView } from '$lib/components/diagrams';
@@ -29,7 +28,7 @@
 		showLabel = true,
 		compact = false,
 		perNote,
-		diagrams,
+		resolveDrawio,
 		noteId,
 		class: className
 	}: {
@@ -56,8 +55,8 @@
 		 */
 		compact?: boolean;
 		perNote?: PerNoteEditorSlot;
-		/** The note's diagrams, so draw.io blocks render their preview instead of a placeholder. */
-		diagrams?: readonly Diagram[];
+		/** Which diagram each draw.io block shows; without it a block says it is not shown here. */
+		resolveDrawio?: (reference: string) => DrawioEmbedResolution;
 		noteId?: NoteId;
 		class?: string;
 	} = $props();
@@ -76,16 +75,11 @@
 				// Note links stay inert in a review pane: there is no pane to open them in,
 				// and a click must not navigate away from the comparison.
 				onOpenNoteLink: () => true,
-				// Read the props inside the closures: `createEditor` runs once, so capturing
-				// them here would pin whatever the first render happened to pass. Without a
-				// diagram list the draw.io node falls back to its own placeholder.
-				getDrawioDiagram: (reference) => {
-					const candidate = diagrams?.find((diagram) => diagram.id === reference);
-					return candidate?.kind === 'drawio' ? candidate : undefined;
-				},
+				// Fixed when the editor is built: `createEditor` runs once, and a pane is mounted
+				// either with its note's diagrams or without them for its lifetime.
+				...(resolveDrawio ? { getDrawioDiagram: resolveDrawio } : {}),
 				resolveDrawioHref: (reference) =>
-					noteId ? `/notes/${noteId}/diagrams/${reference}` : undefined,
-				drawioPreview: SafeSvgPreview
+					noteId ? `/notes/${noteId}/diagrams/${reference}` : undefined
 			},
 			[TodoNode(TodoNodeView), WidgetNode(WidgetNodeView)]
 		)

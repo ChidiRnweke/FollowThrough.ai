@@ -74,6 +74,10 @@ import type { ProposeMemoryChangeInput } from '$lib/models/memory';
 import { readToolOutput } from '$lib/server/repositories/agent/tool-failure';
 import {
 	appContextBuilder,
+	diagramBuilder,
+	drawioDiagramBuilder,
+	madeFromNote,
+	madeInStudio,
 	noteBuilder,
 	testActor,
 	testConversationId,
@@ -695,6 +699,26 @@ describe('Agent tool coverage invariants', () => {
 				content: 'Hello world.'
 			}
 		});
+	});
+
+	// The body names every embedded figure and `preview_note` reports how each renders; a full
+	// record per figure would grow the result with every figure the note shows.
+	it('lists only the diagrams made from the note, not each studio diagram it embeds', async () => {
+		const studio = drawioDiagramBuilder(madeInStudio, { id: testDiagramId(2) });
+		const note = noteBuilder({
+			...noteMarkdown.read(`Request path.\n\n:::drawio {diagramId='${studio.id}'} :::`)
+		});
+		const generated = diagramBuilder(madeFromNote(note.id));
+		const { controller, diagrams } = noteViewFixture(note);
+		diagrams.diagrams = [generated, studio];
+		const factory = capabilityDependencies<ControllerFactory>({ notes: () => controller });
+		const tool = registry('auto_accept', { factory })
+			.definitions()
+			.find((tool) => tool.name === 'get_note');
+		const result = await directTool(tool)
+			.prepare({ noteId: note.id })
+			.execute(new AbortController().signal);
+		expect(result).toMatchObject({ diagrams: [generated] });
 	});
 
 	const skillFixture = (body = 'Number every finding.') => {
