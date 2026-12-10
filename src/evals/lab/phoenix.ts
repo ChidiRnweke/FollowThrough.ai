@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { config as loadDotenv } from 'dotenv';
 import type { AcceptanceCriterion, SuiteConfig } from '@arizeai/phoenix-client/vitest';
 import type { AgentPayloadObject } from '$lib/models/agent/payload';
@@ -14,15 +15,45 @@ if (!process.env.PHOENIX_HOST && process.env.PHOENIX_BASE_URL)
 	process.env.PHOENIX_HOST = process.env.PHOENIX_BASE_URL;
 
 /**
- * This Phoenix instance is shared across applications, so everything the agent
- * lab creates is namespaced. All suites write examples into one dataset for the
- * app — cases from every archetype live together and each run is an experiment
- * over that dataset, which is what makes cross-archetype comparison possible.
+ * This Phoenix instance is shared across applications, so everything the agent lab creates is
+ * namespaced. Each eval section has its own dataset: a run of a section is an experiment over
+ * it, so one section's results line up run after run and model after model.
  */
-export const DATASET_NAME = process.env.PHOENIX_DATASET ?? 'followthrough-agent';
+const DATASET_PREFIX = process.env.PHOENIX_DATASET ?? 'followthrough-agent';
 
-/** Suite names double as experiment names, so they carry the app prefix too. */
-export const suiteName = (archetype: string): string => `followthrough/agent · ${archetype}`;
+const datasetName = (section: string): string => `${DATASET_PREFIX}/${section}`;
+
+export const datasetDescription = (section: string, question: string): string =>
+	`FollowThrough agent evals · ${section}. ${question} One example per case; each experiment is one run of this section.`;
+
+/** The code a run evaluated. A dirty tree is recorded as such, never as the commit it started from. */
+export interface SourceRevision {
+	readonly sha: string;
+	readonly dirty: boolean;
+}
+
+export const sourceRevision = (): SourceRevision => ({
+	sha: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+	dirty: execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim() !== ''
+});
+
+/**
+ * Phoenix lists experiments by name, so the name says when, under which profile, with which
+ * model and on which code. The client names an experiment after its suite only through
+ * `patches/@arizeai__phoenix-client@6.14.0.patch`; unpatched, it uses the dataset name.
+ */
+export const experimentName = (run: {
+	readonly startedAt: Date;
+	readonly profile: string;
+	readonly model: string;
+	readonly revision: SourceRevision;
+}): string =>
+	[
+		`${run.startedAt.toISOString().slice(0, 16).replace('T', ' ')}Z`,
+		run.profile,
+		run.model.split('/').at(-1),
+		`${run.revision.sha.slice(0, 7)}${run.revision.dirty ? '+dirty' : ''}`
+	].join(' · ');
 
 /** The model under evaluation. A sweep is the same suite under a different value. */
 export const evalModel = (): string =>
@@ -51,31 +82,34 @@ export const passRate = (annotationName: string, minPassRate = 1): AcceptanceCri
 });
 
 /**
- * Shared suite configuration. Keeping it in one place means every suite lands in
- * the same dataset and carries the model/commit that produced it — without
- * those, two experiments are indistinguishable in the UI.
+ * Suite configuration for one section. A partial selection of a section runs without Phoenix:
+ * the client replaces a dataset's examples with the ones a suite declares, so recording it
+ * would drop the section's other cases from the dataset.
  */
 export const suiteConfig = (options: {
+	readonly section: string;
 	readonly description: string;
-	readonly acceptanceCriteria?: AcceptanceCriterion[];
-	readonly metadata?: AgentPayloadObject;
+	readonly wholeSection: boolean;
+	readonly revision: SourceRevision;
+	readonly acceptanceCriteria: AcceptanceCriterion[];
+	readonly metadata: AgentPayloadObject;
 }): SuiteConfig => ({
-	datasetName: DATASET_NAME,
+	datasetName: datasetName(options.section),
 	description: options.description,
 	metadata: {
 		model: evalModel(),
 		judgeModel: judgeModel(),
-		commit: process.env.GIT_COMMIT ?? 'working-tree',
+		section: options.section,
+		commit: options.revision.sha,
+		dirty: options.revision.dirty,
 		...options.metadata
 	},
-	dryRun: !phoenixConfigured(),
+	dryRun: !phoenixConfigured() || !options.wholeSection,
 	// Gates are for recorded baselines and CI, not for exploratory runs. A
 	// filtered run (`-t "memory"`) produces no samples for the other archetypes,
 	// and gating those would report a wall of spurious failures that buries the
 	// one result the developer actually asked for.
-	...(gatingEnabled() && options.acceptanceCriteria
-		? { acceptanceCriteria: options.acceptanceCriteria }
-		: {})
+	...(gatingEnabled() ? { acceptanceCriteria: options.acceptanceCriteria } : {})
 });
 
 /** Acceptance gating: on in CI, or locally with `EVAL_GATE=1`. */

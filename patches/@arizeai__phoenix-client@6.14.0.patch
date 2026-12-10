@@ -1,0 +1,39 @@
+diff --git a/dist/esm/testing/phoenix-test-tracking.js b/dist/esm/testing/phoenix-test-tracking.js
+index d508e610462ea6452ca31e001dc58aca43aff57c..c9b3d76ae65498f6486fb1425fdda2c29df60e42 100644
+--- a/dist/esm/testing/phoenix-test-tracking.js
++++ b/dist/esm/testing/phoenix-test-tracking.js
+@@ -258,7 +258,7 @@ export async function initializeSuite(suite) {
+             .POST("/v1/datasets/{dataset_id}/experiments", {
+             params: { path: { dataset_id: datasetId } },
+             body: {
+-                name: suite.config.datasetName ?? suite.name,
++                name: suite.name,
+                 description,
+                 metadata: { ...(suite.config.metadata ?? {}), ...envMetadata() },
+                 project_name: projectName,
+diff --git a/dist/src/testing/phoenix-test-tracking.js b/dist/src/testing/phoenix-test-tracking.js
+index 14579a1de5f57056430931a0edfe3fca76265836..8b5d65e20e6c95d9a94e71b127011f52c6361bb3 100644
+--- a/dist/src/testing/phoenix-test-tracking.js
++++ b/dist/src/testing/phoenix-test-tracking.js
+@@ -272,7 +272,7 @@ async function initializeSuite(suite) {
+             .POST("/v1/datasets/{dataset_id}/experiments", {
+             params: { path: { dataset_id: datasetId } },
+             body: {
+-                name: (_g = suite.config.datasetName) !== null && _g !== void 0 ? _g : suite.name,
++                name: suite.name,
+                 description,
+                 metadata: Object.assign(Object.assign({}, ((_h = suite.config.metadata) !== null && _h !== void 0 ? _h : {})), envMetadata()),
+                 project_name: projectName,
+diff --git a/src/testing/phoenix-test-tracking.ts b/src/testing/phoenix-test-tracking.ts
+index 718ac93b635c2e4b57911289dbdb86530ea00d26..bdfd0ad103178dc1fe7cd13f8364d3a1c0c70a4a 100644
+--- a/src/testing/phoenix-test-tracking.ts
++++ b/src/testing/phoenix-test-tracking.ts
+@@ -324,7 +324,7 @@ export async function initializeSuite(suite: SuiteState): Promise<void> {
+       .POST("/v1/datasets/{dataset_id}/experiments", {
+         params: { path: { dataset_id: datasetId } },
+         body: {
+-          name: suite.config.datasetName ?? suite.name,
++          name: suite.name,
+           description,
+           metadata: { ...(suite.config.metadata ?? {}), ...envMetadata() },
+           project_name: projectName,
