@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.14.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.13.0...v6.14.0) (2026-12-10)
+
+
+### Features
+
+* **widgets:** show whole widgets in the gallery, one chooser, and a header-only widget page ([#545](https://github.com/ChidiRnweke/FollowThrough.ai/issues/545)) ([625a9b8](https://github.com/ChidiRnweke/FollowThrough.ai/commit/625a9b8d14668223156226e314886e2e143656be))
+
 ## [6.13.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.12.1...v6.13.0) (2026-12-10)
 
 
