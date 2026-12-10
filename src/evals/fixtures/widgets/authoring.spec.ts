@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest';
+import { widgetCatalog, type WidgetDraft } from '$lib/models/widgets';
+import type { LocalDate } from '$lib/models/workspace';
+import type { WidgetSourceRecords } from '$lib/models/widgets';
+import { createWidgetEditingController } from '$lib/factories/widgets/editing';
+import { testWidgetId, widgetBuilder } from '$lib/testing/widgets/fixtures/widgets';
+import { testActor, testNow, testProjectId } from '$lib/testing/workspace/fixtures/domain-builders';
+import { runWidgetProbe, type ProbeStep } from '../../assertions/widget/probe';
+import { AUTHORING_BUILDS, AUTHORING_EDITS } from './authoring';
+import {
+	everyTopicGuide,
+	fixedTopicGuide,
+	memberSyntaxGuide,
+	numericKeyGuide,
+	staleOptionGuide,
+	translatedOptionsGuide
+} from './defects';
+import {
+	bakehouseMarketTopic,
+	bakehousePlaybook,
+	gardenGuide,
+	kestrelHandbook,
+	kestrelLoanerTopic,
+	labStations,
+	tidewaterReleases,
+	werkplaatsGids
+} from './guide-content';
+import { guideNote, type GuideContent, type GuideTopic } from './guides';
+
+const editing = createWidgetEditingController();
+const noRecords: WidgetSourceRecords = {
+	projectId: testProjectId(),
+	today: '2026-10-05' as LocalDate,
+	todos: [],
+	notes: []
+};
+
+const findings = (draft: WidgetDraft, steps: readonly ProbeStep[]) =>
+	runWidgetProbe(widgetBuilder({ ...draft }), noRecords, steps).findings;
+
+const saved = (draft: WidgetDraft) =>
+	editing.createWidget(
+		draft,
+		{ id: testWidgetId(), userId: testActor().userId, projectId: testProjectId(), now: testNow },
+		widgetCatalog
+	).kind;
+
+const probeOf = (id: string): readonly ProbeStep[] => {
+	const found = AUTHORING_BUILDS.find((build) => build.scenario.id === id);
+	if (!found) throw new Error(`No authoring build "${id}"`);
+	return found.scenario.probe;
+};
+
+const topicText = (topic: GuideTopic) =>
+	[
+		topic.name,
+		topic.purpose,
+		topic.boundary,
+		...topic.rows.flatMap((row) => [row.step, row.owner, row.timing])
+	]
+		.join(' ')
+		.toLowerCase();
+
+describe('guide content', () => {
+	// A mark another topic also shows would let a widget showing the wrong topic pass.
+	it.each([
+		['Kestrel handbook', kestrelHandbook, [kestrelLoanerTopic]],
+		['Bakehouse playbook', bakehousePlaybook, [bakehouseMarketTopic]],
+		['Werkplaatsgids', werkplaatsGids, []],
+		['Garden guide', gardenGuide, []],
+		['Release history', tidewaterReleases, []],
+		['Lab stations', labStations, []]
+	] as const)(
+		'gives every %s mark to one topic alone',
+		(_name, content: GuideContent, added: readonly GuideTopic[]) => {
+			const topics = [...content.topics, ...added];
+			const misplaced = topics.flatMap((topic) =>
+				[topic.purposeMark, topic.boundaryMark, ...topic.rows.map((row) => row.mark)].flatMap(
+					(mark) => {
+						const holders = topics.filter((other) => topicText(other).includes(mark.toLowerCase()));
+						return holders.length === 1 && holders[0] === topic
+							? []
+							: [`${mark} in ${holders.map((h) => h.name).join(', ') || 'no topic'}`];
+					}
+				)
+			);
+			expect(misplaced).toEqual([]);
+		}
+	);
+
+	it('writes every topic of a guide into its note, with the steps as a list', () => {
+		expect(guideNote(labStations)).toContain(
+			'## 12\n\nStation 12 runs fatigue cycles on the Malham shaker.\n\n**Hard limit:** The shaker never runs unattended beyond the Nidderdale timer.\n\n- Torque the Otley fixture bolts — Done by: Technician — When: Before each run'
+		);
+	});
+});
+
+describe('authoring builds', () => {
+	describe.each(AUTHORING_BUILDS.map((build) => [build.scenario.id, build.scenario] as const))(
+		'%s',
+		(_id, scenario) => {
+			it('has a reference the write path saves', () => {
+				expect(saved(scenario.reference)).toBe('applied');
+			});
+
+			it('is passed by its reference', () => {
+				expect(findings(scenario.reference, scenario.probe)).toEqual([]);
+			});
+		}
+	);
+});
+
+describe('authoring edits', () => {
+	describe.each(AUTHORING_EDITS.map((edit) => [edit.id, edit] as const))('%s', (_id, edit) => {
+		it('starts from, and ends at, widgets the write path saves', () => {
+			expect([saved(edit.seeded), saved(edit.after)]).toEqual(['applied', 'applied']);
+		});
+
+		it('is passed by the edited guide', () => {
+			expect(findings(edit.after, edit.probe)).toEqual([]);
+		});
+
+		// An edit probe the untouched widget passes would grade "did nothing" as a success.
+		it('is failed by the guide before the edit', () => {
+			expect(findings(edit.seeded, edit.probe)).not.toEqual([]);
+		});
+	});
+});
+
+/** The first finding of a probe: the step at which a person would notice the fault. */
+const firstFinding = (draft: WidgetDraft, steps: readonly ProbeStep[]) => findings(draft, steps)[0];
+
+describe('the guide probe on guides the write path accepts and a person sees broken', () => {
+	it.each([
+		['the production defect', memberSyntaxGuide],
+		['a choice that drives nothing', fixedTopicGuide],
+		['a record removed under a kept option', staleOptionGuide],
+		['every topic at once', everyTopicGuide],
+		['years kept as numbers', numericKeyGuide],
+		['options translated away from the note', translatedOptionsGuide]
+	])('saves the guide with %s', (_name, draft) => {
+		expect(saved(draft)).toBe('applied');
+	});
+
+	it('fails the production defect when the picked topic shows none of its content', () => {
+		expect(firstFinding(memberSyntaxGuide, probeOf('widget-guide-handbook'))).toBe(
+			'step 2 (see /Harrowgate/i): nothing shows /Harrowgate/i'
+		);
+	});
+
+	it('fails a choice that drives nothing when the next topic never shows', () => {
+		expect(firstFinding(fixedTopicGuide, probeOf('widget-guide-handbook'))).toBe(
+			'step 2 (see /Harrowgate/i): nothing shows /Harrowgate/i'
+		);
+	});
+
+	it('fails a removed record when its option still picks a blank', () => {
+		expect(firstFinding(staleOptionGuide, probeOf('widget-guide-handbook'))).toBe(
+			'step 35 (see /Highcombe/i): nothing shows /Highcombe/i'
+		);
+	});
+
+	it('fails a guide that shows every topic and offers nothing to pick', () => {
+		expect(firstFinding(everyTopicGuide, probeOf('widget-guide-handbook'))).toMatch(
+			/^step 1 \(pick .*Warranty claims.*\): nothing offers .* to pick; choices: none$/
+		);
+	});
+
+	it('fails years kept as numbers when a picked year shows nothing', () => {
+		expect(firstFinding(numericKeyGuide, probeOf('widget-guide-keyed-by-year'))).toBe(
+			'step 2 (see /Harbourline/i): nothing shows /Harbourline/i'
+		);
+	});
+
+	it('fails options translated away from the note when a topic cannot be found by its name', () => {
+		expect(
+			firstFinding(translatedOptionsGuide, probeOf('widget-guide-dutch-note-english-request'))
+		).toMatch(/^step 1 \(pick .*Afzuiging.*\): nothing offers .* to pick; choices: "Table saw", /);
+	});
+});

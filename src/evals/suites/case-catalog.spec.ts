@@ -36,6 +36,22 @@ describe('eval case selection', () => {
 		).toEqual(['retrieval-cache-pressure']);
 	});
 
+	// Tuning reads failures from the tuning split only; the held-out split must stay unread.
+	it('selects the widget authoring cases of one split', () => {
+		expect(
+			selectEvalCases({ section: 'widget-authoring', split: 'held_out' }).map(
+				(evalCase) => evalCase.id
+			)
+		).toEqual([
+			'widget-guide-playbook',
+			'widget-guide-english-note-dutch-request',
+			'widget-guide-keyed-by-station-number',
+			'widget-guide-edit-replace-section',
+			'widget-guide-edit-section-columns',
+			'widget-guide-playbook-mcp'
+		]);
+	});
+
 	it('rejects an unknown section', () => {
 		expect(() => selectEvalCases({ section: 'retrievel' })).toThrow('Unknown EVAL_SECTION');
 	});

@@ -10,6 +10,13 @@ import type {
 } from '$lib/models/widgets';
 import { WidgetEvaluationService } from '$lib/services/widgets/edits';
 const widgetEvaluation = new WidgetEvaluationService();
+import {
+	blankOnFirstPaint,
+	deadControls,
+	unresolvedReads,
+	type IntegrityFinding,
+	type WidgetRender
+} from './integrity';
 
 export type JsonObject = { readonly [key: string]: JsonValue };
 
@@ -184,6 +191,25 @@ const withRowLabels = (lines: readonly ReadoutLine[]): readonly ReadoutLine[] =>
 			? { label: before.label, text: line.text }
 			: line;
 	});
+
+/**
+ * The generic faults of a widget on `data`: reads that find nothing, blanks, and controls that
+ * move nothing. Formula failures are not repeated here; the readout's `problems` carry them.
+ */
+export const widgetIntegrity = (
+	widget: Widget,
+	data: WidgetData,
+	sources: WidgetSourceRows
+): readonly IntegrityFinding[] => {
+	const { state } = widgetEvaluation.resolve(widget.layout, data, sources);
+	const render: WidgetRender = (layout, next) =>
+		JSON.stringify(widgetReadout({ ...widget, layout }, next, sources).lines);
+	return [
+		...unresolvedReads(widget.layout, state),
+		...blankOnFirstPaint(widget.layout, state),
+		...deadControls(widget.layout, data, render)
+	];
+};
 
 /** Every number written in `text`: "129,885", "€1,319.59", "5%", "7 of 14". */
 export const numbersIn = (text: string): readonly number[] =>

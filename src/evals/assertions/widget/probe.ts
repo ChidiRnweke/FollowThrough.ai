@@ -73,7 +73,16 @@ export type ProbeStep =
 	/** Some chart plots at least `points` points. */
 	| { readonly kind: 'chart'; readonly points: number }
 	/** The widget shows `text` somewhere. */
-	| { readonly kind: 'mentions'; readonly text: RegExp };
+	| { readonly kind: 'mentions'; readonly text: RegExp }
+	/**
+	 * Pick what a person picks by its words: the option of a choice, or a button that sets a value,
+	 * whose label matches `option`.
+	 */
+	| { readonly kind: 'choose'; readonly option: RegExp }
+	/** No choice or button offers `option`, as after it was removed. */
+	| { readonly kind: 'noChoice'; readonly option: RegExp }
+	/** Nothing on screen shows `text`: what belongs to another choice stays hidden. */
+	| { readonly kind: 'absent'; readonly text: RegExp };
 
 export interface ProbeCell {
 	readonly column: RegExp;
@@ -603,6 +612,69 @@ const edit = (
 	};
 };
 
+/** Something a person can pick: what it says, and the value it writes where. */
+interface Choice {
+	readonly label: string;
+	readonly pointer: string;
+	readonly value: JsonValue;
+}
+
+/**
+ * Every pick on screen: each option of a choice bound to the data, and each button that sets a
+ * fixed value. A guide may offer its topics either way; both write one value a person chose.
+ */
+const choicesOf = (widget: Widget, state: JsonValue): readonly Choice[] =>
+	placed(widget).flatMap((element): readonly Choice[] => {
+		if (element.type === 'Select') {
+			const pointer = bound(element.props.value);
+			const options = Array.isArray(element.props.options) ? element.props.options : [];
+			return pointer
+				? options
+						.filter(isJsonObject)
+						.flatMap((option) =>
+							typeof option.label === 'string' && option.value !== undefined
+								? [{ label: option.label, pointer, value: option.value }]
+								: []
+						)
+				: [];
+		}
+		if (element.type !== 'Button') return [];
+		const label = labelOf(element, state);
+		return Object.values(element.on ?? {})
+			.flatMap((binding) => (Array.isArray(binding) ? binding : [binding]))
+			.flatMap((binding) => {
+				const pointer = binding.params?.statePath;
+				const value = binding.params?.value;
+				return binding.action === 'setState' &&
+					typeof pointer === 'string' &&
+					value !== undefined &&
+					!isJsonObject(value)
+					? [{ label, pointer, value }]
+					: [];
+			});
+	});
+
+const describeChoices = (choices: readonly Choice[]): string =>
+	choices.map((choice) => `"${choice.label}"`).join(', ') || 'none';
+
+const choose = (
+	widget: Widget,
+	state: ProbeState,
+	step: Extract<ProbeStep, { kind: 'choose' }>
+): StepOutcome => {
+	const choices = choicesOf(widget, state.data);
+	const picked = choices.find((choice) => step.option.test(choice.label));
+	return picked
+		? {
+				kind: 'applied',
+				state: { ...state, data: asData(writePointer(state.data, picked.pointer, picked.value)) }
+			}
+		: {
+				kind: 'failure',
+				explanation: `nothing offers ${step.option} to pick; choices: ${describeChoices(choices)}`
+			};
+};
+
 /** Where a field writes: a checkbox binds `checked`, every other input binds `value`. */
 const fieldPointer = (element: WidgetElement): string | undefined =>
 	element.type === 'Checkbox' ? bound(element.props.checked) : bound(element.props.value);
@@ -639,7 +711,11 @@ const labelled = (readout: WidgetReadout, label: RegExp): readonly ReadoutLine[]
 		return line.label === line.text && next ? [line, next] : [line];
 	});
 
-const check = (readout: WidgetReadout, step: ProbeStep): StepOutcome => {
+const check = (
+	readout: WidgetReadout,
+	choices: readonly Choice[],
+	step: ProbeStep
+): StepOutcome => {
 	switch (step.kind) {
 		case 'reads': {
 			const lines = labelled(readout, step.label);
@@ -694,6 +770,31 @@ const check = (readout: WidgetReadout, step: ProbeStep): StepOutcome => {
 			return readout.lines.some((line) => step.text.test(line.label) || step.text.test(line.text))
 				? { kind: 'checked' }
 				: { kind: 'failure', explanation: `nothing shows ${step.text}` };
+		case 'absent': {
+			const shown = readout.lines.filter(
+				(line) => step.text.test(line.label) || step.text.test(line.text)
+			);
+			return shown.length === 0
+				? { kind: 'checked' }
+				: {
+						kind: 'failure',
+						explanation: `${step.text} should not show; it shows in ${shown
+							.map(
+								(line) =>
+									`"${line.label === line.text ? line.text : `${line.label}: ${line.text}`}"`
+							)
+							.join(', ')}`
+					};
+		}
+		case 'noChoice': {
+			const offered = choices.filter((choice) => step.option.test(choice.label));
+			return offered.length === 0
+				? { kind: 'checked' }
+				: {
+						kind: 'failure',
+						explanation: `${step.option} is still offered: ${describeChoices(offered)}`
+					};
+		}
 		default:
 			return { kind: 'checked' };
 	}
@@ -711,6 +812,8 @@ const act = (widget: Widget, state: ProbeState, step: ProbeStep): StepOutcome =>
 			return edit(widget, state, step);
 		case 'addTodo':
 			return addTodo(state, step.todo);
+		case 'choose':
+			return choose(widget, state, step);
 		default:
 			return { kind: 'checked' };
 	}
@@ -736,6 +839,12 @@ const describeStep = (step: ProbeStep): string => {
 			return `see a chart of ${step.points}+ points`;
 		case 'mentions':
 			return `see ${step.text}`;
+		case 'choose':
+			return `pick ${step.option}`;
+		case 'noChoice':
+			return `find no pick ${step.option}`;
+		case 'absent':
+			return `see no ${step.text}`;
 	}
 };
 
@@ -779,7 +888,7 @@ export const runWidgetProbe = (
 			problems(label);
 			continue;
 		}
-		const checked = check(readout(), step);
+		const checked = check(readout(), choicesOf(widget, state.data), step);
 		if (checked.kind === 'failure') findings.push(`${label}: ${checked.explanation}`);
 	}
 	return {

@@ -29,7 +29,8 @@ const selectedSection = process.env.EVAL_SECTION;
 const profiledCases = selectEvalCases({
 	profile,
 	...(selectedSection ? { section: selectedSection } : {}),
-	...(process.env.EVAL_CASE ? { caseId: process.env.EVAL_CASE } : {})
+	...(process.env.EVAL_CASE ? { caseId: process.env.EVAL_CASE } : {}),
+	...(process.env.EVAL_SPLIT ? { split: process.env.EVAL_SPLIT } : {})
 });
 const runId = process.env.EVAL_RUN_ID ?? randomUUID();
 const subjectModel = evalModel();

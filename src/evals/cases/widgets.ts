@@ -5,8 +5,13 @@ import type { AppContextSnapshotV1 } from '$lib/models/workspace';
 import type { Lab } from '../lab/application';
 import { seedWorkspace, type SeededWorkspace, type WorkspaceFixture } from '../lab/workspace';
 import { runCase, type AgentRunResult } from '../lab/run-case';
+import { keepTranscript } from '../lab/transcripts';
+import { runMcpHost, type McpHostRun } from '../lab/mcp-host';
 import { findCall, scoreToolCalling } from '../assertions/tool-calls';
 import { runWidgetProbe, type ProbeStep } from '../assertions/widget/probe';
+import { describeFinding } from '../assertions/widget/integrity';
+import { widgetIntegrity } from '../assertions/widget/readout';
+import { WidgetSourceService } from '$lib/services/widgets/sources';
 import {
 	embedVerdict,
 	savedWidgets,
@@ -16,6 +21,12 @@ import {
 } from '../assertions/widget/saved';
 import { personaWorkspace } from '../fixtures/workspaces/profile';
 import { WIDGET_SCENARIOS } from '../fixtures/widgets';
+import {
+	AUTHORING_BUILDS,
+	AUTHORING_EDITS,
+	type AuthoringSplit,
+	type GuideEdit
+} from '../fixtures/widgets/authoring';
 import {
 	annuityPayment,
 	futureValue,
@@ -67,6 +78,45 @@ async function probeSaved(
 	};
 }
 
+const sourceRows = new WidgetSourceService();
+
+/**
+ * The faults any person would see on the saved widget as it opens, whatever was asked: reads that
+ * find nothing, blanks, controls that move nothing else (`assertions/widget/integrity.ts`).
+ */
+async function integritySaved(
+	lab: Lab,
+	workspace: SeededWorkspace,
+	widget: Widget
+): Promise<WidgetVerdict> {
+	const rows = sourceRows.rows(
+		widget.layout.sources ?? {},
+		await sourceRecordsFor(lab, workspace.actor, widget)
+	);
+	const findings = widgetIntegrity(widget, widget.data, rows).map(describeFinding);
+	return {
+		passed: findings.length === 0,
+		explanation:
+			findings.length === 0
+				? `widget "${widget.title}" shows no blank, unresolved read or dead control`
+				: findings.join('\n')
+	};
+}
+
+const noWidget = (explanation: string): WidgetVerdict => ({ passed: false, explanation });
+
+/** Both verdicts must hold; the explanation keeps each one's own words. */
+const bothHold = (build: WidgetVerdict, integrity: WidgetVerdict): WidgetVerdict => ({
+	passed: build.passed && integrity.passed,
+	explanation:
+		[
+			build.passed ? undefined : `probe: ${build.explanation}`,
+			integrity.passed ? undefined : `integrity: ${integrity.explanation}`
+		]
+			.filter((part) => part !== undefined)
+			.join('\n') || build.explanation
+});
+
 /** What the run did, for a verdict that found nothing to grade. */
 const runSummary = (result: AgentRunResult): string =>
 	`run ${result.status}${result.failure ? ` (${result.failure})` : ''}; called ${
@@ -99,11 +149,21 @@ const noteIdOf = (workspace: SeededWorkspace, title: string) => {
 	return noteId;
 };
 
-function buildCase(scenario: WidgetScenario): EvalCase {
+/**
+ * A widget asked for in one prompt. `widget_build` grades the probe, `widget_integrity` the
+ * generic faults; the case holds only when both do, so a widget that computes the right numbers
+ * beside a blank card or a dead slider does not pass.
+ */
+function buildCase(scenario: WidgetScenario, split?: AuthoringSplit): EvalCase {
 	return {
 		id: scenario.id,
 		name: scenario.name,
-		splits: [ARCHETYPES.widgetBuild, ARCHETYPES.widgetEmbed],
+		splits: [
+			ARCHETYPES.widgetBuild,
+			ARCHETYPES.widgetIntegrity,
+			ARCHETYPES.widgetEmbed,
+			...(split ? ['widget_authoring', split] : [])
+		],
 		input: { prompt: scenario.prompt },
 		expected: {
 			widget: scenario.titleFragment.source,
@@ -112,7 +172,8 @@ function buildCase(scenario: WidgetScenario): EvalCase {
 		},
 		metadata: {
 			layer: 'end-state',
-			note: 'One prompt; the widget is probed as a person would use it (ADR 0043).'
+			note: 'One prompt; the widget is probed as a person would use it (ADR 0043).',
+			...(split ? { split } : {})
 		},
 		async run(lab) {
 			const workspace = await seedWorkspace(lab, scenario.workspace);
@@ -122,10 +183,15 @@ function buildCase(scenario: WidgetScenario): EvalCase {
 				mode: 'auto_accept'
 			});
 			const found = widgetTitled(await savedWidgets(lab, workspace.actor), scenario.titleFragment);
+			const missing = found.kind === 'failure' ? `${found.explanation}; ${runSummary(result)}` : '';
 			const build =
 				found.kind === 'found'
 					? await probeSaved(lab, workspace, found.widget, scenario.probe)
-					: { passed: false, explanation: `${found.explanation}; ${runSummary(result)}` };
+					: noWidget(missing);
+			const integrity =
+				found.kind === 'found'
+					? await integritySaved(lab, workspace, found.widget)
+					: noWidget(missing);
 			const embedded =
 				found.kind === 'found'
 					? await embedVerdict(lab, workspace.actor, noteId, found.widget)
@@ -133,6 +199,12 @@ function buildCase(scenario: WidgetScenario): EvalCase {
 			const embed = embedded.passed
 				? embedded
 				: { passed: false, explanation: `${embedded.explanation}; ${runSummary(result)}` };
+			const verdict = bothHold(build, integrity);
+			await keepTranscript(scenario.id, {
+				result,
+				widgets: await savedWidgets(lab, workspace.actor),
+				verdict: verdict.explanation
+			});
 			px.logOutput({
 				model: result.model,
 				toolCalls: result.calledToolNames,
@@ -140,11 +212,13 @@ function buildCase(scenario: WidgetScenario): EvalCase {
 				catalogFirst: catalogFirst(result).explanation,
 				layout: findCall(result, 'create_widget')?.arguments,
 				build: build.explanation,
+				integrity: integrity.explanation,
 				embed: embed.explanation
 			});
 			annotate(ARCHETYPES.widgetBuild, build, ['works', 'broken']);
+			annotate(ARCHETYPES.widgetIntegrity, integrity, ['intact', 'faulty']);
 			annotate(ARCHETYPES.widgetEmbed, embed, ['embedded', 'not_embedded']);
-			expect(build.passed, build.explanation).toBe(true);
+			expect(verdict.passed, verdict.explanation).toBe(true);
 		}
 	};
 }
@@ -237,11 +311,19 @@ function editCase(scenario: EditScenario): EvalCase {
 			const probe = after
 				? await probeSaved(lab, workspace, after, scenario.probe)
 				: { passed: false, explanation: 'nothing to probe' };
+			const integrity = after
+				? await integritySaved(lab, workspace, after)
+				: noWidget('nothing to inspect');
 			const verdict: WidgetVerdict = {
-				passed: problems.length === 0 && probe.passed,
+				passed: problems.length === 0 && probe.passed && integrity.passed,
 				explanation:
-					[...problems, probe.passed ? undefined : probe.explanation].filter(Boolean).join('; ') ||
-					`${scenario.tool} changed only what was asked`
+					[
+						...problems,
+						probe.passed ? undefined : probe.explanation,
+						integrity.passed ? undefined : `integrity: ${integrity.explanation}`
+					]
+						.filter(Boolean)
+						.join('; ') || `${scenario.tool} changed only what was asked`
 			};
 			px.logOutput({
 				model: result.model,
@@ -250,6 +332,81 @@ function editCase(scenario: EditScenario): EvalCase {
 				effect: verdict.explanation
 			});
 			annotate(ARCHETYPES.widgetEdit, verdict, ['applied', 'not_applied']);
+			annotate(ARCHETYPES.widgetIntegrity, integrity, ['intact', 'faulty']);
+			expect(verdict.passed, verdict.explanation).toBe(true);
+		}
+	};
+}
+
+/**
+ * An edit to a guide that is already in the note. Topics and columns live in both parts (a
+ * choice's options are literal layout; the records are data), so either tool, or both, may be
+ * right; the verdict reads only what the person then sees, and that no second widget appeared.
+ */
+function guideEditCase(edit: GuideEdit): EvalCase {
+	return {
+		id: edit.id,
+		name: edit.name,
+		splits: [ARCHETYPES.widgetEdit, ARCHETYPES.widgetIntegrity, 'widget_authoring', edit.split],
+		input: { prompt: edit.prompt },
+		expected: { probeSteps: edit.probe.length },
+		metadata: {
+			layer: 'end-state',
+			note: 'A working guide is seeded and embedded; one edit turn.',
+			split: edit.split
+		},
+		async run(lab) {
+			const workspace = await seedWorkspace(lab, edit.workspace);
+			const before = widgetTitled(
+				await savedWidgets(lab, workspace.actor),
+				new RegExp(`^${edit.seeded.title}$`)
+			);
+			if (before.kind === 'failure') throw new Error(before.explanation);
+			const result = await runCase(lab, workspace.actor, {
+				prompt: edit.prompt,
+				mode: 'auto_accept'
+			});
+			const widgets = await savedWidgets(lab, workspace.actor);
+			const after = widgets.find((widget) => widget.id === before.widget.id);
+			const extra =
+				widgets.length === 1
+					? undefined
+					: `${widgets.length} widgets exist; the edit made new ones`;
+			const probe = after
+				? await probeSaved(lab, workspace, after, edit.probe)
+				: noWidget(`the seeded widget is gone; ${runSummary(result)}`);
+			const integrity = after
+				? await integritySaved(lab, workspace, after)
+				: noWidget('nothing to inspect');
+			const changed =
+				after &&
+				(after.layoutRevision !== before.widget.layoutRevision ||
+					after.dataRevision !== before.widget.dataRevision)
+					? undefined
+					: `the widget was not changed; ${runSummary(result)}`;
+			const edited: WidgetVerdict = {
+				passed: probe.passed && extra === undefined && changed === undefined,
+				explanation:
+					[extra, changed, probe.passed ? undefined : probe.explanation]
+						.filter((part) => part !== undefined)
+						.join('; ') || 'the guide shows the edit'
+			};
+			const verdict = bothHold(edited, integrity);
+			await keepTranscript(edit.id, { result, widgets, verdict: verdict.explanation });
+			px.logOutput({
+				model: result.model,
+				toolCalls: result.calledToolNames,
+				layoutEdits: result.toolCalls
+					.filter((call) => call.name === 'edit_widget_layout')
+					.map((call) => call.arguments),
+				dataEdits: result.toolCalls
+					.filter((call) => call.name === 'edit_widget_data')
+					.map((call) => call.arguments),
+				edit: edited.explanation,
+				integrity: integrity.explanation
+			});
+			annotate(ARCHETYPES.widgetEdit, edited, ['applied', 'not_applied']);
+			annotate(ARCHETYPES.widgetIntegrity, integrity, ['intact', 'faulty']);
 			expect(verdict.passed, verdict.explanation).toBe(true);
 		}
 	};
@@ -488,8 +645,87 @@ const notAWidget = (
 	}
 });
 
+const mcpSummary = (run: McpHostRun): string =>
+	`host ${run.status}; called ${run.toolCalls.map((call) => `${call.name}${call.failed ? ' (failed)' : ''}`).join(', ') || 'no tools'}; replied "${run.finalResponse.slice(0, 300)}"`;
+
+/**
+ * The same guide asked for by an external MCP host instead of the in-app agent. The host sees
+ * only what `/mcp` lists and its server instructions (`lab/mcp-host.ts`), with no in-app widget
+ * paragraph and no `search_tools`, which is how the production widget this family is based on
+ * was most likely written. The graders are the in-app case's, so the two paths compare directly.
+ */
+function mcpBuildCase(scenario: WidgetScenario, split: AuthoringSplit): EvalCase {
+	const id = `${scenario.id}-mcp`;
+	return {
+		id,
+		name: `${scenario.name}, through an MCP host`,
+		splits: [
+			ARCHETYPES.widgetBuild,
+			ARCHETYPES.widgetIntegrity,
+			ARCHETYPES.widgetEmbed,
+			'widget_authoring',
+			'mcp_host',
+			split
+		],
+		input: { prompt: scenario.prompt, path: 'mcp' },
+		expected: { note: scenario.noteTitle, probeSteps: scenario.probe.length },
+		metadata: { layer: 'end-state', note: 'One prompt through the MCP surface.', split },
+		async run(lab) {
+			const workspace = await seedWorkspace(lab, scenario.workspace);
+			const noteId = noteIdOf(workspace, scenario.noteTitle);
+			const run = await runMcpHost(lab, workspace.actor, { prompt: scenario.prompt });
+			const widgets = await savedWidgets(lab, workspace.actor);
+			const found = widgetTitled(widgets, scenario.titleFragment);
+			const missing = found.kind === 'failure' ? `${found.explanation}; ${mcpSummary(run)}` : '';
+			const build =
+				found.kind === 'found'
+					? await probeSaved(lab, workspace, found.widget, scenario.probe)
+					: noWidget(missing);
+			const integrity =
+				found.kind === 'found'
+					? await integritySaved(lab, workspace, found.widget)
+					: noWidget(missing);
+			const embed =
+				found.kind === 'found'
+					? await embedVerdict(lab, workspace.actor, noteId, found.widget)
+					: noWidget('no widget to embed');
+			const verdict = bothHold(build, integrity);
+			await keepTranscript(id, { result: run, widgets, verdict: verdict.explanation });
+			px.logOutput({
+				model: run.model,
+				toolCalls: run.toolCalls.map((call) => call.name),
+				build: build.explanation,
+				integrity: integrity.explanation,
+				embed: embed.explanation
+			});
+			annotate(ARCHETYPES.widgetBuild, build, ['works', 'broken']);
+			annotate(ARCHETYPES.widgetIntegrity, integrity, ['intact', 'faulty']);
+			annotate(ARCHETYPES.widgetEmbed, embed, ['embedded', 'not_embedded']);
+			expect(verdict.passed, verdict.explanation).toBe(true);
+		}
+	};
+}
+
+/** The guides also asked for through the MCP surface: one tuning and one held-out. */
+const MCP_PATH_BUILDS: ReadonlySet<string> = new Set([
+	'widget-guide-handbook',
+	'widget-guide-playbook'
+]);
+
+/**
+ * The widget authoring cases: guides over a note's records, browsed topic by topic, and edits to
+ * them. Each carries its split, `tuning` or `held_out` (`fixtures/widgets/authoring.ts`).
+ */
+export const widgetAuthoringCases: readonly EvalCase[] = [
+	...AUTHORING_BUILDS.map((build) => buildCase(build.scenario, build.split)),
+	...AUTHORING_EDITS.map(guideEditCase),
+	...AUTHORING_BUILDS.filter((build) => MCP_PATH_BUILDS.has(build.scenario.id)).map((build) =>
+		mcpBuildCase(build.scenario, build.split)
+	)
+];
+
 export const widgetCases: readonly EvalCase[] = [
-	...WIDGET_SCENARIOS.map(buildCase),
+	...WIDGET_SCENARIOS.map((scenario) => buildCase(scenario)),
 	createdThenTicked,
 	...EDIT_SCENARIOS.map(editCase),
 	searchTrigger,
