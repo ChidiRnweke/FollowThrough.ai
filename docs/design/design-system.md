@@ -467,9 +467,12 @@ the section's mark: `Scene.ReadAlone` (read with), `Scene.Unlinked` (linked), `S
   this device" offline, "Not saved · Try again" on failure, then where the widget is embedded),
   and the actions: **Change with agent** and a menu with Edit JSON, Copy link and Move to trash.
   At 390px the title wraps and the actions are one menu with Change with agent first. The body is
-  the widget at a 640px measure. Change with agent docks the chat beside the widget from 80rem
-  (the shell decides; elsewhere the panel docks from 96rem) and opens the sheet below that, so the
-  widget is never replaced by the chat. A widget in the trash opens read-only, in the disabled look
+  the widget at a 640px measure. Change with agent docks the chat beside the widget while the
+  content keeps the widget's 688px (its measure and gutters) after the rail, the sidebar squeezed
+  to its minimum, the 384px panel and the margins: from 1352px with the sidebar open, 1160px with
+  it collapsed, 1432px in a split. The shell decides; elsewhere the panel docks from 96rem. Where
+  it does not fit, the chat opens as the sheet, so the widget is never replaced by the chat. A
+  rename overwrites the string the root Card's title pointer names, creating it if it is missing. A widget in the trash opens read-only, in the disabled look
   of its controls and no further fade (a fade on top took muted labels below 4.5:1), under
   a `--muted` notice with **Restore** and **Delete forever**; its status line says since when and
   how many notes show a placeholder. Moving to the trash and restoring answer with a toast; the

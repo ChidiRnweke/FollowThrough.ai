@@ -405,7 +405,7 @@ pins the widget to the composer as a chip; the chat docks beside the widget so t
 watched. Each of these prefills the prompt and never sends it, as every agent action does.
 
 The record's title is the widget's one name. The page renames it in place, and a rename also
-brings along the data string a template's root Card reads as its title (`renameChanges` in
+overwrites the data string a template's root Card reads as its title (an `add` at that pointer, which creates it if the data lost it) (`renameChanges` in
 `src/lib/services/widgets/patches.ts`), so the two never drift.
 
 The JSON editor stays, behind **Edit JSON** in the page's menu. It edits one document holding the
