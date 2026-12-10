@@ -200,6 +200,46 @@ cannot freeze the tab. A thirty-year monthly schedule costs about 4,000.
 - **json-render's `$computed` is not used.** It calls registered JavaScript functions with untyped
   arguments in the browser only, so export and the server could not share it.
 
+### A layout write is inspected; a data write is not
+
+The catalog and the formula parser accept a layout that renders nothing. A production guide read
+`{ "$state": "/derived/topic.rows" }`: a `$state` path is a JSON Pointer, so `.rows` is part of a
+key, every read found nothing, and the guide was saved and shown blank. `preview_note` reported it
+as shown.
+
+One shared service, `src/lib/services/widgets/inspection.ts`, finds the faults a person would see,
+from the layout and the state the formula rule worked out. A create, layout or parts write is
+refused, with an issue naming what to write instead, when the widget it leaves:
+
+- reads nothing with `$state`, `$bindState`, `$template`, `visible` or `repeat`. A pointer written
+  with `.field` names the slash form it meant. A `visible` condition may read a value an input
+  binds and has not set, because an unset flag hides what it guards;
+- has a formula that fails on the saved data;
+- starts a choice on a value that is none of its options. No placeholder option is added: a choice
+  starts on its first option;
+- names a table column, chart series or chart axis that no row holds;
+- leaves a `$template` read open.
+
+The rows of workspace sources are not known where a layout is written, so reads through them, and
+through formulas over them, are not judged there. A data write is never refused for these faults:
+a person ticking a box in a stored widget that has one must still be able to save, and the fault
+can only be mended by writing the layout. Writing that layout again is refused until it is.
+
+A table with no rows, a card with no body, Markdown in plain text and a control that changes
+nothing else refuse nothing: each can be right. The agent tools report them, with every other
+fault of a stored widget, in `shows` and `problems` after `create_widget`, `edit_widget_layout`,
+`edit_widget_data` and `read_widget`, as one line per element a person sees and its faults, and
+`preview_note` reports the same per widget. The report of a nine-topic guide is about 110 tokens.
+
+A repeat over a formula's list was refused before, because the structural check read the repeat
+from the data alone and asked for sample items under `derived`, which data may not hold. It is now
+read from the worked-out state.
+
+json-render reads an `$item` at the top of an action's params as the item's path, not its value.
+A button per record that sets `/focus` to `{ "$item": "id" }` set the path and picked nothing. The
+view gives the renderer a copy of the layout in which such a param reads the value
+(`services/widgets/actions.ts`); `statePath` and `clearStatePath` keep the path.
+
 ### Lists grow and tables edit in place
 
 A `Button` runs only the built-in state actions: `pushState` adds a list item (`"$id"` makes its
@@ -396,7 +436,7 @@ could not find the widget at all.
 
 A note export writes each embedded widget as static blocks (`widgetExport`): a heading, checklist
 items as ☑ and ☐, fields, metrics, progress, tables, badges and dividers, one arm per catalog
-component. Expressions, repeats and `visible` are resolved against the saved data by a small
+component. A card prints its description under its title, as the screen shows it. Expressions, repeats and `visible` are resolved against the saved data by a small
 resolver over JSON values that covers exactly the allow-listed expressions, so export does not
 depend on the library's untyped resolver. A horizontal row prints as one line. PDF and DOCX each
 render the same blocks. A widget that is missing, in the trash or in another project stops the
@@ -442,6 +482,15 @@ would misrepresent the note.
   because the library is pre-1.0.
 
 ## Evidence
+
+- `src/lib/services/widgets/inspection.spec.ts` checks each inspection rule on a small guide, and
+  that every template has no fault. `src/lib/controllers/widgets/editing-inspection.spec.ts`
+  checks that a layout write with each fault is refused with its words, that a stored widget with
+  the production fault takes a data change and is refused when its layout is written again, and
+  that a repeat over a formula's list is saved. `widget-tools.spec.ts` checks the same refusal
+  through `create_widget`, the `shows` and `problems` a tool returns, and the quoted JSON error.
+  `note-preview.spec.ts` checks the preview's report per widget, and `widget-view.svelte.spec.ts`
+  presses a repeated button and sees its record.
 
 - `src/lib/controllers/widgets/editing.spec.ts` checks the rule: revisions per part, catalog and prop
   rejection, structural rejection, and the smallest data diff.
