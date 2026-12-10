@@ -7,6 +7,7 @@ import { createMcpToolSurface } from '$lib/server/factories/agent/mcp-tool-facto
 import { createLanguageModelClient } from '$lib/server/config';
 import { agentPayloadObjectSchema, type AgentPayloadObject } from '$lib/models/agent/payload';
 import type { Lab } from './application';
+import { usageMeter } from './usage';
 
 /**
  * An MCP host, as small as one can be: a model, the tools `/mcp` lists, and the server's own
@@ -110,6 +111,13 @@ export async function runMcpHost(
 					}
 				}))
 			});
+			if (completion.usage)
+				usageMeter.add({
+					model: lab.model,
+					prompt: completion.usage.prompt_tokens,
+					completion: completion.usage.completion_tokens,
+					cached: completion.usage.prompt_tokens_details?.cached_tokens ?? 0
+				});
 			const message = completion.choices[0]?.message;
 			if (!message) throw new Error(`The host model returned no message on turn ${turn + 1}`);
 			messages.push(message);

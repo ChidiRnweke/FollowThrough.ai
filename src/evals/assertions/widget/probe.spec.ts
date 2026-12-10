@@ -506,3 +506,70 @@ describe('widget probe picks', () => {
 		).toBe('');
 	});
 });
+
+describe('widget probe in a grid labelled by its header row', () => {
+	// Seen live: a habit grid with a header row of days and, per habit, a row of unlabelled
+	// checkboxes. A person ticks Monday by its column; the probe must too.
+	const day = (key: string) => ({
+		type: 'Checkbox',
+		props: { label: '', checked: { $bindItem: key } },
+		children: []
+	});
+	const header = (text: string) => ({ type: 'Text', props: { text }, children: [] });
+	const grid: WidgetDraft = {
+		title: 'Habits',
+		layout: {
+			root: 'stack',
+			derived: { done: 'count(filter(@/habits, item.mon)) + count(filter(@/habits, item.tue))' },
+			elements: {
+				stack: {
+					type: 'Stack',
+					props: {},
+					children: ['headerRow', 'rows', 'total']
+				},
+				headerRow: {
+					type: 'Stack',
+					props: { direction: 'horizontal' },
+					children: ['corner', 'headMon', 'headTue']
+				},
+				corner: header(''),
+				headMon: header('Mon'),
+				headTue: header('Tue'),
+				rows: {
+					type: 'Stack',
+					props: {},
+					repeat: { statePath: '/habits', key: 'id' },
+					children: ['row']
+				},
+				row: {
+					type: 'Stack',
+					props: { direction: 'horizontal' },
+					children: ['name', 'mon', 'tue']
+				},
+				name: { type: 'Text', props: { text: { $item: 'name' } }, children: [] },
+				mon: day('mon'),
+				tue: day('tue'),
+				total: {
+					type: 'Metric',
+					props: { label: 'This week', value: { $state: '/derived/done' } },
+					children: []
+				}
+			}
+		},
+		data: {
+			habits: [
+				{ id: 'write', name: 'Write 30 minutes', mon: false, tue: false },
+				{ id: 'walk', name: 'Walk', mon: false, tue: true }
+			]
+		}
+	};
+
+	it('ticks a day by the header above its column', () => {
+		expect(
+			probe(grid, [
+				{ kind: 'edit', row: /write 30/i, column: /^tue/i, value: true },
+				{ kind: 'reads', label: /this week/i, near: 2, tolerance: 0 }
+			])
+		).toBe('');
+	});
+});

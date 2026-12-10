@@ -502,6 +502,31 @@ const rowText = (row: JsonValue): string =>
 			? row
 			: '';
 
+/** The keys under `key`, including itself, as a person would see them nested. */
+const subtreeKeys = (widget: Widget, key: string): readonly string[] => {
+	const element = widget.layout.elements[key];
+	return element ? [key, ...element.children.flatMap((child) => subtreeKeys(widget, child))] : [];
+};
+
+/**
+ * The words over an unlabelled control's column: a row of controls laid out beside a header row
+ * of the same length reads each control under the header at its position, as a habit grid's
+ * "Mon … Sun" heads its checkboxes.
+ */
+const columnHeader = (widget: Widget, key: string, state: JsonValue): string => {
+	const elements = widget.layout.elements;
+	const row = Object.values(elements).find((element) => element.children.includes(key));
+	if (!row) return '';
+	const position = row.children.indexOf(key);
+	for (const candidate of Object.values(elements)) {
+		if (candidate === row || candidate.children.length !== row.children.length) continue;
+		const cell = elements[candidate.children[position] ?? ''];
+		const text = cell ? captionOf(cell, state) : undefined;
+		if (text) return text;
+	}
+	return '';
+};
+
 /** The descendants of `key`, including itself, as a person would see them nested. */
 const subtree = (widget: Widget, key: string): readonly WidgetElement[] => {
 	const element = widget.layout.elements[key];
@@ -564,21 +589,28 @@ const edit = (
 		const index = items.findIndex((item) => step.row.test(rowText(item)));
 		if (index === -1) continue;
 		const scope = items[index] ?? null;
-		const control = subtree(widget, key).find((element) => {
-			const field = boundItem(element.props.checked) ?? boundItem(element.props.value);
-			const label =
-				isJsonObject(element.props.label) && typeof element.props.label.$item === 'string'
-					? String((isJsonObject(scope) && scope[element.props.label.$item]) ?? '')
-					: labelOf(element, state.data);
-			return (
-				field !== undefined &&
-				kindFits(element, step.value) &&
-				(step.column ? step.column.test(label) : true)
-			);
-		});
-		const field = control && (boundItem(control.props.checked) ?? boundItem(control.props.value));
-		if (!control || !field) continue;
-		const value = optionValue(control, step.value);
+		const control = subtreeKeys(widget, key)
+			.flatMap((inner) => {
+				const element = widget.layout.elements[inner];
+				return element ? [{ inner, element }] : [];
+			})
+			.find(({ inner, element }) => {
+				const field = boundItem(element.props.checked) ?? boundItem(element.props.value);
+				const own =
+					isJsonObject(element.props.label) && typeof element.props.label.$item === 'string'
+						? String((isJsonObject(scope) && scope[element.props.label.$item]) ?? '')
+						: labelOf(element, state.data);
+				const label = own || columnHeader(widget, inner, state.data);
+				return (
+					field !== undefined &&
+					kindFits(element, step.value) &&
+					(step.column ? step.column.test(label) : true)
+				);
+			});
+		const found = control?.element;
+		const field = found && (boundItem(found.props.checked) ?? boundItem(found.props.value));
+		if (!found || !field) continue;
+		const value = optionValue(found, step.value);
 		if (value === null) continue;
 		return {
 			kind: 'applied',

@@ -7,17 +7,21 @@ import {
 	datasetDescription,
 	evalModel,
 	experimentName,
+	openRouterBaseUrl,
 	sourceRevision,
 	suiteConfig
 } from '../lab/phoenix';
+import { costOf, readPriceList, usageMeter, usageSince, type PriceList } from '../lab/usage';
 import { EVAL_SECTION_QUESTIONS, groupBySection, selectEvalCases } from './case-catalog';
 import { appendEvalResult, buildEvalResultRecord } from '../lab/result-log';
 import { acceptanceCriteriaFor } from './acceptance-criteria';
 
 let lab: Lab;
+let prices: PriceList = { kind: 'failure', reason: 'the price list was not read yet' };
 
 beforeAll(async () => {
 	lab = await createLab();
+	prices = await readPriceList(openRouterBaseUrl());
 });
 
 afterAll(async () => {
@@ -108,12 +112,25 @@ for (const { section, cases, whole } of groupBySection(profiledCases)) {
 							sample
 						};
 						process.stderr.write(`[evals] start ${evalCase.id} sample=${sample}\n`);
+						const metered = usageMeter.read();
+						/** What this case's model calls used and cost, from the provider's reports. */
+						const spent = () => {
+							const usage = usageSince(metered, usageMeter.read());
+							return {
+								calls: usage.calls,
+								promptTokens: usage.promptTokens,
+								completionTokens: usage.completionTokens,
+								cachedPromptTokens: usage.cachedPromptTokens,
+								cost: costOf(usage, prices)
+							};
+						};
 						try {
 							await evalCase.run(lab);
 							await appendEvalResult(
 								resultsPath,
 								buildEvalResultRecord({
 									...record,
+									usage: spent(),
 									outcome: 'passed',
 									durationMs: Date.now() - began,
 									completedAt: new Date().toISOString()
@@ -124,6 +141,7 @@ for (const { section, cases, whole } of groupBySection(profiledCases)) {
 								resultsPath,
 								buildEvalResultRecord({
 									...record,
+									usage: spent(),
 									outcome: 'failed',
 									durationMs: Date.now() - began,
 									failure: error instanceof Error ? error.message : String(error),
@@ -132,8 +150,13 @@ for (const { section, cases, whole } of groupBySection(profiledCases)) {
 							);
 							throw error;
 						} finally {
+							const usage = spent();
+							const cost =
+								usage.cost.kind === 'priced'
+									? `$${usage.cost.usd.toFixed(4)}`
+									: `unpriced (${usage.cost.reason})`;
 							process.stderr.write(
-								`[evals] end ${evalCase.id} sample=${sample} durationMs=${Date.now() - began}\n`
+								`[evals] end ${evalCase.id} sample=${sample} durationMs=${Date.now() - began} tokens=${usage.promptTokens}+${usage.completionTokens} cost=${cost}\n`
 							);
 						}
 					}
