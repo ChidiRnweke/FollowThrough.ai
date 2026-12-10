@@ -25,7 +25,7 @@ import {
 	tidewaterReleases,
 	werkplaatsGids
 } from './guide-content';
-import { guideNote, type GuideContent, type GuideTopic } from './guides';
+import { guideNote, guideReference, type GuideContent, type GuideTopic } from './guides';
 
 const editing = createWidgetEditingController();
 const noRecords: WidgetSourceRecords = {
@@ -108,6 +108,34 @@ describe('authoring builds', () => {
 			});
 		}
 	);
+});
+
+/**
+ * Seen live: a guide put each topic's purpose in its card's description. The screen shows a
+ * description under the card title; the export leaves it out, so the probe must not.
+ */
+const kestrelReference = guideReference(kestrelHandbook);
+const guideCard = kestrelReference.layout.elements.guide;
+if (!guideCard) throw new Error('The guide reference has a "guide" card');
+const describedGuide: WidgetDraft = {
+	...kestrelReference,
+	layout: {
+		...kestrelReference.layout,
+		elements: {
+			...kestrelReference.layout.elements,
+			guide: {
+				...guideCard,
+				props: { ...guideCard.props, description: { $state: '/derived/topic/purpose' } },
+				children: guideCard.children.filter((child) => child !== 'purpose')
+			}
+		}
+	}
+};
+
+describe('a guide whose purpose is its card description', () => {
+	it('is passed, because a person sees the description', () => {
+		expect(findings(describedGuide, probeOf('widget-guide-handbook'))).toEqual([]);
+	});
 });
 
 describe('authoring edits', () => {

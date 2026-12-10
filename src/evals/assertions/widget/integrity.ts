@@ -255,9 +255,11 @@ const readsOf = (
 };
 
 /**
- * Reads that find nothing, on what a person sees. Bindings of a text field or a checkbox may
- * start empty, and so may any field a button reads when pressed: the amount of an expense not yet
- * typed. Every other read shows its value, so finding nothing is a blank. A read under a
+ * Reads that find nothing, on what a person sees. An input bound to a value the data holds as
+ * `null` is a value not known yet, such as the score of an exam not taken. Bindings of a text
+ * field or a checkbox may start empty, and so may any field a button reads when pressed: the
+ * amount of an expense not yet typed. Every other read shows its value, so finding nothing is a
+ * blank. A read under a
  * `visible` condition is not checked here: an unset flag hides what it guards, which is its job.
  */
 export const unresolvedReads = (
@@ -298,7 +300,8 @@ export const unresolvedReads = (
 				if (found.found !== undefined && found.found !== null) continue;
 				if (
 					found.read.startsWith('$bind') &&
-					(EMPTY_START_ALLOWED.has(element.type) ||
+					(found.found === null ||
+						EMPTY_START_ALLOWED.has(element.type) ||
 						(found.pointer !== undefined && drafts.has(found.pointer)))
 				)
 					continue;
@@ -387,12 +390,15 @@ export const blankOnFirstPaint = (
 				what
 			});
 		switch (at.element.type) {
+			// A literal "" is a spacer someone wrote on purpose, such as a grid's empty corner; a
+			// read that comes back empty is the blank a person was not meant to see.
 			case 'Heading':
 			case 'Text':
-				if (shown(prop('text')) === '') blank({ kind: 'text' });
+				if (isObject(at.element.props.text) && shown(prop('text')) === '') blank({ kind: 'text' });
 				break;
 			case 'Metric':
-				if (shown(prop('value')) === '') blank({ kind: 'metric' });
+				if (isObject(at.element.props.value) && shown(prop('value')) === '')
+					blank({ kind: 'metric' });
 				break;
 			case 'Card': {
 				const title = shown(prop('title'));

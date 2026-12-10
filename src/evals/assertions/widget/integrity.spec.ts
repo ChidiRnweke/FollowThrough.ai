@@ -74,6 +74,58 @@ const draftForm: WidgetDraft = {
 	data: { items: [{ id: 'rent', name: 'Rent', amount: 1200 }], newName: '', newAmount: null }
 };
 
+/** A score not known yet, which the input shows empty until it is typed. */
+const notYetKnown: WidgetDraft = {
+	title: 'Grades',
+	layout: {
+		root: 'card',
+		derived: { needed: 'if(@/final == null, round((70 - @/midterm * 0.5) / 0.5, 1), 0)' },
+		elements: {
+			card: { type: 'Card', props: { title: 'Grades' }, children: ['midterm', 'final', 'needed'] },
+			midterm: {
+				type: 'NumberInput',
+				props: { label: 'Midterm', value: { $bindState: '/midterm' } },
+				children: []
+			},
+			final: {
+				type: 'NumberInput',
+				props: { label: 'Final exam', value: { $bindState: '/final' } },
+				children: []
+			},
+			needed: {
+				type: 'Metric',
+				props: { label: 'Needed on the final', value: { $state: '/derived/needed' } },
+				children: []
+			}
+		}
+	},
+	data: { midterm: 65, final: null }
+};
+
+/** A grid whose header row opens with an empty corner cell, as a live flash run built it. */
+const spacerGrid: WidgetDraft = {
+	title: 'Habits',
+	layout: {
+		root: 'grid',
+		elements: {
+			grid: {
+				type: 'Grid',
+				props: { columns: 2 },
+				children: ['corner', 'monday', 'habit', 'tick']
+			},
+			corner: { type: 'Text', props: { text: '' }, children: [] },
+			monday: { type: 'Text', props: { text: 'Mon' }, children: [] },
+			habit: { type: 'Text', props: { text: 'Write 30 minutes' }, children: [] },
+			tick: {
+				type: 'Checkbox',
+				props: { label: '', checked: { $bindState: '/write/mon' } },
+				children: []
+			}
+		}
+	},
+	data: { write: { mon: false } }
+};
+
 const integrityOf = (draft: WidgetDraft) => {
 	const widget = widgetBuilder({ ...draft });
 	return widgetIntegrity(widget, widget.data, {});
@@ -118,6 +170,16 @@ describe('widget integrity on widgets that work', () => {
 	// Seen live: an expense form's amount starts as null until someone types it, and "Add" reads it.
 	it('lets a field that a button reads start empty', () => {
 		expect(integrityOf(draftForm).map(describeFinding)).toEqual([]);
+	});
+
+	// Seen live: a grade calculator kept the final exam not yet taken as `null`.
+	it('lets an input stand empty on a value the data holds as null', () => {
+		expect(integrityOf(notYetKnown).map(describeFinding)).toEqual([]);
+	});
+
+	// Seen live: a habit grid's header row starts with an empty Text as its corner cell.
+	it('lets a literal empty text stand as a spacer', () => {
+		expect(integrityOf(spacerGrid).map(describeFinding)).toEqual([]);
 	});
 
 	it.each([
