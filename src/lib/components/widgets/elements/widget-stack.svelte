@@ -21,7 +21,7 @@
 	style={layoutGap[props.gap ?? 'md']}
 	class={cn(
 		'flex min-w-0 gap-(--widget-gap)',
-		props.direction === 'horizontal' ? 'flex-row flex-wrap items-end' : 'flex-col'
+		props.direction === 'horizontal' ? 'flex-row flex-wrap items-start' : 'flex-col'
 	)}
 >
 	{@render children?.()}

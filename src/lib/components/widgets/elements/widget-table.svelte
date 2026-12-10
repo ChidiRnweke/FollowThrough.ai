@@ -34,14 +34,19 @@
 		)
 	);
 
-	// A two-column table whose first column is text in every row reads as terms and what they
-	// mean: the first cell names its row. It is set in weight 600 at 30% of the width, and in a
-	// narrow widget each row stacks its name over its text.
+	// A two-column table of names and what they mean: both columns hold text in every row, and
+	// the second runs longer than the first. The first cell names its row, in weight 600 across 30%
+	// of the width, and in a narrow widget each row stacks its name over its text. A table of
+	// names and dates, or of numbers, keeps the plain table.
+	const longest = (values: readonly JsonValue[]) =>
+		Math.max(...values.map((value) => String(value).length));
 	const named = $derived.by(() => {
 		const [first, second] = props.columns;
 		if (props.columns.length !== 2 || !first || !second) return undefined;
-		const names = valuesOf(first.key);
-		return names.length > 0 && names.every((value) => typeof value === 'string')
+		const [names, texts] = [valuesOf(first.key), valuesOf(second.key)];
+		const allText = (values: readonly JsonValue[]) =>
+			values.length === rows.length && values.every((value) => typeof value === 'string');
+		return rows.length > 0 && allText(names) && allText(texts) && longest(texts) > longest(names)
 			? { name: first, text: second }
 			: undefined;
 	});

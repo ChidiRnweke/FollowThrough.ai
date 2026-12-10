@@ -187,6 +187,19 @@ describe('Widget table of names and their text', () => {
 		}).toEqual({ header: 0, name: ['Private network', '600'], gap: 4 });
 	});
 
+	it('keeps a table of names and dates a plain table', () => {
+		const host = renderTable(
+			860,
+			[
+				{ key: 'note', label: 'Note' },
+				{ key: 'updated', label: 'Updated' }
+			],
+			[{ note: 'Hosting the team wiki', updated: '2026-12-10' }]
+		);
+
+		expect(getComputedStyle(host.querySelector('td')!).fontWeight).toBe('400');
+	});
+
 	it('keeps a numeric first column out of the name rule', () => {
 		const host = renderTable(
 			860,
