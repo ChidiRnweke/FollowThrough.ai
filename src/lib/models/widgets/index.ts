@@ -1399,8 +1399,8 @@ export type WidgetReadFound =
  * the layout key, `at` the prop (or `repeat` and `visible`) that reads.
  *
  * Two classes, which the inspection service acts on differently. A structural fault is one the
- * layout can never show, whatever its data: `member-syntax`, `undeclared-root`, `unwritable` and
- * `unclosed-template`. Every other kind describes a value that is nothing, empty or unused right
+ * layout can never show, whatever its data: `member-syntax`, `undeclared-root`, `unwritable`,
+ * `unclosed-template` and `cycle`. Every other kind describes a value that is nothing, empty or unused right
  * now, which can be right, and is reported with what the widget shows.
  */
 export type WidgetFinding =
@@ -1428,6 +1428,12 @@ export type WidgetFinding =
 			readonly pointer: string;
 			readonly root: 'derived' | 'sources';
 			readonly declared: readonly string[];
+	  }
+	/** A part that holds itself through its children: `loop` runs from it back to it. */
+	| {
+			readonly kind: 'cycle';
+			readonly element: string;
+			readonly loop: readonly string[];
 	  }
 	/** A read of a data key the data lacks and that no input or action in the layout writes. */
 	| {

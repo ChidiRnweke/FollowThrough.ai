@@ -28,6 +28,15 @@ import {
 	unscoredMetric,
 	unsetNumber
 } from '$lib/testing/widgets/fixtures/ordinary-states';
+import {
+	cyclicCard,
+	emptyRepeatMemberSyntax,
+	hiddenTypo,
+	sourceRowTypo,
+	undeclaredFlag,
+	unsetableFlag,
+	validatedForm
+} from '$lib/testing/widgets/fixtures/hidden-faults';
 import { testActor, testNow, testProjectId } from '$lib/testing/workspace/fixtures/domain-builders';
 
 /**
@@ -175,5 +184,174 @@ describe('a stored widget with a fault', () => {
 				later
 			).kind
 		).toBe('applied');
+	});
+});
+
+const TOTL = {
+	path: '/layout/elements/total/props/text',
+	message:
+		'`/derived/totl` names no formula in this layout; its formulas are `total`. Read one of them, or add `totl` to `derived`.'
+};
+
+// A structural fault holds whatever the data becomes, so a part a person does not see yet is
+// inspected as well: it is the part that shows the fault once a flag is set or a row arrives.
+describe('creating a widget with a fault in a part not drawn yet', () => {
+	it.each([
+		[
+			'a part guarded by a formula the layout does not declare',
+			undeclaredFlag,
+			{
+				path: '/layout/elements/warning/visible',
+				message:
+					'`/derived/hasOverdue` names no formula in this layout; its formulas are `overdue`. Read one of them, or add `hasOverdue` to `derived`.'
+			}
+		],
+		[
+			'a part guarded by a flag nothing sets',
+			unsetableFlag,
+			{
+				path: '/layout/elements/note/visible',
+				message:
+					'`/ready` reads `ready`, which the data does not hold and nothing in this layout writes, so it shows nothing whatever the data holds. Read a key the data holds, or bind an input or an action to it.'
+			}
+		],
+		['a misspelt formula behind a flag not set yet', hiddenTypo, TOTL],
+		[
+			'member syntax in a repeat over an empty list',
+			emptyRepeatMemberSyntax,
+			{
+				path: '/layout/elements/entry/props/text',
+				message:
+					'`/derived/topic.name` finds nothing; `$state` takes a JSON pointer: `/derived/topic/name`'
+			}
+		],
+		[
+			'a misspelt formula in each row of the project’s todos',
+			sourceRowTypo,
+			{
+				path: '/layout/elements/count/props/text',
+				message:
+					'`/derived/countt` names no formula in this layout; its formulas are `count`. Read one of them, or add `countt` to `derived`.'
+			}
+		]
+	])('refuses %s', (_name, draft, issue) => {
+		expect(issues(create(draft))).toEqual([issue]);
+	});
+
+	it('refuses a layout write that adds a misspelt read to a hidden part', () => {
+		const fixed: WidgetDraft = {
+			...hiddenTypo,
+			layout: {
+				...hiddenTypo.layout,
+				elements: {
+					...hiddenTypo.layout.elements,
+					total: {
+						...hiddenTypo.layout.elements.total!,
+						props: { text: { $state: '/derived/total' } }
+					}
+				}
+			}
+		};
+		expect(
+			issues(
+				writeLayout(fixed, [
+					{
+						op: 'replace',
+						path: '/elements/total/props/text',
+						value: { $state: '/derived/totl' }
+					}
+				])
+			)
+		).toEqual([TOTL]);
+	});
+
+	it('saves a read of the result json-render’s form check writes by default', () => {
+		expect(issues(create(validatedForm))).toBe('applied');
+	});
+
+	it('refuses a part that holds itself, naming the loop', () => {
+		expect(issues(create(cyclicCard))).toContainEqual({
+			path: '/layout/elements/card/children',
+			message:
+				'`card` holds itself: card → card. A part cannot sit inside itself; remove `card` from the children of `card`.'
+		});
+	});
+});
+
+/** The misspelt total, shown at once: stored before the write path refused it. */
+const shownTypo: WidgetDraft = {
+	...hiddenTypo,
+	layout: {
+		...hiddenTypo.layout,
+		elements: {
+			...hiddenTypo.layout.elements,
+			total: { type: 'Text', props: { text: { $state: '/derived/totl' } }, children: [] }
+		}
+	}
+};
+
+// A stored fault stays the same fault while the rest of the layout changes around it.
+describe('writing the layout of a stored widget with a fault the write does not touch', () => {
+	it.each([
+		[
+			'adds an unrelated formula',
+			shownTypo,
+			[{ op: 'add', path: '/derived/items', value: 'count(@/items)' }]
+		],
+		[
+			'renames the label of a column no row holds',
+			renamedKeyGuide,
+			[{ op: 'replace', path: '/elements/steps/props/columns/1/label', value: 'Who' }]
+		],
+		[
+			'reorders the options of a choice on none of them',
+			unchosenGuide,
+			[
+				{
+					op: 'replace',
+					path: '/elements/picker/props/options',
+					value: [
+						{ value: 'repairs', label: 'Repairs' },
+						{ value: 'returns', label: 'Returns' }
+					]
+				}
+			]
+		],
+		[
+			'rewords a template that is still open',
+			unclosedTemplateGuide,
+			[
+				{
+					op: 'replace',
+					path: '/elements/purpose/props/text',
+					value: { $template: 'Purpose: ${/derived/topic/purpose' }
+				}
+			]
+		]
+	] satisfies readonly (readonly [string, WidgetDraft, JsonPatch])[])(
+		'saves a write that %s',
+		(_name, draft, patch) => {
+			expect(issues(writeLayout(draft, patch))).toBe('applied');
+		}
+	);
+
+	it('refuses a second part with the same misspelt read', () => {
+		expect(
+			issues(
+				writeLayout(shownTypo, [
+					{
+						op: 'add',
+						path: '/elements/again',
+						value: { type: 'Text', props: { text: { $state: '/derived/totl' } }, children: [] }
+					},
+					{ op: 'add', path: '/elements/card/children/-', value: 'again' }
+				])
+			)
+		).toEqual([
+			{
+				path: '/layout/elements/again/props/text',
+				message: TOTL.message
+			}
+		]);
 	});
 });

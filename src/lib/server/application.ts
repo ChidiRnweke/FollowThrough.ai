@@ -567,6 +567,7 @@ export function createApplication(
 			attachmentIndexer: knowledge
 		},
 		deliverables: {
+			now,
 			exportSettingsRules: deliverables.exportSettingsRules,
 			artifactFiles: deliverables.artifactFiles,
 			syncMutations: synchronization.mutations,

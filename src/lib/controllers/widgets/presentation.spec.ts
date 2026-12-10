@@ -19,6 +19,14 @@ import {
 	unsetInputs,
 	untitledChecklist
 } from '$lib/testing/widgets/fixtures/ordinary-states';
+import {
+	cyclicCard,
+	emptyRepeatMemberSyntax,
+	hiddenTypo,
+	sourceRowTypo,
+	undeclaredFlag,
+	unsetableFlag
+} from '$lib/testing/widgets/fixtures/hidden-faults';
 
 /**
  * What the renderer is given (ADR 0043). A part is replaced by a problem only when its fault is
@@ -99,5 +107,52 @@ describe('the view of a widget with a structural fault', () => {
 				'`/sources/todoz` names no source in this layout; its sources are `todos`. Read one of them, or add `todoz` to `sources`.'
 			]
 		});
+	});
+});
+
+// A part that is not drawn cannot show a problem in its place, so its fault is listed.
+describe('the view of a stored widget with a fault in a part not drawn', () => {
+	it.each([
+		[
+			'a part guarded by an undeclared formula',
+			undeclaredFlag,
+			{},
+			'`/derived/hasOverdue` names no formula in this layout; its formulas are `overdue`. Read one of them, or add `hasOverdue` to `derived`.'
+		],
+		[
+			'a part guarded by a flag nothing sets',
+			unsetableFlag,
+			{},
+			'`/ready` reads `ready`, which the data does not hold and nothing in this layout writes, so it shows nothing whatever the data holds. Read a key the data holds, or bind an input or an action to it.'
+		],
+		[
+			'a misspelt formula behind a flag not set yet',
+			hiddenTypo,
+			{},
+			'`/derived/totl` names no formula in this layout; its formulas are `total`. Read one of them, or add `totl` to `derived`.'
+		],
+		[
+			'member syntax in a repeat over an empty list',
+			emptyRepeatMemberSyntax,
+			{},
+			'`/derived/topic.name` finds nothing; `$state` takes a JSON pointer: `/derived/topic/name`'
+		],
+		[
+			'a misspelt formula in a repeat over todos, none of them open',
+			sourceRowTypo,
+			{ todos: [] },
+			'`/derived/countt` names no formula in this layout; its formulas are `count`. Read one of them, or add `countt` to `derived`.'
+		]
+	] satisfies readonly (readonly [string, WidgetDraft, WidgetSourceRows, string])[])(
+		'lists %s',
+		(_name, draft, rows, said) => {
+			expect(view(draft, rows).problems).toEqual([said]);
+		}
+	);
+
+	it('draws a stored part that holds itself, and names the loop', () => {
+		expect(view(cyclicCard).problems).toContain(
+			'`card` holds itself: card → card. A part cannot sit inside itself; remove `card` from the children of `card`.'
+		);
 	});
 });

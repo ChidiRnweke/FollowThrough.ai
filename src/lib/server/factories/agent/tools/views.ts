@@ -331,12 +331,16 @@ export const exportSettings = <Input extends { readonly projectId: ProjectId }>(
  * What a widget shows, as an agent reads it after writing or reading one: a line per element a
  * person sees, and the faults a person would notice. An agent cannot open the widget, and a
  * widget whose reads find nothing looked "shown" to every check it could make before. When the
- * report cannot be read, the widget is still saved, and the agent is told not to make it again.
+ * report cannot be read after a write, the widget is still saved, and the agent is told not to
+ * make it again; after a read or a note preview, nothing was made, so it is only told why.
  */
-export const widgetShows = (report: WidgetReport): AgentPayloadObject =>
+export const widgetShows = (report: WidgetReport, after: 'write' | 'read'): AgentPayloadObject =>
 	report.kind === 'failure'
 		? {
-				report: `The widget is saved, but what it shows could not be read: ${report.reason}. Do not create it again; read it with read_widget.`
+				report:
+					after === 'write'
+						? `The widget is saved, but what it shows could not be read: ${report.reason}. Do not create it again; read it with read_widget.`
+						: `What this widget shows could not be read: ${report.reason}.`
 			}
 		: {
 				shows: report.shows.elements.map(
@@ -479,7 +483,7 @@ const noteEntry = (entry: NotePreviewEntry, images: PreviewImage[]): AgentPayloa
 								? 'shown'
 								: 'shown_with_problems',
 						title: entry.outcome.title,
-						...widgetShows(entry.outcome.report)
+						...widgetShows(entry.outcome.report, 'read')
 					}
 				: {
 						kind: 'widget',

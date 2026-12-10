@@ -318,7 +318,11 @@ export class Widgets implements WidgetsController {
 		try {
 			rows = await this.sourceRows(widget);
 		} catch (error) {
-			return { kind: 'failure', reason: error instanceof Error ? error.message : String(error) };
+			const reason = error instanceof Error ? error.message : String(error);
+			// The caller's result succeeds with this failure inside it, so the boundary logs no
+			// warning: say here that the store behind the widget's sources did not answer.
+			console.warn(`[widgets] The sources of widget ${widget.id} could not be read: ${reason}`);
+			return { kind: 'failure', reason };
 		}
 		const { layout, data } = widget;
 		const { widgetEvaluation: evaluation, widgetInspection: inspection } = this.dependencies;

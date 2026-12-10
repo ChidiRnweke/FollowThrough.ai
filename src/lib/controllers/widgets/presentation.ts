@@ -48,12 +48,9 @@ export class WidgetPresentation implements WidgetPresentationController {
 		const rendered = this.actions.rendered(layout);
 		const inPlace = new Map<string, string[]>();
 		const problems: string[] = [];
-		for (const finding of this.inspection.findings(layout, state, sources)) {
-			const placement = this.inspection.placement(layout, finding);
-			if (placement === 'none' || !('element' in finding)) continue;
-			const said = this.inspection.describe(finding);
-			if (placement === 'listed') problems.push(said);
-			else inPlace.set(finding.element, [...(inPlace.get(finding.element) ?? []), said]);
+		for (const { finding, says, placement } of this.inspection.stated(layout, state, sources)) {
+			if (placement === 'listed' || !('element' in finding)) problems.push(says);
+			else inPlace.set(finding.element, [...(inPlace.get(finding.element) ?? []), says]);
 		}
 		return {
 			problems,

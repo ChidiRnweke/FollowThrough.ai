@@ -759,7 +759,7 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 					...(creation.projectId ? { projectId: creation.projectId } : {}),
 					draft: creation.draft.draft
 				});
-				return { ...createdWidget(widget, creation.noteId), ...widgetShows(report) };
+				return { ...createdWidget(widget, creation.noteId), ...widgetShows(report, 'write') };
 			}
 		),
 		list_widgets: defineTool(
@@ -780,7 +780,7 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 			agentToolInputSchemas.read_widget,
 			async (input) => {
 				const { widget, report } = await controllers.widgets().get(input);
-				return { widget, ...widgetShows(report) };
+				return { widget, ...widgetShows(report, 'read') };
 			}
 		),
 		edit_widget_data: defineTool(
@@ -793,7 +793,7 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 					widgetId: edit.widgetId,
 					edit: { kind: 'data', expectedDataRevision: edit.expectedDataRevision, patch: edit.patch }
 				});
-				return { widget, ...widgetShows(report) };
+				return { widget, ...widgetShows(report, 'write') };
 			}
 		),
 		edit_widget_layout: defineTool(
@@ -810,7 +810,7 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 						patch: edit.patch
 					}
 				});
-				return { widget, ...widgetShows(report) };
+				return { widget, ...widgetShows(report, 'write') };
 			}
 		)
 	});

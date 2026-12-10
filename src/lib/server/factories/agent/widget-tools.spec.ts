@@ -275,6 +275,17 @@ describe('agent widget tools', () => {
 				'The widget is saved, but what it shows could not be read: The todo store did not answer. Do not create it again; read it with read_widget.'
 		});
 	});
+	// Reading a widget makes nothing, so its report must not speak of creating one again.
+	it('say on a read that what the widget shows could not be read, and nothing of creating it', async () => {
+		const { repository, tool } = setup();
+		repository.widgets = [widgetBuilder({ ...widgetTemplates.dashboard })];
+		const output = await tool('read_widget')
+			.prepare({ widgetId: testWidgetId() })
+			.execute(new AbortController().signal);
+		expect(JSON.parse(JSON.stringify(output)).report).toBe(
+			'What this widget shows could not be read: The todo store did not answer.'
+		);
+	});
 	it('give the agent the catalog it must write to', async () => {
 		const { tool } = setup();
 		const output = await tool('read_widget_catalog')

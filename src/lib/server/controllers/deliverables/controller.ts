@@ -152,6 +152,8 @@ export interface DeliverablesController {
 
 /** Everything the {@link DeliverablesController} needs, injected so it can be built and tested without real stores. */
 export interface DeliverablesDependencies {
+	/** The process clock; a widget's source rows are overdue against its date. */
+	readonly now: () => DateTime;
 	readonly exportSettingsRules: ExportSettingsRules;
 	readonly artifactFiles: ArtifactFiles;
 	syncMutations: WorkspaceMutationGuard;
@@ -582,7 +584,7 @@ export class Deliverables implements DeliverablesController {
 		]);
 		return this.dependencies.widgetSources.rows(widget.layout.sources, {
 			projectId: widget.projectId,
-			today: new Date().toISOString().slice(0, 10) as LocalDate,
+			today: this.dependencies.now().slice(0, 10) as LocalDate,
 			todos,
 			notes
 		});

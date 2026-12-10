@@ -211,15 +211,33 @@ One shared service, `src/lib/services/widgets/inspection.ts`, finds what a perso
 from the layout and the state the formula rule worked out. It sorts each finding into one of two
 classes, and the write path, the view and the report act on each class differently.
 
-A **structural fault** is a read the layout can never fill, whatever its data:
+A **structural fault** is a fault of the layout itself. No value that the widget's formulas,
+sources, inputs or actions produce can mend it:
 
 - a pointer written with the formula language's `.field`, such as `/derived/topic.rows` where
-  `/derived/topic` exists. The finding names the slash form it meant;
+  `topic` is a formula. The finding names the slash form it meant. A dot in the key directly under
+  a declared formula or source, or in a top-level data key the layout knows, is decided from the
+  layout. A dot deeper down, such as `/derived/topic/steps.rows`, is decided only where the state
+  finds the value it meant;
 - a read of `/derived/<name>` with no formula of that name, or of `/sources/<name>` with no source
   of that name;
-- a read of a data key that the data does not hold and that nothing in the layout writes: no
-  `$bindState` binds it, and no action's `statePath` or `clearStatePath` sets it;
-- a `$template` read left open with `${`.
+- a read of a data key that the saved data does not hold and that nothing in the layout writes: no
+  `$bindState` binds it, no action's `statePath` or `clearStatePath` sets it, and no
+  `validateForm` writes it. A `validateForm` that names no `statePath` writes `/formValidation`,
+  as json-render's action provider does. Only a data write from outside the widget, by an agent or
+  the JSON editor, could add such a key;
+- a `$template` read left open with `${`;
+- a part that holds itself through its children. The finding names the loop.
+
+These are found in every part reachable from the root, whether or not it is drawn on the current
+data: a part hidden by a flag, or repeated over a list that is empty now or over sources whose
+rows are not known, is the part that shows the fault once it is drawn. Only the deeper member
+syntax above needs the state, so it is found only in parts that are drawn.
+
+A wrong field below the first key, such as `/derived/topic/nmae` or `/settings/colour` where
+`topic` and `settings` exist, cannot be told from an optional field that is absent now without a
+schema of the data. It is reported to the author in `problems` when the part is drawn, and it is
+neither refused nor shown in the view.
 
 A **value that is nothing now** can be right, and is not a fault of the layout: a `null` or
 absent field of a record, a formula that matches no record or has no value on the current data (the
@@ -234,10 +252,14 @@ nothing.
 
 A layout or parts write to a stored widget is refused only for such a finding that the write
 introduces. The inspection finds the refusing findings of the stored layout and of the new layout
-on the same data, and refuses the difference, so a change of title saves in any data state.
-Earlier, a stored widget with a fault was refused when its layout was written again, until the
-fault was mended. That rule is reversed: a fault the write does not touch is reported, not
-refused. A data write is never inspected. No refusal tells an author to change the data to get a
+on the same data, and refuses the ones that are new, so a change of title saves in any data state.
+A finding is the same fault in both when it has the same kind, part, prop and pointer (for a
+column, the same key; for a loop, the same part). Its words do not count: adding or removing a
+formula or source elsewhere, relabelling a column no row holds, reordering the options of a choice
+on none of them, or rewording a template that is still open leaves the fault as it was. A fault
+moved to another part, or repeated in a second part, is new and is refused. Earlier, a stored
+widget with a fault was refused when its layout was written again, until the fault was mended.
+That rule is reversed: a fault the write leaves as it was is reported, not refused. A data write is never inspected. No refusal tells an author to change the data to get a
 layout write through.
 
 The rows of workspace sources are not known where a layout is written, so reads through them, and
@@ -260,16 +282,20 @@ and `read_widget`, as one line per element a person sees and its findings, and `
 reports the same per widget. Markdown is reported once per element, however many rows repeat it.
 The report of a nine-topic guide is about 110 tokens. The report is read after the widget is
 saved; when it cannot be read, for example because the todo store does not answer,
-`create_widget` returns the saved widget and a `report` line that says so and asks the agent not
-to create it again. The evals read the same findings, and grade a first paint strictly: a value
+`create_widget` and the edit tools return the saved widget and a `report` line that says so and
+asks the agent not to create it again. `read_widget` and `preview_note` made nothing, so their
+line only says what could not be read. The controller logs the failed read at warn, because the
+result it returns succeeds with the failure inside it and the boundary would log success. The evals read the same findings, and grade a first paint strictly: a value
 that is nothing on the first paint fails a case though it refuses no write.
 
 A stored widget with a structural fault still renders. The view (`WidgetPresentation.view`) draws
 the widget's problem element, with the same words and the "Change with agent" fix, in place of a
-part only when that part is a leaf that no repeat draws and that a person does not operate: not a
-container, not a repeat or a part of one, and not an input, select, slider, checkbox, button or
-editable table. Every other structural fault is listed once under the widget, beside the
-formula issues, so a card keeps its children, every row still renders and a control stays usable.
+part only when that part is drawn on the current data and is a leaf that no repeat draws and that
+a person does not operate: not a container, not a repeat or a part of one, and not an input,
+select, slider, checkbox, button or editable table. Every other structural fault is listed once
+under the widget, beside the formula issues, so a card keeps its children, every row still
+renders, a control stays usable, and a part that is hidden or has no rows yet still says what is
+wrong with it.
 A value that is nothing now changes nothing in the view.
 
 A repeat over a formula's list was refused before, because the structural check read the repeat
@@ -536,8 +562,12 @@ ordinary-states.ts`) report Markdown once per element, say nothing of a table wi
   texts, and that a misnamed source is listed once while its repeat renders.
   `widget-tools.spec.ts` checks the refusal through `create_widget`, the `shows` and `problems` a
   tool returns, a saved widget whose report could not be read, and the quoted JSON error.
-  `note-preview.spec.ts` checks the preview's report per widget, and `widget-view.svelte.spec.ts`
-  presses a repeated button and sees its record.
+  The faults in parts not drawn (`src/lib/testing/widgets/fixtures/hidden-faults.ts`) are
+  refused on create and listed by the view; a write that leaves a stored fault as it was saves, a
+  second part with the same bad read is refused, a read of `/formValidation` saves, and a part that
+  holds itself is refused and does not stop the view. `tools/views.spec.ts` checks the preview's
+  words for a report that could not be read. `note-preview.spec.ts` checks the preview's report
+  per widget, and `widget-view.svelte.spec.ts` presses a repeated button and sees its record.
 
 - `src/lib/controllers/widgets/editing.spec.ts` checks the rule: revisions per part, catalog and prop
   rejection, structural rejection, and the smallest data diff.

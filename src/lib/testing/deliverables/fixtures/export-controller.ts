@@ -64,6 +64,7 @@ export const exportControllerFixture = (overrides: ExportOverrides = {}) => {
 		testActor(),
 		new WorkspaceCommandRulesService(),
 		capabilityDependencies<DeliverablesDependencies>({
+			now: testClock,
 			...agentToolResultsFixture(),
 			exportSettingsRules: new ExportSettingsRuleService(),
 			artifactFiles: new ArtifactFileService(),

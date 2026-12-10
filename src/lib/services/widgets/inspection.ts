@@ -50,15 +50,22 @@ export interface IWidgetInspectionService {
 		before: readonly WidgetFinding[],
 		after: readonly WidgetFinding[]
 	): readonly WidgetIssue[];
-	/** Whether a finding is a fault the layout can never show past, whatever its data. */
-	structural(finding: WidgetFinding): boolean;
 	/**
-	 * Where the view states a structural fault: `in-place`, instead of the part, only for a leaf
-	 * that no repeat draws and a person does not operate; `listed` once under the widget for any
-	 * other, so a card keeps its children, every row of a repeat still renders and a control stays
-	 * usable. A finding that is not structural is not stated in the view at all.
+	 * The structural faults the view states, and where: `in-place`, instead of the part, only for
+	 * a leaf drawn on `state` that no repeat draws and a person does not operate; `listed` once
+	 * under the widget for any other, so a card keeps its children, every row of a repeat still
+	 * renders, a control stays usable and a part not drawn yet still says what is wrong with it.
+	 * A finding that is not structural is not stated in the view at all.
 	 */
-	placement(layout: WidgetLayout, finding: WidgetFinding): 'in-place' | 'listed' | 'none';
+	stated(
+		layout: WidgetLayout,
+		state: WidgetState,
+		sources: WidgetSourcesKnown
+	): readonly {
+		readonly finding: WidgetFinding;
+		readonly says: string;
+		readonly placement: 'in-place' | 'listed';
+	}[];
 	/** Each choice, slider and number that steers the widget, moved to its other values. */
 	controlProbes(layout: WidgetLayout, data: WidgetData): readonly WidgetControlProbe[];
 	/**
@@ -538,9 +545,17 @@ const keyFindings = (at: Drawn, rows: readonly JsonValue[]): readonly WidgetFind
 };
 
 /**
- * The data keys a layout can write: the first key of every `$bindState`, and of every action's
- * `statePath` and `clearStatePath`. A read of a key the data lacks is a value not set yet when
- * something here can set it, and a read that can never show anything when nothing can.
+ * Where json-render's `validateForm` writes its result when the action names no `statePath`
+ * (`ActionProvider.svelte` in `@json-render/svelte`). The other actions the catalog admits write
+ * only the paths they name.
+ */
+const FORM_VALIDATION = '/formValidation';
+
+/**
+ * The data keys a layout can write: the first key of every `$bindState`, of every action's
+ * `statePath` and `clearStatePath`, and of the path `validateForm` writes by default. A read of a
+ * key the data lacks is a value not set yet when something here can set it, and a read that can
+ * never show anything when nothing can.
  */
 const writtenKeys = (layout: WidgetLayout): ReadonlySet<string> =>
 	new Set(
@@ -551,36 +566,115 @@ const writtenKeys = (layout: WidgetLayout): ReadonlySet<string> =>
 				),
 				...Object.values(element.on ?? {})
 					.flatMap((binding) => (Array.isArray(binding) ? binding : [binding]))
-					.flatMap((binding) =>
-						[binding.params?.statePath, binding.params?.clearStatePath].filter(
-							(pointer): pointer is string => typeof pointer === 'string'
-						)
-					)
+					.flatMap((binding) => {
+						const named = [binding.params?.statePath, binding.params?.clearStatePath].filter(
+							(pointer): pointer is string => typeof pointer === 'string' && pointer !== ''
+						);
+						return binding.action === 'validateForm' && named.length === 0
+							? [FORM_VALIDATION]
+							: named;
+					})
 			])
 			.flatMap((pointer) => tokens(pointer).slice(0, 1))
 	);
 
-/** The structural fault of a pointer, if it has one: a read the layout can never fill. */
-const structuralFault = (
+/**
+ * The structural fault of a pointer that needs no data to decide, if it has one: a formula or
+ * source the layout does not declare, a data key nothing holds or writes, or member syntax
+ * directly under a declared root (`/derived/topic.rows` where `topic` is a formula). A dotted key
+ * deeper down is decided on the state, where the value it meant can be found.
+ */
+const layoutFault = (
 	layout: WidgetLayout,
 	data: WidgetData,
-	state: JsonValue,
 	written: ReadonlySet<string>,
 	place: { readonly element: string; readonly at: string },
 	pointer: string
 ): WidgetFinding | undefined => {
-	const intended = memberSyntaxIntent(pointer, state);
-	if (intended) return { kind: 'member-syntax', ...place, pointer, intended };
 	const [head, name] = tokens(pointer);
-	if (head === 'derived' || head === 'sources') {
-		const declared = Object.keys((head === 'derived' ? layout.derived : layout.sources) ?? {});
-		return name !== undefined && !declared.includes(name)
-			? { kind: 'undeclared-root', ...place, pointer, root: head, declared }
+	if (head === undefined) return undefined;
+	const memberSyntax = (base: string, known: boolean): WidgetFinding | undefined =>
+		base.includes('.') && known
+			? { kind: 'member-syntax', ...place, pointer, intended: pointer.replaceAll('.', '/') }
 			: undefined;
+	if (head === 'derived' || head === 'sources') {
+		if (name === undefined) return undefined;
+		const declared = Object.keys((head === 'derived' ? layout.derived : layout.sources) ?? {});
+		if (declared.includes(name)) return undefined;
+		return (
+			memberSyntax(name, declared.includes(name.split('.')[0] ?? '')) ?? {
+				kind: 'undeclared-root',
+				...place,
+				pointer,
+				root: head,
+				declared
+			}
+		);
 	}
-	return head !== undefined && !Object.hasOwn(data, head) && !written.has(head)
-		? { kind: 'unwritable', ...place, pointer, key: head }
-		: undefined;
+	const holds = (key: string) => Object.hasOwn(data, key) || written.has(key);
+	if (holds(head)) return undefined;
+	return (
+		memberSyntax(head, holds(head.split('.')[0] ?? '')) ?? {
+			kind: 'unwritable',
+			...place,
+			pointer,
+			key: head
+		}
+	);
+};
+
+/** The pointers an element reads, wherever it is drawn: `visible`, `repeat` and each prop. */
+const pointerReads = (
+	element: WidgetElement
+): readonly { readonly at: string; readonly pointer: string }[] => [
+	...visibilityReads(element.visible).map((pointer) => ({ at: 'visible', pointer })),
+	...(element.repeat ? [{ at: 'repeat', pointer: element.repeat.statePath }] : []),
+	...Object.entries(element.props).flatMap(([at, value]) => {
+		if (!isObject(value)) return [];
+		if (typeof value.$state === 'string') return [{ at, pointer: value.$state }];
+		if (typeof value.$bindState === 'string') return [{ at, pointer: value.$bindState }];
+		if (typeof value.$template !== 'string') return [];
+		return [...value.$template.matchAll(TEMPLATE_READ)].flatMap(([, raw = '']) =>
+			raw.startsWith('/') ? [{ at, pointer: raw }] : []
+		);
+	})
+];
+
+/** A `$template` whose last `${` never closes. */
+const unclosed = (value: JsonValue): value is { readonly $template: string } => {
+	if (!isObject(value) || typeof value.$template !== 'string') return false;
+	const open = value.$template.lastIndexOf('${');
+	return open !== -1 && !value.$template.slice(open).includes('}');
+};
+
+/**
+ * The structural faults of every part reachable from the root, drawn or not: a fault holds
+ * whatever the data becomes, so a part hidden by a flag, or repeated over a list that is empty
+ * now or over sources not known here, is the part that shows it once it is drawn.
+ */
+const layoutFaults = (layout: WidgetLayout, data: WidgetData): readonly WidgetFinding[] => {
+	const written = writtenKeys(layout);
+	const faults: WidgetFinding[] = [];
+	const seen = new Set<string>();
+	const visit = (key: string, path: readonly string[]) => {
+		if (path.includes(key)) {
+			faults.push({ kind: 'cycle', element: key, loop: [...path.slice(path.indexOf(key)), key] });
+			return;
+		}
+		const element = layout.elements[key];
+		if (!element || seen.has(key)) return;
+		seen.add(key);
+		for (const { at, pointer } of pointerReads(element)) {
+			const fault = layoutFault(layout, data, written, { element: key, at }, pointer);
+			if (fault) faults.push(fault);
+		}
+		for (const [at, value] of Object.entries(element.props))
+			if (unclosed(value))
+				faults.push({ kind: 'unclosed-template', element: key, at, text: value.$template });
+		for (const child of element.children) visit(child, [...path, key]);
+	};
+	visit(layout.root, []);
+	return faults;
 };
 
 /** What a person sees wrong on `state`, before any control is moved. */
@@ -593,6 +687,7 @@ const findingsOn = (
 	const all = drawn(layout, state.state, unknown);
 	const written = writtenKeys(layout);
 	const data = state.state;
+	const stateless = layoutFaults(layout, data);
 	const found = new Map<string, WidgetFinding>();
 	/** One finding per fault: a repeated element is one element, whatever its rows say. */
 	const add = (key: string, finding: WidgetFinding) => {
@@ -611,6 +706,7 @@ const findingsOn = (
 			addOnce({ kind: 'formula', name, message: issue.message });
 		}
 	}
+	for (const fault of stateless) addOnce(fault);
 
 	/** A pointer read on an element: its structural fault, or what it shows now. */
 	const readPointer = (
@@ -623,14 +719,11 @@ const findingsOn = (
 		const value = read(at.scope.state, pointer);
 		if (value !== undefined && value !== null) return;
 		quiet.add(at.key);
-		const fault = structuralFault(
-			layout,
-			data,
-			at.scope.state,
-			written,
-			{ element: at.key, at: prop },
-			pointer
-		);
+		const place = { element: at.key, at: prop };
+		const intended = memberSyntaxIntent(pointer, at.scope.state);
+		const fault =
+			layoutFault(layout, data, written, place, pointer) ??
+			(intended ? { kind: 'member-syntax', ...place, pointer, intended } : undefined);
 		if (fault) return addOnce(fault);
 		if (!report || isUnknown(unknown, pointer) || at.scope.uncertain) return;
 		const along = foundAlong(at.scope.state, pointer);
@@ -664,11 +757,6 @@ const findingsOn = (
 		for (const pointer of visibilityReads(element.visible))
 			readPointer(at, 'visible', `visible ${pointer}`, pointer, false);
 		for (const [prop, value] of Object.entries(element.props)) {
-			if (isObject(value) && typeof value.$template === 'string') {
-				const open = value.$template.lastIndexOf('${');
-				if (open !== -1 && !value.$template.slice(open).includes('}'))
-					addOnce({ kind: 'unclosed-template', element: key, at: prop, text: value.$template });
-			}
 			for (const reading of readsOf(value, scope)) {
 				if (reading.found !== undefined && reading.found !== null) continue;
 				// A control may start empty: a field to type in, a number not given yet. A choice is
@@ -766,23 +854,50 @@ const OPERATED: ReadonlySet<string> = new Set([
 	'DataTable'
 ]);
 
-/** Whether a repeat around `key` draws it once per row. */
-const repeatedIn = (layout: WidgetLayout, key: string): boolean => {
-	const parents = Object.entries(layout.elements).filter(([, element]) =>
-		element.children.includes(key)
+/** Whether a repeat around `key` draws it once per row. A part that holds itself ends the climb. */
+const repeatedIn = (
+	layout: WidgetLayout,
+	key: string,
+	climbed: ReadonlySet<string> = new Set()
+): boolean =>
+	Object.entries(layout.elements).some(
+		([parent, element]) =>
+			element.children.includes(key) &&
+			!climbed.has(parent) &&
+			(element.repeat !== undefined || repeatedIn(layout, parent, new Set([...climbed, key])))
 	);
-	return parents.some(
-		([parent, element]) => element.repeat !== undefined || repeatedIn(layout, parent)
-	);
-};
 
 /** Faults the layout can never show past, whatever its data. */
 const STRUCTURAL: ReadonlySet<WidgetFinding['kind']> = new Set([
 	'member-syntax',
 	'undeclared-root',
 	'unwritable',
-	'unclosed-template'
+	'unclosed-template',
+	'cycle'
 ]);
+
+/**
+ * What makes a refusing finding the same fault in two versions of a layout: where it is and what
+ * it reads, not the words around it. A formula added elsewhere, a relabelled column or reordered
+ * options leave the fault as it was; a second part with the same bad read is a second fault.
+ */
+const identity = (finding: WidgetFinding): string => {
+	switch (finding.kind) {
+		case 'member-syntax':
+		case 'undeclared-root':
+		case 'unwritable':
+			return JSON.stringify([finding.kind, finding.element, finding.at, finding.pointer]);
+		case 'unclosed-template':
+			return JSON.stringify([finding.kind, finding.element, finding.at]);
+		case 'off-options':
+		case 'cycle':
+			return JSON.stringify([finding.kind, finding.element]);
+		case 'missing-key':
+			return JSON.stringify([finding.kind, finding.element, finding.part, finding.key]);
+		default:
+			return JSON.stringify(finding);
+	}
+};
 
 /**
  * Findings that refuse a create, and a layout write that introduces them: the structural faults,
@@ -815,6 +930,8 @@ const describe = (finding: WidgetFinding): string => {
 					: `it has no ${kind}s`
 			}. Read one of them, or add \`${name}\` to \`${finding.root}\`.`;
 		}
+		case 'cycle':
+			return `\`${finding.element}\` holds itself: ${finding.loop.join(' → ')}. A part cannot sit inside itself; remove \`${finding.element}\` from the children of \`${finding.loop.at(-2) ?? finding.element}\`.`;
 		case 'unwritable':
 			return `\`${finding.pointer}\` reads \`${finding.key}\`, which the data does not hold and nothing in this layout writes, so it shows nothing whatever the data holds. Read a key the data holds, or bind an input or an action to it.`;
 		case 'formula':
@@ -852,6 +969,8 @@ const issuePath = (finding: WidgetFinding): string => {
 				: `/layout/elements/${finding.element}/props/${finding.at}`;
 		case 'off-options':
 			return `/layout/elements/${finding.element}/props/value`;
+		case 'cycle':
+			return `/layout/elements/${finding.loop.at(-2) ?? finding.element}/children`;
 		case 'missing-key':
 			return `/layout/elements/${finding.element}/props/${finding.part === 'column' ? 'columns' : finding.part}`;
 		default:
@@ -881,26 +1000,39 @@ export class WidgetInspectionService implements IWidgetInspectionService {
 		before: readonly WidgetFinding[],
 		after: readonly WidgetFinding[]
 	): readonly WidgetIssue[] {
-		const stored = new Set(before.filter(refuses).map((finding) => JSON.stringify(finding)));
+		const stored = new Set(before.filter(refuses).map(identity));
 		return after
-			.filter((finding) => refuses(finding) && !stored.has(JSON.stringify(finding)))
+			.filter((finding) => refuses(finding) && !stored.has(identity(finding)))
 			.map(asIssue);
 	}
 
-	structural(finding: WidgetFinding): boolean {
-		return STRUCTURAL.has(finding.kind);
-	}
-
-	placement(layout: WidgetLayout, finding: WidgetFinding): 'in-place' | 'listed' | 'none' {
-		if (!STRUCTURAL.has(finding.kind) || !('element' in finding)) return 'none';
-		const element = layout.elements[finding.element];
-		return element &&
-			element.children.length === 0 &&
-			!element.repeat &&
-			!OPERATED.has(element.type) &&
-			!repeatedIn(layout, finding.element)
-			? 'in-place'
-			: 'listed';
+	stated(
+		layout: WidgetLayout,
+		state: WidgetState,
+		sources: WidgetSourcesKnown
+	): readonly {
+		readonly finding: WidgetFinding;
+		readonly says: string;
+		readonly placement: 'in-place' | 'listed';
+	}[] {
+		const shown = new Set(
+			drawn(layout, state.state, unknownOf(state, sources)).map(({ key }) => key)
+		);
+		return findingsOn(layout, state, sources)
+			.filter((finding) => STRUCTURAL.has(finding.kind))
+			.map((finding) => {
+				const key = 'element' in finding ? finding.element : '';
+				const element = layout.elements[key];
+				const inPlace =
+					finding.kind !== 'cycle' &&
+					shown.has(key) &&
+					element !== undefined &&
+					element.children.length === 0 &&
+					!element.repeat &&
+					!OPERATED.has(element.type) &&
+					!repeatedIn(layout, key);
+				return { finding, says: describe(finding), placement: inPlace ? 'in-place' : 'listed' };
+			});
 	}
 
 	controlProbes(layout: WidgetLayout, data: WidgetData): readonly WidgetControlProbe[] {
