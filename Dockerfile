@@ -7,6 +7,8 @@ RUN corepack enable
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# pnpm-workspace.yaml lists patchedDependencies; a frozen install fails without their files.
+COPY patches ./patches
 
 RUN corepack prepare --activate
 
