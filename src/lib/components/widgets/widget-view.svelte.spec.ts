@@ -4,7 +4,7 @@ import { userEvent } from 'vitest/browser';
 import type { WidgetChange } from '$lib/models/widgets';
 import { widgetBuilder } from '$lib/testing/widgets/fixtures/widgets';
 import { widgetTemplates } from '$lib/models/widgets';
-import { topicButtonsGuide } from '$lib/testing/widgets/fixtures/guides';
+import { memberSyntaxGuide, topicButtonsGuide } from '$lib/testing/widgets/fixtures/guides';
 import WidgetView from './widget-view.svelte';
 
 /** These widgets read no workspace data. */
@@ -156,6 +156,33 @@ describe('Widget view buttons', () => {
 			onChange: async () => ({ kind: 'staged' })
 		});
 		await expect.element(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+	});
+});
+
+describe('Widget view parts that read nothing', () => {
+	// The production guide read `/derived/topic.rows` and showed a quiet empty table and blank
+	// text. A stored widget with that fault still renders, with each such part stating it.
+	it('states in place what a part reads and the pointer it meant', async () => {
+		const screen = await render(WidgetView, {
+			sources: noSources,
+			widget: widgetBuilder({ ...memberSyntaxGuide }),
+			onChange: async () => ({ kind: 'staged' })
+		});
+		await expect
+			.element(
+				screen.getByText(
+					'`/derived/topic.rows` finds nothing; `$state` takes a JSON pointer: `/derived/topic/rows`'
+				)
+			)
+			.toBeVisible();
+	});
+
+	it('keeps the parts that read their values', async () => {
+		const screen = await render(WidgetView, {
+			sources: noSources,
+			widget: widgetBuilder({ ...memberSyntaxGuide })
+		});
+		await expect.element(screen.getByRole('heading', { name: 'Returns' })).toBeVisible();
 	});
 });
 

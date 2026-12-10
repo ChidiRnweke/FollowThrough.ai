@@ -71,9 +71,15 @@
 	const initial = untrack(() => presentation.render(widget.layout, widget.data, rowsOf(sources)));
 	const store = createStateStore(initial.state);
 	let formulaIssues = $state(initial.issues);
+	/** The state the parts were last inspected on: a part whose reads find nothing says so. */
+	let inspected = $state(initial);
 
 	const spec = $derived.by(() => {
-		const rendered = presentation.spec(widget.layout);
+		const rendered = presentation.spec(
+			widget.layout,
+			inspected,
+			sources.kind === 'rows' ? 'known' : 'unknown'
+		);
 		return { root: rendered.root, elements: rendered.elements };
 	});
 
@@ -99,10 +105,12 @@
 
 	/** Bring the store to `data` key by key, so mounted controls keep their focus. */
 	const adopt = (data: WidgetData) => {
-		const { state, issues } = presentation.render(widget.layout, data, rowsOf(sources));
+		const rendered = presentation.render(widget.layout, data, rowsOf(sources));
+		const { state, issues } = rendered;
 		const keys = new Set([...Object.keys(store.getSnapshot()), ...Object.keys(state)]);
 		store.update(Object.fromEntries([...keys].map((key) => [`/${key}`, state[key]])));
 		formulaIssues = issues;
+		inspected = rendered;
 		observed = data;
 	};
 
@@ -110,8 +118,10 @@
 	const recompute = () => {
 		const data = currentData();
 		if (!data.success) return;
-		const { state, issues } = presentation.render(widget.layout, data.data, rowsOf(sources));
+		const rendered = presentation.render(widget.layout, data.data, rowsOf(sources));
+		const { state, issues } = rendered;
 		formulaIssues = issues;
+		inspected = rendered;
 		for (const root of ['sources', 'derived'] as const)
 			if (JSON.stringify(store.get(`/${root}`)) !== JSON.stringify(state[root]))
 				store.set(`/${root}`, state[root]);

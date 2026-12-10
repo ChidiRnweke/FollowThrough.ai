@@ -1498,6 +1498,13 @@ export interface WidgetControlProbe {
 	readonly moved: readonly WidgetData[];
 }
 
+/**
+ * The element type the view puts in place of a part whose reads find nothing, so the part states
+ * what failed instead of showing blank (ADR 0043). It is not a catalog component: no layout is
+ * saved with it, and the renderer's fallback draws it as the widget's problem state.
+ */
+export const WIDGET_PROBLEM_TYPE = '__problem';
+
 /** Whether the rows of the widget's workspace sources are known where it is inspected. */
 export type WidgetSourcesKnown = 'known' | 'unknown';
 

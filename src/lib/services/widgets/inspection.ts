@@ -227,6 +227,7 @@ const TEXT_PROPS: Readonly<Record<string, readonly string[]>> = {
 	Text: ['text'],
 	Badge: ['text'],
 	Card: ['title', 'description'],
+	Callout: ['title', 'text'],
 	Metric: ['label', 'value', 'detail']
 };
 
@@ -386,6 +387,17 @@ const showsOf = (at: Drawn): string => {
 		case 'Text':
 		case 'Badge':
 			return brief(shown(prop('text'))) || '(nothing)';
+		case 'Callout':
+			return (
+				brief([shown(prop('title')), shown(prop('text'))].filter(Boolean).join(' — ')) ||
+				'(nothing)'
+			);
+		case 'Steps': {
+			const items = prop('items');
+			const list = Array.isArray(items) ? items.filter(isObject) : [];
+			const first = list[0];
+			return `${list.length} step${list.length === 1 ? '' : 's'}${first ? `; first: ${brief(shown(first.title))}` : ''}`;
+		}
 		case 'Metric':
 			return labelled(shown(prop('value')) || '(nothing)');
 		case 'Card':
@@ -451,7 +463,12 @@ const showsSomething = (all: readonly Drawn[], at: Drawn): boolean => {
 		case 'Heading':
 		case 'Text':
 		case 'Badge':
+		case 'Callout':
 			return shown(prop('text')) !== '';
+		case 'Steps': {
+			const items = prop('items');
+			return Array.isArray(items) && items.length > 0;
+		}
 		case 'Metric':
 			return shown(prop('value')) !== '';
 		case 'Divider':
@@ -635,6 +652,7 @@ const findingsOn = (
 		switch (element.type) {
 			case 'Heading':
 			case 'Text':
+			case 'Callout':
 				// A literal "" is a spacer written on purpose; a read that comes back empty is not.
 				if (settled && isObject(element.props.text) && shown(prop('text')) === '')
 					add({ kind: 'blank', element: key, what: 'text' });

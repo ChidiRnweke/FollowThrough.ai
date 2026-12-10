@@ -12,6 +12,11 @@ import {
 	unchosenGuide,
 	unclosedTemplateGuide
 } from '$lib/testing/widgets/fixtures/guides';
+import {
+	topicGuideData,
+	topicGuideLayout,
+	topicGuideTitle
+} from '$lib/testing/widgets/fixtures/topic-guide';
 import { WidgetEvaluationService } from './edits';
 import { WidgetInspectionService } from './inspection';
 
@@ -163,6 +168,34 @@ describe('inspecting a widget as a layout write sees it', () => {
 		['a literal empty text as a spacer', spacerGrid]
 	])('finds nothing wrong with %s', (_name, draft) => {
 		expect(shows(draft).findings).toEqual([]);
+	});
+
+	// The production guide's structure with every binding resolving.
+	it('finds nothing wrong with the framed topic guide as it opens', () => {
+		expect(
+			shows({ title: topicGuideTitle, layout: topicGuideLayout, data: topicGuideData('explore') })
+				.findings
+		).toEqual([]);
+	});
+
+	// Its request mode is a form: two choices a person records and nothing else reads. The
+	// report says so; it refuses nothing, since a form is a right answer.
+	it('reports the request form’s choices as controls nothing else reads', () => {
+		expect(
+			shows({
+				title: topicGuideTitle,
+				layout: topicGuideLayout,
+				data: topicGuideData('request')
+			}).findings.map(({ finding }) => finding)
+		).toEqual([
+			{
+				kind: 'dead-control',
+				element: 'arrival',
+				label: 'How does the request arrive?',
+				pointer: '/arrival'
+			},
+			{ kind: 'dead-control', element: 'plan', label: 'The team’s plan', pointer: '/plan' }
+		]);
 	});
 
 	it('finds nothing wrong with a guide that reads its record by pointer', () => {
