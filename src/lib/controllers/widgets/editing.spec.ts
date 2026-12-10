@@ -5,6 +5,7 @@ const widgetEditing = createWidgetEditingController();
 import { WidgetPatchService } from '$lib/services/widgets/patches';
 const widgetPatches = new WidgetPatchService();
 import { widgetBuilder, testWidgetId } from '$lib/testing/widgets/fixtures/widgets';
+import { memberSyntaxGuide } from '$lib/testing/widgets/fixtures/guides';
 import { testActor, testNow, testProjectId } from '$lib/testing/workspace/fixtures/domain-builders';
 
 const later = '2026-07-11T10:00:00.000Z' as typeof testNow;
@@ -189,6 +190,45 @@ describe('renaming a widget', () => {
 			['Month-end checklist', 'Month-end checklist']
 		);
 	});
+	it('lands the rename and the layout’s title together when the data lost its title field', () => {
+		const { title: _title, ...withoutTitle } = widgetTemplates.checklist.data;
+		const bare = widgetBuilder({ data: withoutTitle });
+		const renamed = widgetEditing.applyWidgetChanges(
+			bare,
+			widgetEditing.renameChanges(bare, 'Month-end checklist'),
+			widgetCatalog,
+			later
+		);
+		expect(renamed.kind === 'applied' && [renamed.widget.title, renamed.widget.data.title]).toEqual(
+			['Month-end checklist', 'Month-end checklist']
+		);
+	});
+	it('renames a stored widget with a structural fault: a rename is never inspected', () => {
+		const faulty = widgetBuilder({ ...memberSyntaxGuide });
+		const renamed = widgetEditing.applyWidgetChanges(
+			faulty,
+			widgetEditing.renameChanges(faulty, 'Returns guide'),
+			widgetCatalog,
+			later
+		);
+		expect(renamed.kind === 'applied' && renamed.widget.title).toBe('Returns guide');
+	});
+	it.each(Object.keys(widgetTemplates) as (keyof typeof widgetTemplates)[])(
+		'creates the %s template under a chosen name with nothing refused',
+		(template) => {
+			const created = widgetEditing.createWidget(
+				widgetEditing.namedDraft(widgetTemplates[template], 'Named by hand'),
+				{
+					id: testWidgetId(),
+					userId: testActor().userId,
+					projectId: testProjectId(),
+					now: testNow
+				},
+				widgetCatalog
+			);
+			expect(created.kind === 'applied' && created.widget.title).toBe('Named by hand');
+		}
+	);
 	it('renames a widget whose layout reads no title from its data without touching the data', () => {
 		const layout = {
 			...widgetTemplates.checklist.layout,

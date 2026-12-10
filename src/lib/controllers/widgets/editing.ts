@@ -22,6 +22,8 @@ import type { IWidgetPatchService } from '$lib/services/widgets/patches';
 export interface WidgetEditingController {
 	/** The changes that give a widget a new name, its data's bound title included. */
 	renameChanges(widget: Widget, title: string): readonly WidgetChange[];
+	/** A template or other draft under a chosen name, its data's bound title included. */
+	namedDraft(draft: WidgetDraft, title: string): WidgetDraft;
 	validate(candidate: WidgetCandidate, catalog: WidgetCatalog): WidgetEditResult;
 	/** The JSON editor's document read and applied to `widget`, or the problems that stop it. */
 	previewText(widget: Widget, text: string, now: DateTime): WidgetEditorPreview;
@@ -69,6 +71,10 @@ export class WidgetEdits implements WidgetEditingController {
 
 	renameChanges(widget: Widget, title: string): readonly WidgetChange[] {
 		return this.patches.renameChanges(widget, title);
+	}
+
+	namedDraft(draft: WidgetDraft, title: string): WidgetDraft {
+		return this.patches.namedDraft(draft, title);
 	}
 
 	validate(candidate: WidgetCandidate, catalog: WidgetCatalog): WidgetEditResult {

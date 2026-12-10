@@ -4,7 +4,6 @@ import {
 	widgetTemplates,
 	type Widget,
 	type WidgetChange,
-	type WidgetData,
 	type WidgetId,
 	type WidgetTemplateName,
 	type WidgetTrashAction
@@ -106,22 +105,17 @@ export class WidgetEdits {
 		readonly projectId: ProjectId;
 		/** Absent for a widget started in the gallery rather than in a note. */
 		readonly sourceNoteId?: NoteId;
-		readonly title?: string;
+		/** The name chosen in the chooser; the template's own title fills it in. */
+		readonly title: string;
 	}): Promise<WidgetId> {
 		const id = crypto.randomUUID() as WidgetId;
 		const template = widgetTemplates[input.template];
-		const title = input.title?.trim() || template.title;
-		const data: WidgetData = template.data;
 		const created = await this.workspace.create({
 			kind: 'createWidget',
 			id,
 			projectId: input.projectId,
 			...(input.sourceNoteId ? { sourceNoteId: input.sourceNoteId } : {}),
-			draft: {
-				...template,
-				title,
-				data: typeof data.title === 'string' ? { ...data, title } : data
-			}
+			draft: this.rules.namedDraft(template, input.title)
 		});
 		if (created.kind === 'failure') throw new Error(created.message);
 		return id;
