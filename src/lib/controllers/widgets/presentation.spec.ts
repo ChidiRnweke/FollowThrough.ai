@@ -86,6 +86,8 @@ describe('the view of a widget in an ordinary state', () => {
 describe('the view of a widget with a structural fault', () => {
 	it('replaces the leaf parts that read nothing, and keeps the parts that read', () => {
 		expect(boxed(memberSyntaxGuide)).toEqual(['purpose', 'steps']);
+		// Each fault is stated where it is, so nothing is listed a second time under the widget.
+		expect(view(memberSyntaxGuide).problems).toEqual([]);
 	});
 
 	it('lists a fault on a repeat once, and keeps every repetition rendering', () => {

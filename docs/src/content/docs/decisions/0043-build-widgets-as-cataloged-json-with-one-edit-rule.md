@@ -207,33 +207,70 @@ The catalog and the formula parser accept a layout that renders nothing. A produ
 key, every read found nothing, and the guide was saved and shown blank. `preview_note` reported it
 as shown.
 
-One shared service, `src/lib/services/widgets/inspection.ts`, finds the faults a person would see,
-from the layout and the state the formula rule worked out. A create, layout or parts write is
-refused, with an issue naming what to write instead, when the widget it leaves:
+One shared service, `src/lib/services/widgets/inspection.ts`, finds what a person would see wrong,
+from the layout and the state the formula rule worked out. It sorts each finding into one of two
+classes, and the write path, the view and the report act on each class differently.
 
-- reads nothing with `$state`, `$bindState`, `$template`, `visible` or `repeat`. A pointer written
-  with `.field` names the slash form it meant. A `visible` condition may read a value an input
-  binds and has not set, because an unset flag hides what it guards;
-- has a formula that fails on the saved data;
-- starts a choice on a value that is none of its options. No placeholder option is added: a choice
-  starts on its first option;
-- names a table column, chart series or chart axis that no row holds;
-- leaves a `$template` read open.
+A **structural fault** is a read the layout can never fill, whatever its data:
+
+- a pointer written with the formula language's `.field`, such as `/derived/topic.rows` where
+  `/derived/topic` exists. The finding names the slash form it meant;
+- a read of `/derived/<name>` with no formula of that name, or of `/sources/<name>` with no source
+  of that name;
+- a read of a data key that the data does not hold and that nothing in the layout writes: no
+  `$bindState` binds it, and no action's `statePath` or `clearStatePath` sets it;
+- a `$template` read left open with `${`.
+
+A **value that is nothing now** can be right, and is not a fault of the layout: a `null` or
+absent field of a record, a formula that matches no record or has no value on the current data (the
+largest of an empty list), an empty list, a `visible` flag that a button sets later, a control
+that starts empty. A read of a formula with no value is explained once, by the formula's finding.
+
+A create is refused, with an issue naming what to write instead, when the widget has a structural
+fault, a choice whose value is none of its options (no placeholder option is added; a choice
+starts on one of its options), or a column, series or axis key that no row of a read-only Table or
+chart holds while it has rows. An editable DataTable's column is a column to fill in, and refuses
+nothing.
+
+A layout or parts write to a stored widget is refused only for such a finding that the write
+introduces. The inspection finds the refusing findings of the stored layout and of the new layout
+on the same data, and refuses the difference, so a change of title saves in any data state.
+Earlier, a stored widget with a fault was refused when its layout was written again, until the
+fault was mended. That rule is reversed: a fault the write does not touch is reported, not
+refused. A data write is never inspected. No refusal tells an author to change the data to get a
+layout write through.
 
 The rows of workspace sources are not known where a layout is written, so reads through them, and
-through formulas over them, are not judged there. A data write is never refused for these faults:
-a person ticking a box in a stored widget that has one must still be able to save, and the fault
-can only be mended by writing the layout. Writing that layout again is refused until it is.
+through formulas over them, are not judged at write time beyond the structural rules above.
 
-A table with no rows, a card with no body, Markdown in plain text and a control that changes
-nothing else refuse nothing: each can be right. The agent tools report them, with every other
-fault of a stored widget, in `shows` and `problems` after `create_widget`, `edit_widget_layout`,
-`edit_widget_data` and `read_widget`, as one line per element a person sees and its faults, and
-`preview_note` reports the same per widget. The report of a nine-topic guide is about 110 tokens.
+The rule runs in two places with the same service: `WidgetEdits`
+(`src/lib/controllers/widgets/editing.ts`), which the JSON editor's preview, the template picker
+and the approval preview use, and the server's widgets controller, which applies every create and
+synced write. The workspace replica and the outbox rebase apply a staged change without
+inspection (`controllers/workspace/workspace.ts`). When the server refuses a synced layout edit,
+the outbox marks the change rejected, the sync status asks for review, and the review shows the
+server's words as an alert beside the person's version: "The widget was not saved." and each issue
+followed by the place it is about, such as `(at /layout/elements/list/repeat)`. The person discards
+the change or edits it again.
 
-A stored widget with one of these faults still renders. The view asks the same inspection which
-parts read nothing on the current state and draws the widget's problem element in their place,
-with the same words and the "Change with agent" fix; the other parts render as before.
+The agent tools report every finding of both classes, with a table that has no rows and no empty
+message of its own, a card with no body, Markdown in plain text and a control that changes nothing
+else, in `shows` and `problems` after `create_widget`, `edit_widget_layout`, `edit_widget_data`
+and `read_widget`, as one line per element a person sees and its findings, and `preview_note`
+reports the same per widget. Markdown is reported once per element, however many rows repeat it.
+The report of a nine-topic guide is about 110 tokens. The report is read after the widget is
+saved; when it cannot be read, for example because the todo store does not answer,
+`create_widget` returns the saved widget and a `report` line that says so and asks the agent not
+to create it again. The evals read the same findings, and grade a first paint strictly: a value
+that is nothing on the first paint fails a case though it refuses no write.
+
+A stored widget with a structural fault still renders. The view (`WidgetPresentation.view`) draws
+the widget's problem element, with the same words and the "Change with agent" fix, in place of a
+part only when that part is a leaf that no repeat draws and that a person does not operate: not a
+container, not a repeat or a part of one, and not an input, select, slider, checkbox, button or
+editable table. Every other structural fault is listed once under the widget, beside the
+formula issues, so a card keeps its children, every row still renders and a control stays usable.
+A value that is nothing now changes nothing in the view.
 
 A repeat over a formula's list was refused before, because the structural check read the repeat
 from the data alone and asked for sample items under `derived`, which data may not hold. It is now
@@ -487,12 +524,18 @@ would misrepresent the note.
 
 ## Evidence
 
-- `src/lib/services/widgets/inspection.spec.ts` checks each inspection rule on a small guide, and
-  that every template has no fault. `src/lib/controllers/widgets/editing-inspection.spec.ts`
-  checks that a layout write with each fault is refused with its words, that a stored widget with
-  the production fault takes a data change and is refused when its layout is written again, and
-  that a repeat over a formula's list is saved. `widget-tools.spec.ts` checks the same refusal
-  through `create_widget`, the `shows` and `problems` a tool returns, and the quoted JSON error.
+- `src/lib/services/widgets/inspection.spec.ts` checks each inspection rule on a small guide, that
+  every template has no fault, and that ordinary states (`src/lib/testing/widgets/fixtures/
+ordinary-states.ts`) report Markdown once per element, say nothing of a table with its own empty
+  message, and report an average of nothing without refusing it.
+  `src/lib/controllers/widgets/editing-inspection.spec.ts` checks that a create with each refusing
+  finding is refused with its words, that the ordinary states save, that a title change saves on a
+  stored widget in any state, that a write introducing member syntax is refused, and that a stored
+  widget with the production fault takes a data change. `presentation.spec.ts` checks that the
+  ordinary states render with nothing boxed or listed, that the production fault boxes its leaf
+  texts, and that a misnamed source is listed once while its repeat renders.
+  `widget-tools.spec.ts` checks the refusal through `create_widget`, the `shows` and `problems` a
+  tool returns, a saved widget whose report could not be read, and the quoted JSON error.
   `note-preview.spec.ts` checks the preview's report per widget, and `widget-view.svelte.spec.ts`
   presses a repeated button and sees its record.
 
