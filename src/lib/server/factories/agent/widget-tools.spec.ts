@@ -189,6 +189,23 @@ describe('agent widget tools', () => {
 			'/layout/elements/steps/props/rows: `/derived/topic.rows` finds nothing; `$state` takes a JSON pointer: `/derived/topic/rows`'
 		);
 	});
+	// Seen live: `"children":[]}}},"derived"`, one brace too many, reported only as a position.
+	it('quote the text around a JSON error and say the outer object already closed', async () => {
+		const { tool } = setup();
+		await expect(
+			tool('create_widget')
+				.prepare({
+					title: 'Guide',
+					projectId: testProjectId(),
+					layout:
+						'{"root":"a","elements":{"a":{"type":"Text","props":{"text":"Hi"},"children":[]}}},"derived":{}}',
+					data: '{}'
+				})
+				.execute(new AbortController().signal)
+		).rejects.toThrow(
+			'layout is not valid JSON at character 82: …","props":{"text":"Hi"},"children":[]}}} ⟨here⟩ ,"derived":{}}. The outer object closes before this point: a `}` or `]` too many comes before it.'
+		);
+	});
 	it('give the agent the catalog it must write to', async () => {
 		const { tool } = setup();
 		const output = await tool('read_widget_catalog')

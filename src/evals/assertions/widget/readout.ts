@@ -68,30 +68,17 @@ export const placedElements = (
 
 /**
  * The export joins a horizontal row into one line ("Spent: 1,446.50 · Left: 553.50"). The grader
- * needs each value under its own label, so it reads a copy laid out vertically.
- *
- * The export also leaves out a card's description, which the screen shows under its title
- * (`widget-card.svelte`). A guide that put each topic's purpose there showed it to a person and
- * not to the probe, so the copy moves a description into a text at the top of its card, where
- * the card's visibility still governs it. Nothing else in the layout changes.
+ * needs each value under its own label, so it reads a copy laid out vertically. Nothing else in
+ * the layout changes.
  */
-const DESCRIPTION_KEY = '__probe_description';
-
 const unrolled = (elements: Widget['layout']['elements']): Widget['layout']['elements'] =>
 	Object.fromEntries(
-		Object.entries(elements).flatMap(([key, element]): [string, WidgetElement][] => {
-			if (element.type === 'Stack')
-				return [[key, { ...element, props: { ...element.props, direction: 'vertical' } }]];
-			const description = element.props.description;
-			if (element.type !== 'Card' || description === undefined || description === null)
-				return [[key, element]];
-			const { description: _shown, ...props } = element.props;
-			const text = `${key}${DESCRIPTION_KEY}`;
-			return [
-				[key, { ...element, props, children: [text, ...element.children] }],
-				[text, { type: 'Text', props: { text: description }, children: [] }]
-			];
-		})
+		Object.entries(elements).map(([key, element]) => [
+			key,
+			element.type === 'Stack'
+				? { ...element, props: { ...element.props, direction: 'vertical' } }
+				: element
+		])
 	);
 
 const linesOf = (block: WidgetExportBlock): readonly ReadoutLine[] => {

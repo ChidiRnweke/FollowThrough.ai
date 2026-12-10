@@ -154,8 +154,11 @@ const blocksOf = (
 			return body();
 		case 'Card': {
 			const title = text(prop('title'));
+			const description = text(prop('description'));
 			return [
 				...(title ? [{ kind: 'heading' as const, text: title, level: 3 as const }] : []),
+				// The card shows its description under the title, muted.
+				...(description ? [{ kind: 'paragraph' as const, text: description, muted: true }] : []),
 				...body()
 			];
 		}
