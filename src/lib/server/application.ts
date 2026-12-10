@@ -213,7 +213,8 @@ export function createApplication(
 		appURL,
 		...optionalProperty('retrievalProvider', overrides.retrievalProvider),
 		...optionalProperty('toolSearch', overrides.toolSearch),
-		deferEmbedding
+		deferEmbedding,
+		traceContent: config.agentTraceContent
 	});
 	const knowledge = knowledgeSearch.knowledge;
 	const connectorCapability = createConnectorsCapability(actor, {
@@ -366,7 +367,8 @@ export function createApplication(
 			runSettlements,
 			runSignals,
 			promiseGeneration: todoCapability.promiseGeneration,
-			promiseRules: todoCapability.promiseRules
+			promiseRules: todoCapability.promiseRules,
+			workflow: todoCapability.workflow
 		},
 		relationships: {
 			selectionOrigins: noteCapability.selectionOrigins,
@@ -378,7 +380,8 @@ export function createApplication(
 			runSettlements,
 			runSignals,
 			relationshipGeneration: relationshipCapability.generation,
-			relationshipRules: relationshipCapability.rules
+			relationshipRules: relationshipCapability.rules,
+			workflow: relationshipCapability.workflow
 		},
 		references: {
 			selectionOrigins: noteCapability.selectionOrigins,
@@ -391,7 +394,8 @@ export function createApplication(
 			noteActionRequests: agentCapability.noteActionRequests,
 			runSettlements,
 			runSignals,
-			referenceModel: referenceCapability.model
+			referenceModel: referenceCapability.model,
+			workflow: referenceCapability.workflow
 		},
 		diagrams: {
 			generationRules: diagramCapability.generationRules,

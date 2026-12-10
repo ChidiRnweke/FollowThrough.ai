@@ -77,6 +77,7 @@ export const createSystemApplication = (config: ApplicationConfig): SystemApplic
 					openRouterApiKey: config.openRouterApiKey,
 					openRouterBaseURL: config.openRouterBaseURL ?? DEFAULT_LANGUAGE_MODEL_BASE_URL,
 					appURL: config.appURL ?? 'http://localhost:5173',
+					traceContent: config.agentTraceContent,
 					...(config.overrides?.toolSearch ? { toolSearch: config.overrides.toolSearch } : {})
 				})
 		},

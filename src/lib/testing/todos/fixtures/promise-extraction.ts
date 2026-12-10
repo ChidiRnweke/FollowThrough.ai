@@ -75,6 +75,7 @@ export const promiseExtractionFixture = () => {
 		promiseExtractor: extractor,
 		promiseRules: new DeterministicPromiseExtractor(),
 		promiseGeneration: { kind: 'model', model: 'test/model' },
+		workflow: { run: (_name, _context, body) => body() },
 		noteActionRequests: requests,
 		runSettlements: settlements,
 		runSignals: new RunSignalService(runs, runs),

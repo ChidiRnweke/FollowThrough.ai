@@ -2,7 +2,7 @@ import { DomainError } from '$lib/errors';
 import {
 	logLevelEnabled,
 	summarize,
-	traceOperation
+	traceBoundary
 } from '$lib/server/infrastructure/telemetry/tracing';
 import type { BoundaryScope, ControllerSurface } from '$lib/models/controller-boundary';
 type BoundaryLogger = Pick<Console, 'info' | 'debug' | 'warn' | 'error'>;
@@ -139,7 +139,7 @@ export class ControllerBoundary<T extends object> {
 				const redacted = exposure === 'redacted';
 				const operation = `[${domain}] ${String(name)}`;
 				const wrapped = (...args: unknown[]): Promise<unknown> =>
-					traceOperation(`${domain}.${String(name)}`, { kind: null }, async () => {
+					traceBoundary(`${domain}.${String(name)}`, async () => {
 						const call = { ...user, args: redacted ? '[redacted]' : argumentShape(args) };
 						if (logLevelEnabled('debug'))
 							logger.debug(

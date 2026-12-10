@@ -72,8 +72,7 @@ await traceWorkflow(
 							input: JSON.stringify([query]),
 							inputMimeType: MimeType.JSON,
 							outputMimeType: MimeType.JSON,
-							kind: OpenInferenceSpanKind.EMBEDDING,
-							onlyWithinWorkflow: true
+							kind: OpenInferenceSpanKind.EMBEDDING
 						},
 						async () => ({ model: 'validation-embedding', vectorCount: 1 }),
 						(result) => JSON.stringify(result)

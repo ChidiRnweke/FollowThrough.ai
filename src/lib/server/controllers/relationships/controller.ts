@@ -1,3 +1,4 @@
+import type { WorkflowObserver } from '$lib/models/telemetry';
 import { DuplicateNoteActionRequest } from '$lib/errors';
 import type { Note, TextSelection } from '$lib/models/notes';
 import type {
@@ -58,6 +59,8 @@ export interface RelationshipsDependencies {
 	runSignals: RunSignals;
 	relationshipRules: RelationshipRuleClassifier;
 	relationshipGeneration: SelectionGeneration;
+	/** Opens the `relationship.discovery` unit, so a model classification is one trace. */
+	workflow: WorkflowObserver;
 }
 
 export class Relationships implements RelationshipsController {
@@ -220,26 +223,41 @@ export class Relationships implements RelationshipsController {
 	): Promise<readonly LinkCandidate[]> {
 		signal?.throwIfAborted();
 		if (!selection.text.trim()) return [];
-		const matches = await this.dependencies.knowledge.retrieve(selection.text, {
-			limit: 12,
-			projectId: note.projectId,
-			signal
-		});
-		signal?.throwIfAborted();
-		return Promise.all(
-			this.relationshipCandidates.relatedNoteMatches(note.id, matches).map(async (match) => {
-				const classification =
-					generation.kind === 'rules'
-						? await this.dependencies.relationshipRules.classify(selection.text, match.content)
-						: await this.dependencies.relationshipClassifier.classify(
-								selection.text,
-								match.content,
-								generation.model,
-								signal
-							);
+		return this.dependencies.workflow.run(
+			'relationship.discovery',
+			{
+				input: selection.text,
+				metadata: {
+					noteId: note.id,
+					generation: generation.kind,
+					...(generation.kind === 'model' ? { model: generation.model } : {})
+				},
+				tags: ['relationship', 'discovery']
+			},
+			async () => {
+				const matches = await this.dependencies.knowledge.retrieve(selection.text, {
+					limit: 12,
+					projectId: note.projectId,
+					signal
+				});
 				signal?.throwIfAborted();
-				return this.relationshipCandidates.relatedNoteCandidate(match, classification);
-			})
+				return Promise.all(
+					this.relationshipCandidates.relatedNoteMatches(note.id, matches).map(async (match) => {
+						const classification =
+							generation.kind === 'rules'
+								? await this.dependencies.relationshipRules.classify(selection.text, match.content)
+								: await this.dependencies.relationshipClassifier.classify(
+										selection.text,
+										match.content,
+										generation.model,
+										signal
+									);
+						signal?.throwIfAborted();
+						return this.relationshipCandidates.relatedNoteCandidate(match, classification);
+					})
+				);
+			},
+			(candidates) => JSON.stringify({ candidates: candidates.length })
 		);
 	}
 }

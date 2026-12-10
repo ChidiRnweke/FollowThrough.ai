@@ -38,6 +38,7 @@ import type {
 	AgentRunImages,
 	WebResearchSettings,
 	AgentRunDecisionRecord,
+	PendingAgentDecision,
 	ProviderToolCall,
 	AgentExecutionMode,
 	StagedAgentRunInput,
@@ -129,6 +130,24 @@ import type {
 import type { ScheduleWriter } from '$lib/server/services/schedules/library';
 import type { ScheduleRunLog } from '$lib/server/services/schedules/runs';
 import type { ScheduleDue } from '$lib/services/schedules/rules';
+/**
+ * What a turn that resumes a parked run was given: the user's decisions, not the original
+ * prompt, which the turn that parked the run already carries. Phoenix lists a session's turns
+ * by their input, so a resumed turn names the calls it was resumed on.
+ */
+const resumeInput = (
+	decisions: readonly AgentRunDecisionRecord[],
+	pending: readonly PendingAgentDecision[]
+): string =>
+	decisions
+		.map((decision) => {
+			const tool =
+				pending.find((call) => call.callId === decision.callId)?.toolName ?? decision.callId;
+			if (decision.decision === 'approve') return `Approved ${tool}.`;
+			return decision.message ? `Rejected ${tool}: ${decision.message}` : `Rejected ${tool}.`;
+		})
+		.join('\n');
+
 /** Grace period the executor gets to settle a cancelled run before the backstop does it. */
 const CANCELLATION_GRACE_MS = 10_000;
 
@@ -147,10 +166,13 @@ interface AgentTurnContext {
 	readonly input: string;
 	readonly sessionId: string;
 	readonly model: string;
+	readonly trigger: 'prompt' | 'approval';
 	readonly userId?: string;
 	readonly runId?: string;
-	readonly parentTraceparent?: string;
-	readonly onRoot?: (traceparent: string) => void;
+	/** The span this turn follows: the run's submission, or the turn that parked it. */
+	readonly follows?: string;
+	/** Receives this turn's own traceparent, which the next turn of the run follows. */
+	readonly onStart?: (traceparent: string) => void;
 }
 
 /** Wraps one model turn in an observation; the turn's output text is read when it ends. */
@@ -1374,9 +1396,9 @@ export class AgentSdkHarness implements AgentHarness {
 			];
 			const recovery = this.dependencies.toolRecovery.configuration(offered, discoverable);
 			let outputText = '';
-			// Captured by the turn observer before the first update is yielded, so the
-			// checkpoint below can hand the next resume the trace this run belongs to.
-			let traceparent = run.traceparent;
+			// Captured by the turn observer before the first update is yielded, so a checkpoint
+			// below hands the turn that resumes the run this turn's span to follow.
+			let turnTraceparent: string | undefined;
 			const { skills: instructionSkills, ...instructionContext } = context;
 			const instructions = this.dependencies.prompts.instructions(
 				request.schedule
@@ -1399,22 +1421,24 @@ export class AgentSdkHarness implements AgentHarness {
 				visionDescriptions
 			);
 			const dependencies = this.dependencies;
-			const started = await dependencies.turns.turn({
-				model: run.model,
-				instructions,
-				webSearch,
-				tools: toolset.tools,
-				conversationId: run.conversationId,
-				history,
-				prompt,
-				maxTurns: request.maxTurns ?? DEFAULT_AGENT_MAX_TURNS,
-				signal,
-				recovery,
-				decisions,
-				serializedState: run.serializedState
-			});
-			turn = started;
 			const runTurn = async function* (): AsyncGenerator<AgentExecutionUpdate> {
+				// The SDK run starts here, inside the turn observer, so the SDK's own trace opens
+				// under the turn's span and inherits its session, user and run.
+				const started = await dependencies.turns.turn({
+					model: run.model,
+					instructions,
+					webSearch,
+					tools: toolset.tools,
+					conversationId: run.conversationId,
+					history,
+					prompt,
+					maxTurns: request.maxTurns ?? DEFAULT_AGENT_MAX_TURNS,
+					signal,
+					recovery,
+					decisions,
+					serializedState: run.serializedState
+				});
+				turn = started;
 				const activeCalls = new Map<string, ProviderToolCall>();
 				let streamed = false;
 				for await (const event of started.events) {
@@ -1456,7 +1480,7 @@ export class AgentSdkHarness implements AgentHarness {
 					yield {
 						type: 'approval_checkpoint',
 						serializedState: outcome.serialize(),
-						...(traceparent ? { traceparent } : {}),
+						...(turnTraceparent ? { traceparent: turnTraceparent } : {}),
 						pendingDecisions: outcome.pending.map((pending) => toolset.checkpoint(pending)),
 						sessionItems
 					};
@@ -1466,14 +1490,16 @@ export class AgentSdkHarness implements AgentHarness {
 			};
 			yield* this.dependencies.observeTurn(
 				{
-					input: request.prompt ?? '',
+					...(decisions.length > 0
+						? { input: resumeInput(decisions, run.pendingDecisions), trigger: 'approval' as const }
+						: { input: request.prompt ?? '', trigger: 'prompt' as const }),
 					sessionId: run.conversationId,
 					model: run.model,
 					userId: this.actor.userId,
 					runId: run.id,
-					...(run.traceparent ? { parentTraceparent: run.traceparent } : {}),
-					onRoot: (value: string) => {
-						traceparent ??= value;
+					...(run.traceparent ? { follows: run.traceparent } : {}),
+					onStart: (value: string) => {
+						turnTraceparent = value;
 					}
 				},
 				runTurn,

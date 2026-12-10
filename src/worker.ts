@@ -14,6 +14,7 @@ import {
 } from '$lib/server/config';
 import { createScheduler } from '$lib/server/factories/scheduler';
 import { attachmentProcessing, dueSchedules, embeddingBackfill } from './worker-tasks';
+import { workflowObserver } from '$lib/server/infrastructure/telemetry/tracing';
 import {
 	abandonTelemetry,
 	drainBeforeTelemetryShutdown,
@@ -42,7 +43,8 @@ const main = async (): Promise<void> => {
 				backlog: () => composition.system().controllers.embeddingBacklog(),
 				indexingFor: (actor) => composition.forActor(actor).controllers.knowledgeIndexing()
 			},
-			embeddingSettings()
+			embeddingSettings(),
+			workflowObserver
 		),
 		attachmentProcessing({
 			backlog: () => composition.system().controllers.attachmentBacklog(),

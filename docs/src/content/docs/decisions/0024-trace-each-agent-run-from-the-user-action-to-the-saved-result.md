@@ -5,7 +5,10 @@ description: Join agent behavior and application outcomes in one trace.
 
 ## Status
 
-Accepted.
+Accepted. Amended on 2026-12-10 by
+[ADR 0056](../0056-root-each-phoenix-unit-in-its-own-trace-and-link-it-to-its-caller/): each agent
+turn is the root of its own trace and links to the submission or the turn before it, instead of
+joining the request's trace.
 
 ## Context
 

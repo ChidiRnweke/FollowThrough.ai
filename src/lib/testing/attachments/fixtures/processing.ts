@@ -52,7 +52,8 @@ export const setupAttachments = (chunker = { targetTokens: 2400, overlapTokens: 
 		},
 		indexer: createContentIndex(search, new InMemoryRetrievalProvider().model, chunker),
 		transactionRunner: new InMemoryTransactionRunner([repository, search]),
-		visionModel: process.env.OPENROUTER_ATTACHMENT_VISION_MODEL ?? 'google/gemini-2.5-flash-lite'
+		visionModel: process.env.OPENROUTER_ATTACHMENT_VISION_MODEL ?? 'google/gemini-2.5-flash-lite',
+		workflow: { run: (_name, _context, body) => body() }
 	});
 	return {
 		uploads,

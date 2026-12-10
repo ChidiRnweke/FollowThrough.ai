@@ -182,9 +182,19 @@ export const DEFAULT_RERANK_MODEL = 'cohere/rerank-4-fast';
 /** Candidate presentation: title and section as YAML fields, content as a block. */
 export const RERANKING_STRATEGY = 'structured-yaml-v1';
 
-/** The part of a chat completion a search-query rewrite reads. */
+/** The part of a chat completion a search-query rewrite reads, and what its trace records. */
 export const searchQueryCompletionSchema = z.object({
-	choices: z.array(z.object({ message: z.object({ content: z.string().nullable() }) }))
+	choices: z.array(z.object({ message: z.object({ content: z.string().nullable() }) })),
+	model: z.string().optional(),
+	usage: z
+		.object({
+			prompt_tokens: z.number(),
+			completion_tokens: z.number(),
+			total_tokens: z.number(),
+			prompt_tokens_details: z.object({ cached_tokens: z.number().nullish() }).nullish(),
+			completion_tokens_details: z.object({ reasoning_tokens: z.number().nullish() }).nullish()
+		})
+		.optional()
 });
 
 export const rerankResponseSchema = z.object({

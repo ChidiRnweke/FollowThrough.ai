@@ -8,6 +8,11 @@ import {
 import type { WebResearchSettings } from '$lib/models/agent';
 import { withWebResearch } from '$lib/server/infrastructure/openrouter/web-research';
 import type { OperationObserver } from '$lib/models/telemetry';
+import { OpenInferenceSpanKind } from '@arizeai/openinference-semantic-conventions';
+import {
+	modelCallAttributes,
+	responsesTokenUse
+} from '$lib/server/infrastructure/telemetry/model-call';
 import { ExternalServiceError } from '$lib/errors';
 
 const prompt = `Search the web for sources that directly support or clarify the selected architecture text.
@@ -50,9 +55,14 @@ export class ReferenceResearch implements WebReferenceClient {
 			fetch: withWebResearch(globalThis.fetch, research),
 			defaultHeaders: { 'HTTP-Referer': this.options.appURL, 'X-OpenRouter-Title': 'FollowThrough' }
 		});
-		return this.options.observer.run(
+		const found = await this.options.observer.run(
 			'reference.search',
-			{ input: text, metadata: { model }, tags: ['reference', 'web-search'] },
+			{
+				input: text,
+				kind: OpenInferenceSpanKind.LLM,
+				metadata: { model },
+				tags: ['reference', 'web-search']
+			},
 			async () => {
 				const response = await client.responses.create(
 					{
@@ -72,7 +82,7 @@ export class ReferenceResearch implements WebReferenceClient {
 						) ?? []
 				);
 				const searchSources = output.flatMap((item) => item.action?.sources ?? []);
-				return [...citations, ...searchSources].flatMap((citation) => {
+				const sources = [...citations, ...searchSources].flatMap((citation) => {
 					if (!citation.url || !URL.canParse(citation.url)) return [];
 					const url = new URL(citation.url);
 					if (url.protocol !== 'https:' && url.protocol !== 'http:') return [];
@@ -85,8 +95,17 @@ export class ReferenceResearch implements WebReferenceClient {
 						}
 					];
 				});
+				return {
+					sources,
+					attributes: modelCallAttributes(
+						response.model || model,
+						response.usage ? responsesTokenUse(response.usage) : undefined
+					)
+				};
 			},
-			(results) => JSON.stringify(results)
+			(results) => JSON.stringify(results.sources),
+			(results) => results.attributes
 		);
+		return found.sources;
 	}
 }

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { context, SpanStatusCode, trace } from '@opentelemetry/api';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
-import { operationObserver } from '$lib/server/infrastructure/telemetry/tracing';
+import { operationObserver, workflowObserver } from '$lib/server/infrastructure/telemetry/tracing';
 import { InMemoryRetrievalProvider } from '$lib/testing/knowledge-search/fakes/in-memory-retrieval-provider';
 import { searchControllerFixture } from '$lib/testing/knowledge-search/fixtures/controller';
 import { searchHistory } from '$lib/testing/knowledge-search/fixtures/query-generation';
@@ -34,7 +34,7 @@ it('keeps one query-generation child span and the validated output under the sea
 			{ conversations: { listMessages: async () => searchHistory } },
 			{ provider, observer: operationObserver }
 		);
-		await operationObserver.run('search.workflow', {}, () =>
+		await workflowObserver.run('search.workflow', {}, () =>
 			fixture.controller.search({
 				query: 'follow up',
 				conversationId: testConversationId()
@@ -90,8 +90,10 @@ it('records rejected output on the generation span before the controller wraps t
 			{ conversations: { listMessages: async () => searchHistory } },
 			{ provider, observer: operationObserver }
 		);
-		const outcome = await fixture.controller
-			.search({ query: 'follow up', conversationId: testConversationId() })
+		const outcome = await workflowObserver
+			.run('search.workflow', {}, () =>
+				fixture.controller.search({ query: 'follow up', conversationId: testConversationId() })
+			)
 			.then(
 				() => 'success',
 				(error: Error) => error.message

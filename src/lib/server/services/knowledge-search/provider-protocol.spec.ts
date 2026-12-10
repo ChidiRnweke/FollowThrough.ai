@@ -21,7 +21,8 @@ const direct: OperationObserver = { run: (_name, _context, body) => body() };
 const retrieval = (
 	baseURL: string,
 	observer: OperationObserver = direct,
-	repository = new InMemorySearchRepository(testActor())
+	repository = new InMemorySearchRepository(testActor()),
+	traceContent = true
 ) => {
 	const provider = createRetrievalProvider({
 		apiKey: 'synthetic-key',
@@ -36,7 +37,8 @@ const retrieval = (
 		encoding: testTokenizer,
 		chunking: { targetTokens: 2400, overlapTokens: 480 },
 		defer: false,
-		observer
+		observer,
+		traceContent
 	});
 };
 
@@ -46,7 +48,8 @@ const embeddingsResponse = (
 	data: readonly { readonly index: number; readonly embedding: readonly number[] }[]
 ) =>
 	JSON.stringify({
-		data: data.map((item) => ({ index: item.index, embedding: encoded(item.embedding) }))
+		data: data.map((item) => ({ index: item.index, embedding: encoded(item.embedding) })),
+		usage: { prompt_tokens: 7, total_tokens: 7 }
 	});
 
 /** A source with three pending chunks, whose embedding order the provider controls. */
@@ -192,18 +195,29 @@ describe('embedding protocol', () => {
 		}
 	});
 
-	it('records one embedding span with the input and result summary', async () => {
+	/** Records each traced step the way the tracer would see it: its context, output and attributes. */
+	const recordSpans = () => {
+		const spans: {
+			name: string;
+			context: WorkflowTraceContext;
+			output: string | undefined;
+			attributes: Attributes | undefined;
+		}[] = [];
+		const run: OperationObserver['run'] = async (name, context, body, output, attributes) => {
+			const result = await body();
+			spans.push({ name, context, output: output?.(result), attributes: attributes?.(result) });
+			return result;
+		};
+		return { spans, observer: { run } };
+	};
+
+	it('records one embedding span with the input, the model, the provider and the tokens used', async () => {
 		const provider = await inlineCompletionProvider(
 			embeddingsResponse([{ index: 0, embedding: [0.25, 0.5] }])
 		);
-		const spans: { name: string; context: WorkflowTraceContext; output: string | undefined }[] = [];
-		const run: OperationObserver['run'] = async (name, context, body, output) => {
-			const result = await body();
-			spans.push({ name, context, output: output?.(result) });
-			return result;
-		};
+		const { spans, observer } = recordSpans();
 		try {
-			await retrieval(provider.baseURL, { run }).candidates('source', { limit: 5 });
+			await retrieval(provider.baseURL, observer).candidates('source', { limit: 5 });
 			expect(spans).toEqual([
 				{
 					name: 'embedding.batch',
@@ -214,12 +228,38 @@ describe('embedding protocol', () => {
 						kind: 'EMBEDDING',
 						metadata: { model: 'custom/embed', inputCount: 1 },
 						tags: ['embedding'],
-						attributes: { 'embedding.model_name': 'custom/embed' },
-						onlyWithinWorkflow: true
+						attributes: {
+							'embedding.model_name': 'custom/embed',
+							'llm.model_name': 'custom/embed',
+							'llm.provider': 'openrouter',
+							'followthrough.input.lengths': [6]
+						}
 					},
-					output: '{"model":"custom/embed","vectorCount":1}'
+					output: '{"model":"custom/embed","vectorCount":1}',
+					attributes: { 'llm.token_count.prompt': 7, 'llm.token_count.total': 7 }
 				}
 			]);
+		} finally {
+			await provider.close();
+		}
+	});
+
+	it('records the count and lengths of the embedded text, not the text, when content is not traced', async () => {
+		const provider = await inlineCompletionProvider(
+			embeddingsResponse([{ index: 0, embedding: [0.25, 0.5] }])
+		);
+		const { spans, observer } = recordSpans();
+		try {
+			await retrieval(provider.baseURL, observer, undefined, false).candidates('private words', {
+				limit: 5
+			});
+			expect(
+				spans.map(({ context }) => ({
+					input: context.input,
+					count: context.metadata?.inputCount,
+					lengths: context.attributes?.['followthrough.input.lengths']
+				}))
+			).toEqual([{ input: undefined, count: 1, lengths: [13] }]);
 		} finally {
 			await provider.close();
 		}

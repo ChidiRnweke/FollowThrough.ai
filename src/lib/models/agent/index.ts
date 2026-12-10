@@ -575,11 +575,12 @@ interface AgentRunBase {
 	readonly provenanceId?: ProvenanceId;
 	readonly serializedState?: string;
 	/**
-	 * W3C traceparent the next turn of this run should parent to. Seeded at
-	 * submit/retry time with the requesting operation's span so the first turn
-	 * joins the request's trace; refreshed with the turn's own root whenever the
-	 * run parks for approval, so every resume continues that trace instead of
-	 * minting a new root. One user request stays one trace in Phoenix.
+	 * W3C traceparent of the span the next turn of this run follows. Seeded at
+	 * submit or retry with the requesting operation's span, and replaced with the
+	 * turn's own span whenever the run parks for approval. Every turn is the root
+	 * of its own trace; it records this span as a link, never as its parent. A run
+	 * parked before turns became roots holds its submission's span here, which the
+	 * resumed turn links to in the same way.
 	 */
 	readonly traceparent?: string;
 	readonly pendingDecisions: readonly PendingAgentDecision[];

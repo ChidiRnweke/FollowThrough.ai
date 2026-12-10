@@ -7,7 +7,7 @@ import { ValidationError } from '$lib/errors';
 import type { UserId } from '$lib/models/identity';
 import { instrumentedController } from '$lib/server/factories/controller-instrumentation';
 import type { BoundaryScope, ControllerSurface } from '$lib/models/controller-boundary';
-import { traceOperation } from '$lib/server/infrastructure/telemetry/tracing';
+import { traceOperation, traceWorkflow } from '$lib/server/infrastructure/telemetry/tracing';
 
 type RecordedEntry = { readonly level: string; readonly args: readonly unknown[] };
 
@@ -449,11 +449,19 @@ describe('controller-boundary span routing', () => {
 		expect(span?.attributes[SemanticConventions.OPENINFERENCE_SPAN_KIND]).toBeUndefined();
 	});
 
-	test('still stamps CHAIN on ordinary operation spans', async () => {
-		await traceOperation('workflow.op', {}, async () => 'done');
+	test('still stamps CHAIN on a unit and the steps inside it', async () => {
+		await traceWorkflow('workflow.unit', {}, () =>
+			traceOperation('workflow.step', {}, async () => 'done')
+		);
 
-		const span = exporter.getFinishedSpans().find((candidate) => candidate.name === 'workflow.op');
-		expect(span?.attributes[SemanticConventions.OPENINFERENCE_SPAN_KIND]).toBe('CHAIN');
+		expect(
+			exporter
+				.getFinishedSpans()
+				.map((span) => [span.name, span.attributes[SemanticConventions.OPENINFERENCE_SPAN_KIND]])
+		).toEqual([
+			['workflow.step', 'CHAIN'],
+			['workflow.unit', 'CHAIN']
+		]);
 	});
 
 	test('parents work started before the first await under the controller span', async () => {

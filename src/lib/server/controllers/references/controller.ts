@@ -1,3 +1,4 @@
+import type { WorkflowObserver } from '$lib/models/telemetry';
 import type { WebReferenceClient } from '$lib/server/services/references/web-research';
 import { DuplicateNoteActionRequest } from '$lib/errors';
 import type {
@@ -59,6 +60,8 @@ export interface ReferencesDependencies {
 	runSettlements: RunSettlement;
 	runSignals: RunSignals;
 	referenceModel: string;
+	/** Opens the `reference.discovery` unit around the web search. */
+	workflow: WorkflowObserver;
 }
 
 export class References implements ReferencesController {
@@ -196,10 +199,15 @@ export class References implements ReferencesController {
 				this.dependencies.researchOverrides,
 				REFERENCE_WEB_SEARCH_DEFAULTS
 			);
-			const sources = await this.dependencies.referenceClient.search(
-				selection.text,
-				research,
-				options
+			const sources = await this.dependencies.workflow.run(
+				'reference.discovery',
+				{
+					input: selection.text,
+					...(options.model ? { metadata: { model: options.model } } : {}),
+					tags: ['reference', 'discovery']
+				},
+				() => this.dependencies.referenceClient.search(selection.text, research, options),
+				(found) => JSON.stringify({ sources: found === undefined ? null : found.length })
 			);
 			if (!sources)
 				throw new InvalidGeneratedContentError('The provider returned no usable reference output');

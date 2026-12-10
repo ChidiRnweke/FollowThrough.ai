@@ -59,6 +59,7 @@ export const referenceSearchFixture = () => {
 	const requests = new NoteActionRequests(testActor(), runs, runs, conversations);
 	const dependencies: ReferencesDependencies = {
 		...agentToolResultsFixture(),
+		workflow: { run: (_name, _context, body) => body() },
 		selectionOrigins: new InMemorySelectionOrigins(content, provenance),
 		referenceClient: references,
 		referenceCandidates: new ReferenceDiscovery(),

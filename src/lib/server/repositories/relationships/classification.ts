@@ -5,6 +5,11 @@ import {
 	type RelationshipClassification
 } from '$lib/models/relationships';
 import type { OperationObserver } from '$lib/models/telemetry';
+import { OpenInferenceSpanKind } from '@arizeai/openinference-semantic-conventions';
+import {
+	chatCompletionTokenUse,
+	modelCallAttributes
+} from '$lib/server/infrastructure/telemetry/model-call';
 import { ExternalServiceError } from '$lib/errors';
 
 export interface StructuredRelationshipClient {
@@ -47,9 +52,9 @@ export class RelationshipLanguageModel implements StructuredRelationshipClient {
 			defaultHeaders: { 'HTTP-Referer': this.options.appURL, 'X-OpenRouter-Title': 'FollowThrough' }
 		});
 		const input = `SOURCE:\n${sourceText}\n\nTARGET:\n${targetText}`;
-		return this.options.observer.run(
+		const classified = await this.options.observer.run(
 			'relationship.classify',
-			{ input, metadata: { model } },
+			{ input, kind: OpenInferenceSpanKind.LLM, metadata: { model } },
 			async () => {
 				const completion = await client.chat.completions.parse(
 					{
@@ -65,9 +70,17 @@ export class RelationshipLanguageModel implements StructuredRelationshipClient {
 					},
 					signal ? { signal } : undefined
 				);
-				return completion.choices[0]?.message.parsed ?? undefined;
+				return {
+					classification: completion.choices[0]?.message.parsed ?? undefined,
+					attributes: modelCallAttributes(
+						completion.model || model,
+						completion.usage ? chatCompletionTokenUse(completion.usage) : undefined
+					)
+				};
 			},
-			(result) => JSON.stringify(result)
+			(result) => JSON.stringify(result.classification),
+			(result) => result.attributes
 		);
+		return classified.classification;
 	}
 }

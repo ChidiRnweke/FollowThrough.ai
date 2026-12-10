@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { context, SpanStatusCode, trace } from '@opentelemetry/api';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
-import { traceOperation } from './tracing';
+import { traceBoundary } from './tracing';
 import { tracedService } from './service-boundary';
 
 interface Ledger {
@@ -68,9 +68,7 @@ describe('tracedService', () => {
 	const spans = () => exporter.getFinishedSpans();
 
 	test('opens one span per call, under the operation that made it', async () => {
-		const result = await traceOperation('notes.save', { kind: null }, () =>
-			ledger().total([1, 2, 3])
-		);
+		const result = await traceBoundary('notes.save', () => ledger().total([1, 2, 3]));
 
 		const operation = spans().find((span) => span.name === 'notes.save');
 		const call = spans().find((span) => span.name === 'LedgerService.total');
@@ -90,7 +88,7 @@ describe('tracedService', () => {
 		}
 		const provider = tracedService('ProviderService', new ProviderService());
 
-		await traceOperation('inline.suggestion', { kind: null }, () => provider.generate());
+		await traceBoundary('inline.suggestion', () => provider.generate());
 
 		const parentOf = (name: string) =>
 			spans().find((span) => span.name === name)?.parentSpanContext?.spanId;
@@ -105,7 +103,7 @@ describe('tracedService', () => {
 	});
 
 	test('keeps a synchronous method synchronous', async () => {
-		const result = await traceOperation('op', { kind: null }, async () => ledger().double(21));
+		const result = await traceBoundary('op', async () => ledger().double(21));
 
 		expect({ result, names: spans().map((span) => span.name) }).toEqual({
 			result: 42,
@@ -114,7 +112,7 @@ describe('tracedService', () => {
 	});
 
 	test('records a rejection on the span and rethrows the same error', async () => {
-		const outcome = await traceOperation('op', { kind: null }, () => ledger().reject()).catch(
+		const outcome = await traceBoundary('op', () => ledger().reject()).catch(
 			(error: Error) => error.message
 		);
 
@@ -126,7 +124,7 @@ describe('tracedService', () => {
 	});
 
 	test('throws a synchronous failure synchronously and records it', async () => {
-		const outcome = await traceOperation('op', { kind: null }, async () => {
+		const outcome = await traceBoundary('op', async () => {
 			try {
 				return ledger().explode();
 			} catch (error) {
@@ -142,7 +140,7 @@ describe('tracedService', () => {
 	});
 
 	test('adds no span for a service calling its own method', async () => {
-		await traceOperation('op', { kind: null }, () => ledger().report([2, 2]));
+		await traceBoundary('op', () => ledger().report([2, 2]));
 
 		expect(spans().map((span) => span.name)).toEqual(['LedgerService.report', 'op']);
 	});

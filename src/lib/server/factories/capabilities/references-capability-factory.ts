@@ -1,3 +1,4 @@
+import type { WorkflowObserver } from '$lib/models/telemetry';
 import { tracedService } from '$lib/server/infrastructure/telemetry/service-boundary';
 import type { DateTime } from '$lib/models/workspace';
 import type { ActorContext } from '$lib/models/identity';
@@ -25,7 +26,7 @@ import { ReferenceResearch } from '$lib/server/services/references/web-research'
 import type { WebReferenceClient } from '$lib/server/services/references/web-research';
 import type { AgentRunSettings } from '$lib/services/agent/run-settings';
 import type { WebResearchOptions } from '$lib/models/agent';
-import { operationObserver } from '$lib/server/infrastructure/telemetry/tracing';
+import { operationObserver, workflowObserver } from '$lib/server/infrastructure/telemetry/tracing';
 import { normalizeLanguageModelId } from '$lib/models/agent';
 
 export interface ReferencesCapabilityInput {
@@ -47,6 +48,8 @@ export interface ReferencesCapability extends ReferenceServices {
 	readonly candidates: ReferenceCandidates;
 	readonly settings: AgentRunSettings;
 	readonly overrides: WebResearchOptions;
+	/** Opens the `reference.discovery` unit around a web search. */
+	readonly workflow: WorkflowObserver;
 }
 
 export const createReferencesCapability = (
@@ -74,6 +77,7 @@ export const createReferencesCapability = (
 			})
 		),
 	candidates: tracedService('ReferenceDiscovery', new ReferenceDiscovery()),
+	workflow: workflowObserver,
 	settings: new AgentRunSettingsService(),
 	overrides: webSearchOptionsFromEnvironment(process.env)
 });

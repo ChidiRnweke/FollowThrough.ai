@@ -69,6 +69,7 @@ export const relatedNoteFixture = () => {
 	const requests = new NoteActionRequests(testActor(), runs, runs, conversations);
 	const dependencies: RelationshipsDependencies = {
 		...agentToolResultsFixture(),
+		workflow: { run: (_name, _context, body) => body() },
 		selectionOrigins: new InMemorySelectionOrigins(content, provenance),
 		knowledge: createTestContentIndex(repository, undefined, undefined, false, provider),
 		relationshipClassifier: new RelationshipDiscovery(client),

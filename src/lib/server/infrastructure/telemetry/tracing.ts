@@ -8,7 +8,8 @@ import {
 	TraceFlags,
 	type Attributes,
 	type Context,
-	type Span
+	type Span,
+	type SpanContext
 } from '@opentelemetry/api';
 import {
 	getInputAttributes,
@@ -32,7 +33,23 @@ import type {
 export type { WorkflowTraceContext } from '$lib/models/telemetry';
 
 const TRACER_NAME = 'followthrough';
-const WORKFLOW_CONTEXT_KEY = createContextKey('followthrough.workflow');
+/**
+ * Set on every context inside an application operation: a controller call or a Phoenix unit.
+ * Service spans record only under it, so background helpers open no detached spans.
+ */
+const OPERATION_CONTEXT_KEY = createContextKey('followthrough.operation');
+/**
+ * Set on a context whose active span reaches Phoenix: a unit, or a step inside one. The collector
+ * drops every span without an OpenInference kind before Phoenix, so a Phoenix span may only have
+ * another Phoenix span as its parent; this marker is how a new span knows whether it may.
+ */
+const PHOENIX_CONTEXT_KEY = createContextKey('followthrough.phoenix');
+/** On a unit's root: the trace of the span that started it, which Phoenix never receives. */
+const CALLER_TRACE_ID = 'followthrough.caller.trace_id';
+/** The event a span records when it starts a unit, naming the unit's trace for Tempo readers. */
+const UNIT_EVENT = 'followthrough.unit';
+const UNIT_TRACE_ID = 'followthrough.unit.trace_id';
+const UNIT_NAME = 'followthrough.unit.name';
 
 /**
  * Log verbosity is deployment policy, not configuration the secrets backend can
@@ -109,8 +126,6 @@ export const summarize = (value: unknown, maxChars: number = MAX_SUMMARY_CHARS):
 	return rendered;
 };
 
-const INVALID_TRACE_ID = '00000000000000000000000000000000';
-
 /**
  * W3C `traceparent` of the currently active span, or `undefined` when no valid
  * span is active (telemetry off, or outside any span). Used to carry the caller's
@@ -118,11 +133,8 @@ const INVALID_TRACE_ID = '00000000000000000000000000000000';
  * this request but executed after the transaction commits.
  */
 export const activeTraceparent = (): string | undefined => {
-	const span = trace.getSpan(context.active());
-	if (!span) return undefined;
-	const { traceId } = span.spanContext();
-	if (traceId === INVALID_TRACE_ID) return undefined;
-	return toTraceparent(span);
+	const spanContext = recordedContext(trace.getSpan(context.active()));
+	return spanContext && toTraceparent(spanContext);
 };
 
 const errorMessage = (error: unknown): string =>
@@ -143,11 +155,7 @@ const recordError = (span: Span, error: unknown): void => {
 };
 
 const spanAttributes = (params: WorkflowTraceContext): Attributes => ({
-	...(params.kind === null
-		? {}
-		: {
-				[SemanticConventions.OPENINFERENCE_SPAN_KIND]: params.kind ?? OpenInferenceSpanKind.CHAIN
-			}),
+	[SemanticConventions.OPENINFERENCE_SPAN_KIND]: params.kind ?? OpenInferenceSpanKind.CHAIN,
 	...getInputAttributes(
 		params.input === undefined
 			? undefined
@@ -160,49 +168,100 @@ const spanAttributes = (params: WorkflowTraceContext): Attributes => ({
 	...params.attributes
 });
 
-const workflowContext = (span: Span, params: WorkflowTraceContext): Context => {
-	let active = trace.setSpan(ROOT_CONTEXT, span);
+/** A span's context when telemetry recorded it; telemetry off yields an all-zero context. */
+const recordedContext = (span: Span | undefined): SpanContext | undefined => {
+	const spanContext = span?.spanContext();
+	return spanContext && trace.isSpanContextValid(spanContext) ? spanContext : undefined;
+};
+
+interface UnitStart {
+	readonly name: string;
+	readonly attributes: Attributes;
+	/**
+	 * Whether the unit is a conversation turn. Phoenix builds a session's turns, first input and
+	 * last output from root spans, so a turn is a root even when another unit is active.
+	 */
+	readonly turn: boolean;
+	/** A span this unit follows without belonging to it, such as the turn that parked its run. */
+	readonly follows?: SpanContext;
+}
+
+/**
+ * Starts a unit: a Phoenix trace an operator recognises as one piece of work. Inside another unit,
+ * a unit that is not a turn is a child, so one user action stays one trace. Anywhere else it is a
+ * root. The active span there (a controller boundary, a request) never reaches Phoenix, because
+ * the collector drops spans without an OpenInference kind; a unit parented to it would have no
+ * root in Phoenix. The root links to that span and records its trace id, and the span records
+ * the unit's trace id as an event, so Tempo and Phoenix can be joined from either side.
+ */
+const startUnit = (unit: UnitStart): { readonly span: Span; readonly base: Context } => {
+	const active = context.active();
+	const tracer = trace.getTracer(TRACER_NAME);
+	if (active.getValue(PHOENIX_CONTEXT_KEY) && !unit.turn)
+		return {
+			span: tracer.startSpan(unit.name, { attributes: unit.attributes }, active),
+			base: active
+		};
+	const caller = trace.getSpan(active);
+	const callerContext = recordedContext(caller);
+	const linked = [callerContext, unit.follows].flatMap((spanContext) =>
+		spanContext ? [spanContext] : []
+	);
+	const span = tracer.startSpan(
+		unit.name,
+		{
+			root: true,
+			links: linked
+				.filter(
+					(spanContext, index) =>
+						linked.findIndex((other) => other.spanId === spanContext.spanId) === index
+				)
+				.map((spanContext) => ({ context: spanContext })),
+			attributes: {
+				...unit.attributes,
+				...(callerContext ? { [CALLER_TRACE_ID]: callerContext.traceId } : {})
+			}
+		},
+		active
+	);
+	const started = recordedContext(span);
+	if (started && caller?.isRecording())
+		caller.addEvent(UNIT_EVENT, { [UNIT_TRACE_ID]: started.traceId, [UNIT_NAME]: unit.name });
+	return { span, base: ROOT_CONTEXT };
+};
+
+/** The context a unit's body runs in: the unit's span, its OpenInference attributes, both markers. */
+const unitContext = (base: Context, span: Span, params: WorkflowTraceContext): Context => {
+	let active = trace.setSpan(base, span);
 	if (params.sessionId) active = setSession(active, { sessionId: params.sessionId });
 	if (params.userId) active = setUser(active, { userId: params.userId });
 	if (params.metadata) active = setMetadata(active, params.metadata);
 	if (params.tags) active = setTags(active, [...params.tags]);
-	return active.setValue(WORKFLOW_CONTEXT_KEY, true);
+	return active.setValue(OPERATION_CONTEXT_KEY, true).setValue(PHOENIX_CONTEXT_KEY, true);
 };
 
-/**
- * Creates the root span for a complete product workflow — or, when already
- * inside a workflow or operation, a child span, so the caller's trace stays
- * whole. It detaches only when the active context carries no workflow marker
- * (e.g. a bare auto-instrumented HTTP request): parenting to that filtered
- * span would show up in Phoenix as a broken root. All downstream operations
- * and auto-instrumented provider calls must execute inside `body` so Phoenix
- * receives one coherent trace.
- */
-export async function traceWorkflow<T>(
+/** Runs `body` with `span` active, records its output and outcome, and ends the span. */
+async function runInSpan<T>(
+	span: Span,
+	spanContext: Context,
 	name: string,
-	params: WorkflowTraceContext,
 	body: () => Promise<T>,
-	describeOutput?: (result: T) => string
+	outputMimeType: MimeType | undefined,
+	describeOutput?: (result: T) => string,
+	describeAttributes?: (result: T) => Attributes
 ): Promise<T> {
-	const active = context.active();
-	const parent = active.getValue(WORKFLOW_CONTEXT_KEY) ? active : ROOT_CONTEXT;
-	const span = trace
-		.getTracer(TRACER_NAME)
-		.startSpan(name, { attributes: spanAttributes(params) }, parent);
 	const debug = logLevelEnabled('debug');
 	const startedAt = performance.now();
 	if (debug) console.debug('[operation] started:', name);
 	try {
-		const result = await context.with(workflowContext(span, params), body);
+		const result = await context.with(spanContext, body);
 		const output = describeOutput?.(result);
-		if (output !== undefined) {
+		if (output !== undefined)
 			span.setAttributes(
-				getOutputAttributes({
-					value: output,
-					mimeType: params.outputMimeType ?? MimeType.TEXT
-				})
+				getOutputAttributes({ value: output, mimeType: outputMimeType ?? MimeType.TEXT })
 			);
-		}
+		const attributes = describeAttributes?.(result);
+		if (attributes) span.setAttributes(attributes);
 		span.setStatus({ code: SpanStatusCode.OK });
 		if (debug)
 			console.debug(
@@ -218,11 +277,35 @@ export async function traceWorkflow<T>(
 }
 
 /**
- * Creates an operation under the active workflow. If called outside a workflow,
- * it becomes a safe root rather than retaining a filtered HTTP parent. The
- * operation marks its own context as a workflow context, so observers nested
- * beneath it (including controller calls made by agent tools) compose into the
- * same trace instead of forking detached roots.
+ * Traces a unit of product work that has no conversation behind it: an inline suggestion, an
+ * indexing pass, a promise extraction. See `startUnit` for where it sits. All downstream
+ * operations and auto-instrumented provider calls must run inside `body`.
+ */
+export async function traceWorkflow<T>(
+	name: string,
+	params: WorkflowTraceContext,
+	body: () => Promise<T>,
+	describeOutput?: (result: T) => string
+): Promise<T> {
+	const { span, base } = startUnit({
+		name,
+		attributes: spanAttributes(params),
+		turn: params.sessionId !== undefined
+	});
+	return runInSpan(
+		span,
+		unitContext(base, span, params),
+		name,
+		body,
+		params.outputMimeType,
+		describeOutput
+	);
+}
+
+/**
+ * Traces one step of a unit (a model call, an embedding batch, a rerank) as a child of the
+ * nearest Phoenix span. Outside a unit the body runs untraced: a lone step is not a trace, and a
+ * step parented to a span Phoenix never receives would have no root there.
  */
 export async function traceOperation<T>(
 	name: string,
@@ -231,35 +314,39 @@ export async function traceOperation<T>(
 	describeOutput?: (result: T) => string,
 	describeAttributes?: (result: T) => Attributes
 ): Promise<T> {
-	const activeContext = context.active();
-	const isWithinWorkflow = Boolean(activeContext.getValue(WORKFLOW_CONTEXT_KEY));
-	if (!isWithinWorkflow && params.onlyWithinWorkflow) return body();
-	const parent = isWithinWorkflow ? activeContext : ROOT_CONTEXT;
+	const active = context.active();
+	if (!active.getValue(PHOENIX_CONTEXT_KEY)) return body();
 	const span = trace
 		.getTracer(TRACER_NAME)
-		.startSpan(name, { attributes: spanAttributes(params) }, parent);
-	const operationContext = trace.setSpan(parent, span).setValue(WORKFLOW_CONTEXT_KEY, true);
-	const debug = logLevelEnabled('debug');
-	const startedAt = performance.now();
-	if (debug) console.debug('[operation] started:', name);
+		.startSpan(name, { attributes: spanAttributes(params) }, active);
+	return runInSpan(
+		span,
+		trace.setSpan(active, span),
+		name,
+		body,
+		params.outputMimeType,
+		describeOutput,
+		describeAttributes
+	);
+}
+
+/**
+ * The controller boundary's span: no OpenInference kind, so it reaches Tempo and never Phoenix.
+ * Outside a unit it opens the operation, and the work below it, logs included, nests under it.
+ * Inside a unit it is a leaf, like a service span: its body runs in the unit's context, so the
+ * Phoenix spans the call starts stay children of the unit instead of a span Phoenix drops.
+ */
+export async function traceBoundary<T>(name: string, body: () => Promise<T>): Promise<T> {
+	const active = context.active();
+	const withinUnit = Boolean(active.getValue(PHOENIX_CONTEXT_KEY));
+	const parent = withinUnit || active.getValue(OPERATION_CONTEXT_KEY) ? active : ROOT_CONTEXT;
+	const span = trace.getTracer(TRACER_NAME).startSpan(name, {}, parent);
+	const bodyContext = withinUnit
+		? active
+		: trace.setSpan(parent, span).setValue(OPERATION_CONTEXT_KEY, true);
 	try {
-		const result = await context.with(operationContext, body);
-		const output = describeOutput?.(result);
-		if (output !== undefined) {
-			span.setAttributes(
-				getOutputAttributes({
-					value: output,
-					mimeType: params.outputMimeType ?? MimeType.TEXT
-				})
-			);
-		}
-		const attributes = describeAttributes?.(result);
-		if (attributes) span.setAttributes(attributes);
+		const result = await context.with(bodyContext, body);
 		span.setStatus({ code: SpanStatusCode.OK });
-		if (debug)
-			console.debug(
-				`[operation] completed: ${name} in ${Math.round(performance.now() - startedAt)}ms`
-			);
 		return result;
 	} catch (error) {
 		recordError(span, error);
@@ -282,7 +369,7 @@ export const operationObserver: OperationObserver = {
 	}
 };
 
-/** Adapter injected into controllers that open their own workflow root. */
+/** Adapter injected into controllers and the worker that open their own unit. */
 export const workflowObserver: WorkflowObserver = {
 	run<T>(
 		name: string,
@@ -303,42 +390,37 @@ export interface AgentTurnSpanParams {
 	readonly input: string;
 	readonly sessionId: string;
 	readonly model: string;
+	/** What started the turn: the user's prompt, or decisions on calls the run parked on. */
+	readonly trigger: 'prompt' | 'approval';
 	readonly userId?: string;
 	readonly runId?: string;
 	/**
-	 * W3C traceparent of the operation that started this run. Seeded onto the run
-	 * at submit time so the first turn joins the requesting trace, and carried
-	 * across an approval park so the resumed turn hangs off the original root
-	 * instead of opening a second trace for the same user request. When absent,
-	 * the turn joins an active workflow context if there is one, else roots.
+	 * W3C traceparent of the span this turn follows: the operation that submitted the run, or the
+	 * turn that parked it for approval. Recorded as a link, never as the parent, so every turn is a
+	 * root of its own trace. A malformed value costs the link, never the turn.
 	 */
-	readonly parentTraceparent?: string;
-	/** Receives this turn's own traceparent, so the caller can persist it for a resume. */
-	readonly onRoot?: (traceparent: string) => void;
+	readonly follows?: string;
+	/** Receives this turn's own traceparent, so the caller can persist it for the next turn. */
+	readonly onStart?: (traceparent: string) => void;
 }
 
 const TRACE_FLAG_SAMPLED = '01';
 
-/** Serializes a span's context as a W3C `traceparent`. */
-const toTraceparent = (span: Span): string => {
-	const { traceId, spanId } = span.spanContext();
-	return `00-${traceId}-${spanId}-${TRACE_FLAG_SAMPLED}`;
-};
+/** Serializes a span context as a W3C `traceparent`. */
+const toTraceparent = ({ traceId, spanId }: SpanContext): string =>
+	`00-${traceId}-${spanId}-${TRACE_FLAG_SAMPLED}`;
 
-/**
- * Rebuilds a parent context from a stored `traceparent`. Returns `ROOT_CONTEXT`
- * for anything malformed, so a corrupted value costs the link, never the trace.
- */
-const fromTraceparent = (traceparent: string): Context => {
+/** Reads a stored `traceparent`; anything malformed yields nothing. */
+const fromTraceparent = (traceparent: string): SpanContext | undefined => {
 	const [version, traceId, spanId, flags] = traceparent.split('-');
-	if (version !== '00' || !/^[0-9a-f]{32}$/.test(traceId ?? '')) return ROOT_CONTEXT;
-	if (!/^[0-9a-f]{16}$/.test(spanId ?? '')) return ROOT_CONTEXT;
-	return trace.setSpanContext(ROOT_CONTEXT, {
-		traceId: traceId as string,
-		spanId: spanId as string,
+	if (version !== '00' || traceId === undefined || spanId === undefined) return undefined;
+	const spanContext: SpanContext = {
+		traceId,
+		spanId,
 		traceFlags: flags === TRACE_FLAG_SAMPLED ? TraceFlags.SAMPLED : TraceFlags.NONE,
 		isRemote: true
-	});
+	};
+	return trace.isSpanContextValid(spanContext) ? spanContext : undefined;
 };
 
 const INPUT_LENGTH = 'followthrough.input.length';
@@ -359,10 +441,10 @@ export const agentTurnTracer =
 		traceAgentTurn(params, body, getOutput, recordContent);
 
 /**
- * Drives an async agent stream with the turn root active for every iterator
- * step. The OpenAI Agents SDK processor therefore emits its native
- * AGENT/LLM/TOOL hierarchy beneath this root and inherits the conversation
- * session.
+ * Drives an async agent stream with the turn root active for every iterator step. The body
+ * starts the SDK run inside the first step, so the OpenAI Agents SDK processor opens its
+ * `Agent workflow` span, and the AGENT/LLM/TOOL hierarchy below it, under this root, and every
+ * one of them inherits the conversation session, the user and the run metadata.
  */
 async function* traceAgentTurn<T>(
 	params: AgentTurnSpanParams,
@@ -380,19 +462,18 @@ async function* traceAgentTurn<T>(
 			model: params.model,
 			...(params.runId ? { runId: params.runId } : {})
 		},
-		tags: ['agent', 'turn']
+		tags: ['agent', 'turn', params.trigger]
 	};
-	const active = context.active();
-	const parent = params.parentTraceparent
-		? fromTraceparent(params.parentTraceparent)
-		: active.getValue(WORKFLOW_CONTEXT_KEY)
-			? active
-			: ROOT_CONTEXT;
-	const span = trace
-		.getTracer(TRACER_NAME)
-		.startSpan('agent.turn', { attributes: spanAttributes(workflowParams) }, parent);
-	params.onRoot?.(toTraceparent(span));
-	const turnContext = workflowContext(span, workflowParams);
+	const follows = params.follows === undefined ? undefined : fromTraceparent(params.follows);
+	const { span, base } = startUnit({
+		name: 'agent.turn',
+		attributes: spanAttributes(workflowParams),
+		turn: true,
+		...(follows ? { follows } : {})
+	});
+	const started = recordedContext(span);
+	if (started) params.onStart?.(toTraceparent(started));
+	const turnContext = unitContext(base, span, workflowParams);
 	let errored = false;
 	try {
 		const iterator = body()[Symbol.asyncIterator]();
@@ -432,7 +513,7 @@ async function* traceAgentTurn<T>(
  */
 export function traceServiceCall<T>(name: string, body: () => T): T {
 	const active = context.active();
-	if (!active.getValue(WORKFLOW_CONTEXT_KEY)) return body();
+	if (!active.getValue(OPERATION_CONTEXT_KEY)) return body();
 	const span = trace.getTracer(TRACER_NAME).startSpan(name, {}, active);
 	const settle = (): void => {
 		span.setStatus({ code: SpanStatusCode.OK });

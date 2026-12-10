@@ -1,3 +1,4 @@
+import type { WorkflowObserver } from '$lib/models/telemetry';
 import { tracedService } from '$lib/server/infrastructure/telemetry/service-boundary';
 import type { DateTime } from '$lib/models/workspace';
 import type { ActorContext } from '$lib/models/identity';
@@ -24,7 +25,7 @@ import {
 	type RelationshipRuleClassifier
 } from '$lib/server/services/relationships/rules';
 import { RelationshipLanguageModel } from '$lib/server/repositories/relationships/classification';
-import { operationObserver } from '$lib/server/infrastructure/telemetry/tracing';
+import { operationObserver, workflowObserver } from '$lib/server/infrastructure/telemetry/tracing';
 import type { SelectionGeneration } from '$lib/models/agent';
 
 export interface RelationshipsCapabilityInput {
@@ -43,6 +44,8 @@ export interface RelationshipsCapability extends RelationshipServices {
 	readonly classifier: RelationshipClassifier;
 	readonly rules: RelationshipRuleClassifier;
 	readonly generation: SelectionGeneration;
+	/** Opens the `relationship.discovery` unit around a model classification. */
+	readonly workflow: WorkflowObserver;
 }
 
 export const createRelationshipsCapability = (
@@ -60,6 +63,7 @@ export const createRelationshipsCapability = (
 		)
 	),
 	rules: tracedService('RelationshipRules', new RelationshipRules()),
+	workflow: workflowObserver,
 	generation: input.openRouterApiKey
 		? { kind: 'model', model: input.defaultModel }
 		: { kind: 'rules' },

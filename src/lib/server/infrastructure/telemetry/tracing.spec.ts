@@ -16,12 +16,13 @@ import {
 	logLevelEnabled,
 	resolveLogLevel,
 	summarize,
-	traceOperation
+	traceOperation,
+	traceWorkflow
 } from '$lib/server/infrastructure/telemetry/tracing';
 
 /**
  * Vitest loads no OTel SDK, so the global context manager is a no-op and
- * `context.with` would not propagate the workflow marker the nesting tests
+ * `context.with` would not propagate the unit marker the nesting tests
  * assert on. This is the same AsyncLocalStorage wiring the NodeSDK registers
  * in production — test plumbing, not a stand-in for application code.
  */
@@ -54,14 +55,14 @@ class AsyncStorageContextManager implements ContextManager {
 	}
 }
 
-describe('workflow-only telemetry', () => {
-	test('executes background work without applying span result processing', async () => {
+describe('a step outside a unit', () => {
+	test('runs untraced, without describing a result no span records', async () => {
 		const result = await traceOperation(
 			'embedding.batch',
-			{ onlyWithinWorkflow: true },
+			{},
 			async () => 'completed',
 			() => {
-				throw new Error('background work should not create a span');
+				throw new Error('a step outside a unit should not create a span');
 			}
 		);
 
@@ -69,7 +70,7 @@ describe('workflow-only telemetry', () => {
 	});
 });
 
-describe('operation nesting', () => {
+describe('a step inside a unit', () => {
 	beforeAll(() => {
 		context.setGlobalContextManager(new AsyncStorageContextManager());
 	});
@@ -78,12 +79,12 @@ describe('operation nesting', () => {
 		context.disable();
 	});
 
-	test('marks its context so a nested workflow-only operation creates a span', async () => {
+	test('is traced, so its result is described', async () => {
 		let described = false;
-		await traceOperation('outer', {}, async () => {
+		await traceWorkflow('outer', {}, async () => {
 			await traceOperation(
 				'inner',
-				{ onlyWithinWorkflow: true },
+				{},
 				async () => 'done',
 				() => {
 					described = true;
@@ -177,7 +178,12 @@ describe('agent turn content', () => {
 	const turnRoot = async (recordContent: boolean): Promise<Attributes | undefined> => {
 		exporter.reset();
 		const turn = agentTurnTracer(recordContent)(
-			{ input: 'Draft the launch memo', sessionId: 'conversation-1', model: 'test/model' },
+			{
+				input: 'Draft the launch memo',
+				sessionId: 'conversation-1',
+				model: 'test/model',
+				trigger: 'prompt'
+			},
 			async function* () {
 				yield 'delta';
 			},

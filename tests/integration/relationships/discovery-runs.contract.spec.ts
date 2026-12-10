@@ -130,6 +130,7 @@ const setup = async (suffix: string) => {
 	embeddings.vectorsByContent.set(text, vector);
 	const dependencies: RelationshipsDependencies = {
 		...agentToolResultsFixture(),
+		workflow: { run: (_name, _context, body) => body() },
 		transactionRunner,
 		noteActionRequests: requests,
 		knowledge: createTestContentIndex(index, 'contract-model', undefined, false, embeddings),

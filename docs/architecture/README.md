@@ -97,14 +97,14 @@ directly.
 
 ## Observability
 
-One trace id spans a user operation end to end. `ProductionControllerFactory` wraps every
-controller method through `instrumentedController` (a `domain.method` operation span plus one
-completion line per call: info, or warn for a returned failure or a domain error, error
-otherwise), and agent runs are
-seeded at submit/retry time with the requesting span's W3C traceparent, so `agent.turn` and
-its LLM/tool spans join the request's trace instead of opening a detached one. Spans composed
-through `traceWorkflow`/`traceOperation` nest under the active workflow; only the bare
-auto-instrumented HTTP request context (filtered out of Phoenix) triggers a fresh root.
+Tempo and Phoenix see different traces. `ProductionControllerFactory` wraps every controller
+method through `instrumentedController` (a `domain.method` boundary span plus one completion
+line per call: info, or warn for a returned failure or a domain error, error otherwise). The
+boundary span carries no OpenInference kind, so it reaches Tempo and never Phoenix. Work an
+operator reads in Phoenix (an agent turn, an inline suggestion, an indexing pass) is a unit:
+the root of its own trace, linked to the boundary span that started it. Units, the steps inside
+them, and the stored traceparent an agent turn follows are described in
+[Observability](observability.md#phoenix-traces) and ADR 0056.
 
 Logging stays plain `console.*` at call sites. The preload bridge in
 `scripts/otel-instrumentation.js` ships every record to the collector with the active span's

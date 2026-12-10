@@ -1,3 +1,5 @@
+import { MimeType } from '@arizeai/openinference-semantic-conventions';
+import type { WorkflowObserver } from '$lib/models/telemetry';
 import type { AttachmentIndexing } from '$lib/server/services/knowledge-search/retrieval';
 import type { IAgentModelSelectionService } from '$lib/services/agent/model-selection';
 
@@ -31,6 +33,8 @@ interface AttachmentProcessingDependencies {
 	indexer: Pick<AttachmentIndexing, 'indexAttachment'>;
 	transactionRunner: AtomicOperation;
 	visionModel: string;
+	/** Opens the `attachment.extraction` unit around OCR and image descriptions. */
+	workflow: WorkflowObserver;
 }
 /** Extracts and indexes one of the user's attachment versions. */
 export interface AttachmentProcessingController {
@@ -109,7 +113,17 @@ export class AttachmentProcessing implements AttachmentProcessingController {
 				? { kind, bytes: await this.dependencies.storage.read(objectKey, byteSize) }
 				: // The OCR and vision providers read the object through this link while they work.
 					{ kind, path, url: await this.dependencies.storage.createDownloadUrl(objectKey, 900) };
-		return this.dependencies.extraction.extract(source, model);
+		return this.dependencies.workflow.run(
+			'attachment.extraction',
+			{
+				input: JSON.stringify({ path, mediaType, kind }),
+				inputMimeType: MimeType.JSON,
+				metadata: { model, kind },
+				tags: ['attachment', 'extraction']
+			},
+			() => this.dependencies.extraction.extract(source, model),
+			(content) => JSON.stringify({ parserKind: content.parserKind, length: content.text.length })
+		);
 	}
 	private async complete(
 		view: AttachmentView,
