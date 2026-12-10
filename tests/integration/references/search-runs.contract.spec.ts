@@ -95,6 +95,7 @@ const setup = async (suffix: string) => {
 	];
 	const dependencies: ReferencesDependencies = {
 		...agentToolResultsFixture(),
+		workflow: { run: (_name, _context, body) => body() },
 		transactionRunner,
 		noteActionRequests: requests,
 		referenceClient: finder,

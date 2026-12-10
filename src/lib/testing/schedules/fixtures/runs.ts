@@ -19,7 +19,9 @@ import { testActor } from '$lib/testing/workspace/fixtures/domain-builders';
 export const scheduledRunsFixture = (
 	saved: readonly Schedule[],
 	now: DateTime,
-	phase: Parameters<typeof agentSubmissionFixture>[0] = 'queued'
+	phase: Parameters<typeof agentSubmissionFixture>[0] = 'queued',
+	/** Collaborators a spec adds to the harness, such as the turn observer. */
+	collaborators: Parameters<typeof agentSubmissionFixture>[2] = {}
 ) => {
 	const clock = { now };
 	const table = new InMemoryScheduleTable();
@@ -38,7 +40,8 @@ export const scheduledRunsFixture = (
 			contextSkills: start.skills,
 			schedules: new ScheduleLibrary(new InMemoryScheduleRepository(testActor(), table)),
 			scheduleRules: new ScheduleRules(),
-			scheduleRuns: new ScheduleRuns(occurrences)
+			scheduleRuns: new ScheduleRuns(occurrences),
+			...collaborators
 		}
 	);
 	harness.models.models = start.models.models;

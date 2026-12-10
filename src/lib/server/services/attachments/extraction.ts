@@ -15,6 +15,7 @@ import type {
 	RecognizedContent
 } from '$lib/models/attachments/ocr';
 import type { OperationObserver } from '$lib/models/telemetry';
+import { modelCallAttributes } from '$lib/server/infrastructure/telemetry/model-call';
 import { MimeType, OpenInferenceSpanKind } from '@arizeai/openinference-semantic-conventions';
 
 export interface AttachmentExtractionDependencies {
@@ -39,6 +40,8 @@ const OCR_TIMEOUT_MS = 300_000;
 const DESCRIPTION_TIMEOUT_MS = 60_000;
 /** Preserve the four-request concurrency bound on image descriptions. */
 const DESCRIPTION_CONCURRENCY = 4;
+/** The pages a provider reported processing for one OCR request. */
+const OCR_PAGES = 'followthrough.ocr.pages_processed';
 const IMAGE_PLACEHOLDER = /!\[[^\]]*\]\(([^)]+)\)/g;
 const DESCRIBE_PROMPT =
 	'Describe this image factually for search. Include visible text, charts, diagrams, objects, and layout. Do not make unsupported inferences.';
@@ -85,7 +88,10 @@ export class AttachmentExtraction implements AttachmentContentExtraction {
 				inputMimeType: MimeType.JSON,
 				outputMimeType: MimeType.JSON,
 				kind: OpenInferenceSpanKind.LLM,
-				metadata: { model, engine: 'mistral-ocr' }
+				metadata: { model, engine: 'mistral-ocr' },
+				// OCR is billed per page, not per token: the span names the model and provider and
+				// records the pages, and carries no token counts for Phoenix to price.
+				attributes: modelCallAttributes(model, undefined, 'mistralai')
 			},
 			async () => {
 				const response = await fetch(url, {
@@ -120,7 +126,9 @@ export class AttachmentExtraction implements AttachmentContentExtraction {
 							? { kind: 'markdown', text: part.text }
 							: { kind: 'image', bytes: part.dataUrl.length }
 					)
-				})
+				}),
+			(content) =>
+				content.pagesProcessed === undefined ? {} : { [OCR_PAGES]: content.pagesProcessed }
 		);
 		return page.parts;
 	}

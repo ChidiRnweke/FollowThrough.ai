@@ -71,6 +71,8 @@ export interface KnowledgeSearchCapabilityInput {
 	readonly retrievalProvider?: RetrievalProvider;
 	readonly toolSearch?: ToolSeeding & ToolRanking & ConnectorToolEmbedding;
 	readonly deferEmbedding: boolean;
+	/** Whether embedding spans record the embedded text (`AGENT_TRACE_CONTENT`). */
+	readonly traceContent: boolean;
 }
 
 export interface KnowledgeSearchCapability {
@@ -124,7 +126,8 @@ export const createKnowledgeSearchCapability = (
 				overlapTokens: Number(process.env.RETRIEVAL_CHUNK_OVERLAP_TOKENS ?? 480)
 			},
 			defer: input.deferEmbedding,
-			observer: operationObserver
+			observer: operationObserver,
+			traceContent: input.traceContent
 		})
 	);
 	const toolSearch =
@@ -136,7 +139,8 @@ export const createKnowledgeSearchCapability = (
 				provider: provider.client,
 				model: DEFAULT_EMBEDDING_MODEL,
 				tokens: tokenizer,
-				observer: operationObserver
+				observer: operationObserver,
+				traceContent: input.traceContent
 			})
 		);
 
@@ -194,6 +198,7 @@ export const createToolDiscovery = (input: {
 	readonly openRouterApiKey: string;
 	readonly openRouterBaseURL: string;
 	readonly appURL: string;
+	readonly traceContent: boolean;
 	readonly toolSearch?: ToolSeeding & ToolRanking & ConnectorToolEmbedding;
 }): ToolDiscoveryController =>
 	new ToolDiscovery(
@@ -209,7 +214,8 @@ export const createToolDiscovery = (input: {
 					}).client,
 					model: DEFAULT_EMBEDDING_MODEL,
 					tokens: input.tokenizer,
-					observer: operationObserver
+					observer: operationObserver,
+					traceContent: input.traceContent
 				})
 			),
 		input.transactionRunner,

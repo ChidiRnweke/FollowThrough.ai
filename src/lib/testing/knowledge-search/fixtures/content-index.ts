@@ -26,5 +26,6 @@ export const createTestContentIndex = (
 		encoding: testTokenizer,
 		chunking,
 		defer,
-		observer
+		observer,
+		traceContent: true
 	});

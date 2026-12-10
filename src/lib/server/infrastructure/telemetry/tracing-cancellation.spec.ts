@@ -20,9 +20,13 @@ afterAll(async () => {
 	context.disable();
 });
 
+/** A step is traced only inside a unit, so each step here runs in one. */
+const step: typeof traceOperation = (name, params, body) =>
+	traceWorkflow('unit', {}, () => traceOperation(name, params, body));
+
 it.each([
-	{ kind: 'operation', observe: traceOperation },
-	{ kind: 'workflow', observe: traceWorkflow }
+	{ kind: 'step', observe: step },
+	{ kind: 'unit', observe: traceWorkflow }
 ])('records an aborted database transaction as a failure in a $kind', async ({ observe }) => {
 	await observe('database-write', {}, async () => {
 		throw new Error(
@@ -33,7 +37,7 @@ it.each([
 });
 
 it('keeps a native abort as cancellation', async () => {
-	await traceOperation('cancelled-request', {}, async () => {
+	await step('cancelled-request', {}, async () => {
 		throw new DOMException('The operation was aborted', 'AbortError');
 	}).catch(() => ({ kind: 'failure' }));
 	expect(exporter.getFinishedSpans()[0]).toMatchObject({
@@ -43,7 +47,7 @@ it('keeps a native abort as cancellation', async () => {
 });
 
 it('keeps the actual provider SDK user abort as cancellation', async () => {
-	await traceOperation('cancelled-provider', {}, async () => {
+	await step('cancelled-provider', {}, async () => {
 		throw new APIUserAbortError();
 	}).catch(() => ({ kind: 'failure' }));
 	expect(exporter.getFinishedSpans()[0]).toMatchObject({

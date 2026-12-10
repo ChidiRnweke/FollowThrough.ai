@@ -109,6 +109,7 @@ const setup = async (suffix: string, text = 'I will send it soon.') => {
 		promiseExtractor: extractor,
 		promiseRules: todo.promiseRules,
 		promiseGeneration: { kind: 'model', model: 'test/model' },
+		workflow: { run: (_name, _context, body) => body() },
 		runSettlements: settlements,
 		runSignals: new RunSignalService(new AgentRunNotificationRecords(notifications), runs),
 		selectionOrigins: notes.selectionOrigins,

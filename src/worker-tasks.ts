@@ -6,6 +6,7 @@
 import type { ActorContext } from '$lib/models/identity';
 import type { IndexSource } from '$lib/models/knowledge-search';
 import type { ScheduledTask } from '$lib/models/maintenance';
+import type { WorkflowObserver } from '$lib/models/telemetry';
 import type { AgentHarness } from '$lib/server/controllers/agent/controller';
 import type { ScheduleBacklogController } from '$lib/server/controllers/schedules/backlog';
 import type { AttachmentProcessingController } from '$lib/server/controllers/attachment-processing/controller';
@@ -24,6 +25,10 @@ export interface TaskLogger {
  * Fills in the vectors the write path deliberately skipped. Failures are per source: one
  * poisoned document must not stall every other user's index, and a failed source stays pending
  * without monopolizing the next tick.
+ *
+ * A pass that finds work is one trace, `knowledge_indexing.pass`, with one
+ * `knowledge_indexing.source` span per source and that source's embedding batches below it. A
+ * pass that finds nothing records nothing.
  */
 export const embeddingBackfill = (
 	controllers: {
@@ -31,6 +36,7 @@ export const embeddingBackfill = (
 		indexingFor(actor: ActorContext): KnowledgeIndexingController;
 	},
 	settings: { intervalMs: number; maxSourcesPerTick: number },
+	workflow: WorkflowObserver,
 	logger: TaskLogger = console
 ): ScheduledTask => ({
 	name: 'embedding-backfill',
@@ -39,25 +45,42 @@ export const embeddingBackfill = (
 		const backlog = controllers.backlog();
 		const pending = await backlog.next(settings.maxSourcesPerTick);
 		if (!pending.length) return;
-		let embedded = 0;
-		let failed = 0;
-		for (const entry of pending) {
-			try {
-				embedded += await controllers.indexingFor({ userId: entry.userId }).backfill(entry.source);
-				// chisel-ignore fail-loudly:silent-catch -- the batch counts and reports this failed source while leaving it pending for retry.
-			} catch (error) {
-				failed += 1;
-				logger.error(
-					`[embedding-backfill] ${entry.source.kind} ${sourceId(entry.source)} failed:`,
-					error
-				);
-			} finally {
-				await backlog.advance(entry.cursor);
-			}
-		}
+		const outcome = await workflow.run(
+			'knowledge_indexing.pass',
+			{ metadata: { sources: pending.length }, tags: ['indexing'] },
+			async () => {
+				let embedded = 0;
+				let failed = 0;
+				for (const entry of pending) {
+					try {
+						embedded += await workflow.run(
+							'knowledge_indexing.source',
+							{
+								userId: entry.userId,
+								metadata: { kind: entry.source.kind, id: sourceId(entry.source) },
+								tags: ['indexing']
+							},
+							() => controllers.indexingFor({ userId: entry.userId }).backfill(entry.source),
+							(chunks) => JSON.stringify({ embeddedChunks: chunks })
+						);
+						// chisel-ignore fail-loudly:silent-catch -- the batch counts and reports this failed source while leaving it pending for retry.
+					} catch (error) {
+						failed += 1;
+						logger.error(
+							`[embedding-backfill] ${entry.source.kind} ${sourceId(entry.source)} failed:`,
+							error
+						);
+					} finally {
+						await backlog.advance(entry.cursor);
+					}
+				}
+				return { embedded, failed };
+			},
+			(result) => JSON.stringify({ embeddedChunks: result.embedded, failedSources: result.failed })
+		);
 		logger.log(
-			`[embedding-backfill] embedded ${embedded} chunk(s) across ${pending.length - failed} source(s)` +
-				(failed ? `, ${failed} failed` : '')
+			`[embedding-backfill] embedded ${outcome.embedded} chunk(s) across ${pending.length - outcome.failed} source(s)` +
+				(outcome.failed ? `, ${outcome.failed} failed` : '')
 		);
 	}
 });

@@ -17,26 +17,19 @@ export interface WorkflowTraceContext {
 	readonly input?: string;
 	readonly inputMimeType?: MimeType;
 	readonly outputMimeType?: MimeType;
-	/**
-	 * OpenInference span kind. Omitted spans default to CHAIN and are routed to
-	 * Phoenix by the collector; pass `null` to skip the kind entirely so the
-	 * collector's `filter/openinference` drops the span from Phoenix while it
-	 * still flows to the traces (Tempo) pipeline — used by controller-boundary
-	 * instrumentation, whose spans exist to carry a trace id for the logs, not
-	 * to show up in Phoenix.
-	 */
-	readonly kind?: OpenInferenceSpanKind | null;
+	/** OpenInference span kind; CHAIN when omitted. Every span traced this way reaches Phoenix. */
+	readonly kind?: OpenInferenceSpanKind;
 	readonly sessionId?: string;
 	readonly userId?: string;
 	readonly metadata?: AgentPayloadObject;
 	readonly tags?: readonly string[];
 	readonly attributes?: Attributes;
-	/** Do not emit an independent root when this operation is background work. */
-	readonly onlyWithinWorkflow?: boolean;
 }
 
 /**
- * The seam a service uses to trace one operation.
+ * The seam a service uses to trace one step of a unit: a model call, an embedding
+ * batch, a rerank. The step is a child of the unit that is running; outside a unit
+ * it runs untraced, because a lone step is not a trace.
  *
  * Declared once, next to the context it carries. `describeOutput` and
  * `describeAttributes` are the two hooks a caller uses to turn its own result
@@ -53,10 +46,12 @@ export interface OperationObserver {
 }
 
 /**
- * The seam a controller uses to open a workflow root: a trace a user would
- * recognise as one request (an inline suggestion, a diagram generation).
- * Unlike `OperationObserver`, it always records, nesting under an active
- * workflow when there is one.
+ * The seam a controller or the worker uses to open a unit: a trace a user would
+ * recognise as one piece of work (an inline suggestion, an indexing pass, a
+ * promise extraction). Unlike `OperationObserver`, it always records. Outside a
+ * unit it starts a new root linked to the span that started it; inside one it
+ * is a child, unless it carries a session, because a conversation turn is
+ * always a root.
  */
 export interface WorkflowObserver {
 	run<T>(
@@ -67,7 +62,7 @@ export interface WorkflowObserver {
 	): Promise<T>;
 }
 
-/** Reads the W3C traceparent of the active operation, so a run can rejoin it later. */
+/** Reads the W3C traceparent of the active operation, so a later turn of a run can link to it. */
 export interface TraceContextReader {
 	activeTraceparent(): string | undefined;
 }

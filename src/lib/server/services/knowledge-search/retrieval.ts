@@ -39,7 +39,12 @@ import {
 	rerankerInputTraceAttributes,
 	rerankerOutputTraceAttributes
 } from '$lib/server/infrastructure/telemetry/rerank';
-import { getEmbeddingAttributes } from '@arizeai/openinference-core';
+import {
+	chatCompletionTokenUse,
+	embeddingBatchTrace,
+	embeddingUsageAttributes,
+	modelCallAttributes
+} from '$lib/server/infrastructure/telemetry/model-call';
 import type OpenAI from 'openai';
 import { MimeType, OpenInferenceSpanKind } from '@arizeai/openinference-semantic-conventions';
 const decideIndexPlan = (content: IndexContent): IndexPlan =>
@@ -183,6 +188,8 @@ export interface KnowledgeRetrievalDependencies {
 	/** Stage new chunks without vectors and leave them to the backfill. */
 	readonly defer: boolean;
 	readonly observer: OperationObserver;
+	/** Whether `embedding.batch` spans record the embedded text (`AGENT_TRACE_CONTENT`). */
+	readonly traceContent: boolean;
 }
 
 export interface NoteIndexing {
@@ -329,9 +336,9 @@ export class KnowledgeRetrieval implements KnowledgeRetrievalCapabilities {
 	private async rewrite(transcript: string): Promise<string> {
 		const model = this.dependencies.models.query;
 		try {
-			return await this.dependencies.observer.run(
+			const generated = await this.dependencies.observer.run(
 				'knowledge_search.generate_query',
-				{ input: transcript, metadata: { model } },
+				{ input: transcript, kind: OpenInferenceSpanKind.LLM, metadata: { model } },
 				async () => {
 					const completion = searchQueryCompletionSchema.safeParse(
 						await this.dependencies.provider.chat.completions.create({
@@ -345,10 +352,19 @@ export class KnowledgeRetrieval implements KnowledgeRetrievalCapabilities {
 					const rewritten = completion.data?.choices[0]?.message.content?.trim();
 					if (!rewritten)
 						throw new ExternalServiceError('Search query generation returned no usable text');
-					return rewritten;
+					const usage = completion.data?.usage;
+					return {
+						rewritten,
+						attributes: modelCallAttributes(
+							completion.data?.model ?? model,
+							usage ? chatCompletionTokenUse(usage) : undefined
+						)
+					};
 				},
-				(result) => result
+				(result) => result.rewritten,
+				(result) => result.attributes
 			);
+			return generated.rewritten;
 		} catch (error) {
 			throw new ExternalServiceError('Search query generation failed', {
 				cause: error instanceof Error ? error.message : String(error)
@@ -438,18 +454,9 @@ export class KnowledgeRetrieval implements KnowledgeRetrievalCapabilities {
 	): Promise<readonly (readonly number[])[]> {
 		const model = this.embeddingModel;
 		try {
-			return await this.dependencies.observer.run(
+			const batch = await this.dependencies.observer.run(
 				'embedding.batch',
-				{
-					input: JSON.stringify(contents),
-					inputMimeType: MimeType.JSON,
-					outputMimeType: MimeType.JSON,
-					kind: OpenInferenceSpanKind.EMBEDDING,
-					metadata: { model, inputCount: contents.length },
-					tags: ['embedding'],
-					attributes: getEmbeddingAttributes({ modelName: model }),
-					onlyWithinWorkflow: true
-				},
+				embeddingBatchTrace(model, contents, this.dependencies.traceContent),
 				async () => {
 					const response = await this.dependencies.provider.embeddings.create(
 						{ model, input: [...contents] },
@@ -464,10 +471,12 @@ export class KnowledgeRetrieval implements KnowledgeRetrievalCapabilities {
 						throw new InvalidGeneratedContentError(
 							'Embedding result indexes did not match input positions'
 						);
-					return ordered.map((item) => item.embedding);
+					return { vectors: ordered.map((item) => item.embedding), usage: response.usage };
 				},
-				(vectors) => JSON.stringify({ model, vectorCount: vectors.length })
+				({ vectors }) => JSON.stringify({ model, vectorCount: vectors.length }),
+				({ usage }) => embeddingUsageAttributes(usage)
 			);
+			return batch.vectors;
 		} catch (error) {
 			if (signal?.aborted) throw error;
 			if (error instanceof InvalidGeneratedContentError) throw error;

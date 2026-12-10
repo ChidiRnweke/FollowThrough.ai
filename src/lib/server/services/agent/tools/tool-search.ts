@@ -11,8 +11,10 @@ import { EMBEDDING_BATCH_TOKENS } from '$lib/models/knowledge-search/embeddings'
 import type { OperationObserver } from '$lib/models/telemetry';
 import type { TokenCounter } from '$lib/models/tokenization';
 import type { ToolEmbeddingRepository } from '$lib/server/repositories/agent/tool-embeddings';
-import { getEmbeddingAttributes } from '@arizeai/openinference-core';
-import { MimeType, OpenInferenceSpanKind } from '@arizeai/openinference-semantic-conventions';
+import {
+	embeddingBatchTrace,
+	embeddingUsageAttributes
+} from '$lib/server/infrastructure/telemetry/model-call';
 import type OpenAI from 'openai';
 
 const toolEmbeddingText = (entry: ToolDescriptor): string =>
@@ -28,6 +30,8 @@ export interface ToolSearchDependencies {
 	readonly model: string;
 	readonly tokens: TokenCounter;
 	readonly observer: OperationObserver;
+	/** Whether `embedding.batch` spans record the embedded text (`AGENT_TRACE_CONTENT`). */
+	readonly traceContent: boolean;
 }
 
 export interface ToolSeeding {
@@ -190,18 +194,9 @@ export class ToolSearch implements ToolSeeding, ToolRanking, ConnectorToolEmbedd
 	private async request(contents: readonly string[]): Promise<readonly (readonly number[])[]> {
 		const { model, observer, provider } = this.dependencies;
 		try {
-			return await observer.run(
+			const batch = await observer.run(
 				'embedding.batch',
-				{
-					input: JSON.stringify(contents),
-					inputMimeType: MimeType.JSON,
-					outputMimeType: MimeType.JSON,
-					kind: OpenInferenceSpanKind.EMBEDDING,
-					metadata: { model, inputCount: contents.length },
-					tags: ['embedding'],
-					attributes: getEmbeddingAttributes({ modelName: model }),
-					onlyWithinWorkflow: true
-				},
+				embeddingBatchTrace(model, contents, this.dependencies.traceContent),
 				async () => {
 					const response = await provider.embeddings.create({ model, input: [...contents] });
 					const ordered = [...response.data].sort((a, b) => a.index - b.index);
@@ -209,10 +204,12 @@ export class ToolSearch implements ToolSeeding, ToolRanking, ConnectorToolEmbedd
 						throw new InvalidGeneratedContentError(
 							'Embedding results did not match input positions'
 						);
-					return ordered.map((item) => item.embedding);
+					return { vectors: ordered.map((item) => item.embedding), usage: response.usage };
 				},
-				(vectors) => JSON.stringify({ model, vectorCount: vectors.length })
+				({ vectors }) => JSON.stringify({ model, vectorCount: vectors.length }),
+				({ usage }) => embeddingUsageAttributes(usage)
 			);
+			return batch.vectors;
 		} catch (error) {
 			if (error instanceof InvalidGeneratedContentError) throw error;
 			throw new ExternalServiceError('Embedding generation failed', {

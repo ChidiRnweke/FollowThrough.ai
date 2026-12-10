@@ -26,6 +26,7 @@ export const toolSearchFixture = (
 		provider: embeddings.client,
 		model: embeddings.model,
 		tokens: testTokenizer,
+		traceContent: true,
 		observer: { run: (_name, _context, body) => body() }
 	});
 

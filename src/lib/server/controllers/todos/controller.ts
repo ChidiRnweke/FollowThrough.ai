@@ -1,3 +1,4 @@
+import type { WorkflowObserver } from '$lib/models/telemetry';
 import { DuplicateNoteActionRequest } from '$lib/errors';
 import type { NoteMarkdownReader } from '$lib/models/note-markdown';
 import type { PdfRendering } from '$lib/server/services/deliverables/pdf';
@@ -136,6 +137,8 @@ export interface TodosDependencies {
 	runSignals: RunSignals;
 	promiseGeneration: SelectionGeneration;
 	promiseRules: IPromiseRules;
+	/** Opens the `promise.extraction` unit, so a model extraction is one trace. */
+	workflow: WorkflowObserver;
 }
 export class Todos implements TodosController {
 	async synchronize(input: TodoMutationRequest): Promise<WorkspaceMutationResult> {
@@ -429,13 +432,24 @@ export class Todos implements TodosController {
 		requestedAt: DateTime,
 		signal?: AbortSignal
 	): Promise<readonly PromiseCandidate[]> {
-		return generation.kind === 'rules'
-			? this.dependencies.promiseRules.extract(input.selection, requestedAt)
-			: this.dependencies.promiseExtractor.extract(
+		if (generation.kind === 'rules')
+			return this.dependencies.promiseRules.extract(input.selection, requestedAt);
+		return this.dependencies.workflow.run(
+			'promise.extraction',
+			{
+				input: input.selection.text,
+				userId: this.actor.userId,
+				metadata: { model: generation.model },
+				tags: ['promise', 'extraction']
+			},
+			() =>
+				this.dependencies.promiseExtractor.extract(
 					input.selection,
 					{ model: generation.model, requestedAt },
 					signal
-				);
+				),
+			(candidates) => JSON.stringify({ candidates: candidates.length })
+		);
 	}
 
 	private async saveExtractedPromises(

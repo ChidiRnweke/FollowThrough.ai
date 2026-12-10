@@ -112,6 +112,7 @@ export async function createLab(options: LabOptions = {}): Promise<Lab> {
 		provider: provider.client,
 		model: DEFAULT_EMBEDDING_MODEL,
 		tokens: tokenizer,
+		traceContent: true,
 		observer
 	});
 

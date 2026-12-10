@@ -50,6 +50,7 @@
 		"test:e2e": "playwright test --project=app",
 		"test:pwa": "playwright test --config=playwright.pwa.config.ts --project=pwa",
 		"trace:audit": "bun scripts/phoenix-trace-audit.js",
+		"trace:prices": "bun scripts/phoenix-sync-model-prices.ts",
 		"trace:query": "bun scripts/phoenix-query.js",
 		"trace:smoke": "bun scripts/phoenix-smoke-test.js",
 		"trace:validate": "bun scripts/phoenix-trace-validation.js",

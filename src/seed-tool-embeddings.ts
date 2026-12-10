@@ -35,6 +35,7 @@ const main = async (): Promise<void> => {
 			provider: provider.client,
 			model: DEFAULT_EMBEDDING_MODEL,
 			tokens: new Cl100kTokenizer(),
+			traceContent: false,
 			observer: { run: (_name, _context, body) => body() }
 		}),
 		transaction.transactionRunner,

@@ -44,7 +44,7 @@ import {
 	type IAttachmentStorage,
 	type ObjectStorageConfig
 } from '$lib/server/services/attachments/object-storage';
-import { operationObserver } from '$lib/server/infrastructure/telemetry/tracing';
+import { operationObserver, workflowObserver } from '$lib/server/infrastructure/telemetry/tracing';
 import {
 	attachmentAdmissionLimits,
 	DEFAULT_MISTRAL_BASE_URL,
@@ -135,7 +135,8 @@ export const createAttachmentsCapability = (
 			indexer: input.indexer,
 			transactionRunner: input.transactionRunner,
 			visionModel: input.visionModel,
-			now: input.now
+			now: input.now,
+			workflow: workflowObserver
 		})
 	};
 };

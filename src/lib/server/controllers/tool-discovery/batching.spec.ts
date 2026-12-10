@@ -20,6 +20,7 @@ const setup = async () => {
 		provider: embeddings.client,
 		model: 'fake-embedding-v1',
 		tokens: testTokenizer,
+		traceContent: true,
 		observer: { run: (_name, _context, body) => body() }
 	});
 	const plan = {

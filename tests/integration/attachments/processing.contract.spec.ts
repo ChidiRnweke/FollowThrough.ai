@@ -103,7 +103,8 @@ const setup = async (suffix: string, chunker = { targetTokens: 2400, overlapToke
 		},
 		indexer: createContentIndex(search, new InMemoryRetrievalProvider().model, chunker),
 		transactionRunner: transaction.transactionRunner,
-		visionModel: 'test/model'
+		visionModel: 'test/model',
+		workflow: { run: (_name, _context, body) => body() }
 	});
 	return { owner, records, search, view, extraction, worker, finalize, transaction };
 };

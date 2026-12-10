@@ -1,4 +1,5 @@
 import type { ScheduledTask } from '$lib/models/maintenance';
+import type { OperationObserver, WorkflowObserver } from '$lib/models/telemetry';
 import type { TransactionRunner } from '$lib/server/repositories/workspace';
 import {
 	EmbeddingBacklog,
@@ -31,6 +32,8 @@ export const inMemoryEmbeddingSweep = (
 		maxSourcesPerTick?: number;
 		logger?: TaskLogger;
 		transactions?: TransactionRunner;
+		workflow?: WorkflowObserver;
+		observer?: OperationObserver;
 	} = {}
 ): ScheduledTask => {
 	const progress = new InMemoryMaintenanceProgress();
@@ -39,11 +42,19 @@ export const inMemoryEmbeddingSweep = (
 			backlog: () => new EmbeddingBacklog(new IndexBacklogService(repository), progress),
 			indexingFor: () =>
 				new KnowledgeIndexing(
-					createTestContentIndex(repository, provider.model, undefined, false, provider),
+					createTestContentIndex(
+						repository,
+						provider.model,
+						undefined,
+						false,
+						provider,
+						options.observer
+					),
 					options.transactions ?? new InMemoryTransactionRunner([repository])
 				)
 		},
 		{ intervalMs: 1, maxSourcesPerTick: options.maxSourcesPerTick ?? 200 },
+		options.workflow ?? { run: (_name, _context, body) => body() },
 		options.logger ?? failingTaskLogger
 	);
 };

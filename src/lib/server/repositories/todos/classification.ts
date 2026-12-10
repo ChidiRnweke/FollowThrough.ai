@@ -5,6 +5,11 @@ import type { PromiseModelContext } from '$lib/models/todos';
 import { promiseExtractionSchema } from '$lib/models/todos';
 import { ExternalServiceError } from '$lib/errors';
 import type { OperationObserver } from '$lib/models/telemetry';
+import { OpenInferenceSpanKind } from '@arizeai/openinference-semantic-conventions';
+import {
+	chatCompletionTokenUse,
+	modelCallAttributes
+} from '$lib/server/infrastructure/telemetry/model-call';
 const directObserver: OperationObserver = { run: (_name, _context, body) => body() };
 
 interface LanguageModelClientOptions {
@@ -71,9 +76,9 @@ export class PromiseClassification implements StructuredPromiseClient {
 		const { model, requestedAt } = context;
 		if (!client)
 			throw new ExternalServiceError('Promise extraction credentials are not configured');
-		return this.observer.run(
+		const extracted = await this.observer.run(
 			'promise.extract',
-			{ input: text, metadata: { model } },
+			{ input: text, kind: OpenInferenceSpanKind.LLM, metadata: { model } },
 			async () => {
 				const completion = await client.chat.completions.parse(
 					{
@@ -90,14 +95,22 @@ export class PromiseClassification implements StructuredPromiseClient {
 					signal ? { signal } : undefined
 				);
 				const promises = completion.choices[0]?.message.parsed?.promises;
-				return promises?.map((promise) => ({
-					...promise,
-					// The SDK parsed this value with the ISO-date schema before it reaches this boundary.
-					resolvedDueDate:
-						promise.resolvedDueDate === null ? null : (promise.resolvedDueDate as LocalDate)
-				}));
+				return {
+					promises: promises?.map((promise) => ({
+						...promise,
+						// The SDK parsed this value with the ISO-date schema before it reaches this boundary.
+						resolvedDueDate:
+							promise.resolvedDueDate === null ? null : (promise.resolvedDueDate as LocalDate)
+					})),
+					attributes: modelCallAttributes(
+						completion.model || model,
+						completion.usage ? chatCompletionTokenUse(completion.usage) : undefined
+					)
+				};
 			},
-			(result) => JSON.stringify(result)
+			(result) => JSON.stringify(result.promises),
+			(result) => result.attributes
 		);
+		return extracted.promises;
 	}
 }

@@ -1,3 +1,4 @@
+import type { WorkflowObserver } from '$lib/models/telemetry';
 import { tracedService } from '$lib/server/infrastructure/telemetry/service-boundary';
 import type { ActorContext } from '$lib/models/identity';
 import { TodoBoardExportService, type TodoBoardExport } from '$lib/services/todos/board-export';
@@ -34,7 +35,7 @@ import {
 	DeterministicPromiseExtractor,
 	type IPromiseRules
 } from '$lib/server/services/todos/promise-rules';
-import { operationObserver } from '$lib/server/infrastructure/telemetry/tracing';
+import { operationObserver, workflowObserver } from '$lib/server/infrastructure/telemetry/tracing';
 
 export interface TodosCapabilityInput {
 	readonly db: Database;
@@ -55,6 +56,8 @@ export interface TodosCapability {
 	readonly promiseExtractor: PromiseExtractor;
 	readonly promiseRules: IPromiseRules;
 	readonly promiseGeneration: SelectionGeneration;
+	/** Opens the `promise.extraction` unit around a model extraction. */
+	readonly workflow: WorkflowObserver;
 }
 
 export const createTodosCapability = (
@@ -79,6 +82,7 @@ export const createTodosCapability = (
 		input.now
 	),
 	promiseRules: tracedService('DeterministicPromiseExtractor', new DeterministicPromiseExtractor()),
+	workflow: workflowObserver,
 	promiseGeneration: process.env.OPENROUTER_API_KEY
 		? { kind: 'model', model: DEFAULT_PROMISE_MODEL }
 		: { kind: 'rules' },
