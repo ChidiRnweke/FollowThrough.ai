@@ -78,7 +78,7 @@ export const commandRegistry: readonly AppCommand[] = [
 	},
 	{
 		id: 'global-search',
-		label: 'Search all notes',
+		label: 'Search notes and widgets',
 		shortcut: '⌘⇧F',
 		icon: Icon.Search,
 		async run() {
@@ -99,6 +99,15 @@ export const commandRegistry: readonly AppCommand[] = [
 		label: 'Go to todos',
 		icon: Icon.Todos,
 		run: () => void goto('/todos')
+	},
+	{
+		id: 'widgets',
+		label: 'Go to widgets',
+		icon: Icon.Widget,
+		run: () => {
+			palette.close();
+			void goto('/widgets');
+		}
 	},
 	{
 		id: 'scheduled',

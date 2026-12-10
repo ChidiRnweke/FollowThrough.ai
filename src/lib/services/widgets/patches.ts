@@ -266,6 +266,24 @@ const widgetChangesBetween = (widget: Widget, next: WidgetContent): readonly Wid
 	return rename;
 };
 
+/**
+ * The changes that rename a widget. The record's title is the widget's one name; a layout whose
+ * root Card still reads its title from the data (every template's `{ "$state": "/title" }`) has
+ * that string brought along in the same step, so an export or a layout that shows it never
+ * disagrees with the name the page, the gallery and the note band show.
+ */
+const widgetRenameChanges = (widget: Widget, title: string): readonly WidgetChange[] => {
+	const next = title.trim();
+	if (!next || next === widget.title) return [];
+	const rename: WidgetChange = { kind: 'rename', title: next };
+	const bound = widget.layout.elements[widget.layout.root]?.props.title ?? null;
+	const pointer = isObject(bound) ? bound.$state : undefined;
+	if (typeof pointer !== 'string' || tokens(pointer).length === 0) return [rename];
+	const current = read(widget.data, tokens(pointer));
+	if (typeof current !== 'string' || current === next) return [rename];
+	return [rename, { kind: 'data', patch: [{ op: 'replace', path: pointer, value: next }] }];
+};
+
 export interface IWidgetPatchService {
 	propose(
 		widget: Widget,
@@ -274,6 +292,7 @@ export interface IWidgetPatchService {
 		now: DateTime
 	): WidgetProposal;
 	changesBetween(widget: Widget, next: WidgetContent): readonly WidgetChange[];
+	renameChanges(widget: Widget, title: string): readonly WidgetChange[];
 	diffData(before: WidgetData, after: WidgetData): JsonPatch;
 	rebaseParts(observed: Widget, local: Widget, onto: Widget): WidgetPartsRebase;
 }
@@ -325,6 +344,9 @@ export class WidgetPatchService implements IWidgetPatchService {
 	}
 	changesBetween(widget: Widget, next: WidgetContent): readonly WidgetChange[] {
 		return widgetChangesBetween(widget, next);
+	}
+	renameChanges(widget: Widget, title: string): readonly WidgetChange[] {
+		return widgetRenameChanges(widget, title);
 	}
 	diffData(before: WidgetData, after: WidgetData): JsonPatch {
 		return diffWidgetData(before, after);

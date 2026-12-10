@@ -1,4 +1,9 @@
-import type { JsonValue, Widget } from '$lib/models/widgets';
+import type {
+	JsonValue,
+	Widget,
+	WidgetSearchMatch,
+	WidgetSearchPattern
+} from '$lib/models/widgets';
 
 /** Props whose literal value is words a person would search for, not a setting. */
 const TEXT_PROPS = new Set([
@@ -56,11 +61,41 @@ const widgetSearchText = (widget: Widget): string => {
 		.join('\n');
 };
 
+const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Where `pattern` is found in `widget`: its name first, then the first line of what it shows, in
+ * the order `widgetSearchText` lists them. The gallery, the palette and search all use this rule,
+ * so a widget found by one is found by the others.
+ */
+const matchWidget = (widget: Widget, pattern: WidgetSearchPattern): WidgetSearchMatch => {
+	if (pattern.text.trim() === '') return { kind: 'name' };
+	let expression: RegExp;
+	try {
+		expression = new RegExp(
+			pattern.regex ? pattern.text : escapeRegex(pattern.text.trim()),
+			pattern.caseSensitive ? 'u' : 'iu'
+		);
+	} catch (error) {
+		if (!(error instanceof SyntaxError)) throw error;
+		return { kind: 'failure', message: 'The search pattern is not a valid regular expression' };
+	}
+	if (expression.test(widget.title)) return { kind: 'name' };
+	const line = widgetSearchText(widget)
+		.split('\n')
+		.find((entry) => entry !== widget.title.trim() && expression.test(entry));
+	return line === undefined ? { kind: 'none' } : { kind: 'content', line };
+};
+
 export interface IWidgetSearchService {
 	text(widget: Widget): string;
+	match(widget: Widget, pattern: WidgetSearchPattern): WidgetSearchMatch;
 }
 export class WidgetSearchService implements IWidgetSearchService {
 	text(widget: Widget): string {
 		return widgetSearchText(widget);
+	}
+	match(widget: Widget, pattern: WidgetSearchPattern): WidgetSearchMatch {
+		return matchWidget(widget, pattern);
 	}
 }

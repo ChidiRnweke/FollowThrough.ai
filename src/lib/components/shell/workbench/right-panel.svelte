@@ -20,7 +20,6 @@
 	import { workbench } from '$lib/stores/workbench/workbench.svelte';
 	import { chatTab, searchTab } from '$lib/stores/workbench/tab-ref';
 	import { chatRegistry } from '$lib/stores/agent/registries/chat-registry.svelte';
-	import { IsDockedPanel } from '$lib/hooks/is-docked-panel.svelte';
 	import ErrorBoundary from '$lib/components/layout/error-boundary.svelte';
 	import { rightPanel } from '$lib/stores/shell/right-panel.svelte';
 	import ChatPanel from '../../chat/workspace/chat-panel.svelte';
@@ -38,7 +37,8 @@
 		agentAvailable,
 		activeNoteId,
 		openResource,
-		activeProjectId
+		activeProjectId,
+		docked
 	}: {
 		shell?: ShellContext;
 		sessions: readonly Conversation[];
@@ -49,6 +49,11 @@
 		activeNoteId?: NoteId;
 		openResource?: Extract<ContextResourceRef, { kind: 'widget' | 'diagram' }>;
 		activeProjectId?: ProjectId;
+		/**
+		 * Beside the content rather than a sheet over it. The app shell decides, because it alone
+		 * sees the content and the panel together.
+		 */
+		docked: boolean;
 	} = $props();
 
 	// The landmark keeps a plain noun — an accessible name is how the panel is found
@@ -75,7 +80,6 @@
 	// Only one surface is ever mounted. The sheet's overlay is portaled and has no
 	// responsive class of its own, so leaving it mounted behind the docked aside
 	// dimmed and blurred the whole app on desktop.
-	const docked = new IsDockedPanel();
 	// Re-resolves when "New chat" swaps the key, which is what re-keys the panel
 	// onto a fresh transcript. `resident` rather than `for`: the panel's hold is
 	// taken once, by the store itself, and must not be bumped per read.
@@ -121,7 +125,7 @@
 	</Tip>
 {/snippet}
 
-{#if docked.current}
+{#if docked}
 	<aside
 		class="flex shrink-0 overflow-hidden rounded-xl bg-sidebar transition-[width,margin] duration-(--duration-panel) ease-(--ease-standard) {open
 			? 'my-2 mr-2 w-96 ring-1 ring-foreground/10'

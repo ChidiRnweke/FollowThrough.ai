@@ -33,7 +33,7 @@
 	const { effectiveSidebarWidth } = workspacePresentation;
 
 	import { rightPanel } from '$lib/stores/shell/right-panel.svelte';
-	import { IsDockedPanel } from '$lib/hooks/is-docked-panel.svelte';
+	import { HasRoomBesideWidget, IsDockedPanel } from '$lib/hooks/is-docked-panel.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { toast } from 'svelte-sonner';
 	import { palette } from '$lib/stores/shell/palette.svelte';
@@ -217,10 +217,30 @@
 	// same one-way handoff `open={data.sidebarOpen}` already makes.
 	let preferredSidebarWidth = $state(untrack(() => data.sidebarWidth));
 	const dockedPanel = new IsDockedPanel();
+	const roomBesideWidget = new HasRoomBesideWidget();
+	// A widget is changed by asking the agent, and the point is to watch it change: the chat docks
+	// beside a widget from 80rem, where a widget's 640px measure still fits next to the panel, not
+	// only from 96rem as beside a note. Once docked it stays docked until it closes, so moving on
+	// from the widget does not turn the open panel into a sheet over the next screen.
+	const widgetInFocus = $derived(
+		(hostsWorkbenchPanes && openResource?.kind === 'widget') ||
+			/^\/widgets\/[^/]+$/.test(page.url.pathname)
+	);
+	let dockedBesideWidget = $state(false);
+	$effect(() => {
+		if (rightPanel.mode === 'closed') dockedBesideWidget = false;
+		else if (widgetInFocus && roomBesideWidget.current) dockedBesideWidget = true;
+	});
+	const panelDocks = $derived(
+		dockedPanel.current || (roomBesideWidget.current && (widgetInFocus || dockedBesideWidget))
+	);
+	$effect(() => {
+		rightPanel.setChatSurface(panelDocks ? 'docked' : widgetInFocus ? 'sheet' : 'page');
+	});
 	const sidebarWidth = $derived(
 		effectiveSidebarWidth(preferredSidebarWidth, {
 			viewportWidth: innerWidth,
-			panelDocked: rightPanel.mode !== 'closed' && dockedPanel.current,
+			panelDocked: rightPanel.mode !== 'closed' && panelDocks,
 			splitActive: workbench.splitActive
 		})
 	);
@@ -353,6 +373,7 @@
 			{activeNoteId}
 			{openResource}
 			{activeProjectId}
+			docked={panelDocks}
 		/>
 	{/if}
 </Sidebar.Provider>

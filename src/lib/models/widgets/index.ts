@@ -1568,8 +1568,9 @@ export interface WidgetCandidateReader {
 export type WidgetEditorRead =
 	| { readonly kind: 'read'; readonly content: WidgetContent }
 	| { readonly kind: 'invalid'; readonly issues: readonly WidgetIssue[] };
+/** Reads the JSON editor's one document, `{ "layout": …, "data": … }`, under a title. */
 export interface WidgetEditorReader {
-	read(title: string, layoutText: string, dataText: string): WidgetEditorRead;
+	read(title: string, text: string): WidgetEditorRead;
 }
 export type WidgetEditorPreview =
 	| { readonly kind: 'ready'; readonly changes: readonly WidgetChange[]; readonly preview: Widget }
@@ -1615,3 +1616,48 @@ export interface WidgetSourceRecords {
 }
 
 export type WidgetTrashAction = 'archive' | 'restore' | 'delete';
+
+/** What someone typed to find a widget, and how to read it. */
+export interface WidgetSearchPattern {
+	readonly text: string;
+	readonly regex: boolean;
+	readonly caseSensitive: boolean;
+}
+
+/**
+ * Where a pattern was found in a widget: its name, or a line of what it shows. An empty pattern
+ * matches every widget by name. A regular expression that does not compile is a failure.
+ */
+export type WidgetSearchMatch =
+	| { readonly kind: 'name' }
+	| { readonly kind: 'content'; readonly line: string }
+	| { readonly kind: 'none' }
+	| { readonly kind: 'failure'; readonly message: string };
+
+/** A live widget with the name of its project, as the palette and search list it. */
+export interface WidgetEntry {
+	readonly widget: Widget;
+	readonly projectName: string;
+}
+
+/** A widget a search found, and where. */
+export interface WidgetSearchHit extends WidgetEntry {
+	readonly match: Extract<WidgetSearchMatch, { kind: 'name' | 'content' }>;
+}
+
+/** A live note that embeds a widget. */
+export interface WidgetPlacement {
+	readonly noteId: NoteId;
+	readonly title: string;
+}
+
+/**
+ * Which notes embed each widget, as this device knows them. Until every note is on the device
+ * the answer is unknown, never "in no note".
+ */
+export type WidgetPlacements =
+	| {
+			readonly kind: 'known';
+			readonly notes: ReadonlyMap<WidgetId, readonly WidgetPlacement[]>;
+	  }
+	| { readonly kind: 'unknown' };

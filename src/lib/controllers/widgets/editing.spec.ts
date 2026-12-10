@@ -178,6 +178,29 @@ describe('renaming a widget', () => {
 		);
 		expect(result.kind === 'applied' && result.widget.title).toBe('Launch');
 	});
+	it('keeps one name: the title a template layout reads from the data follows the rename', () => {
+		const renamed = widgetEditing.applyWidgetChanges(
+			widgetBuilder(),
+			widgetEditing.renameChanges(widgetBuilder(), 'Month-end checklist'),
+			widgetCatalog,
+			later
+		);
+		expect(renamed.kind === 'applied' && [renamed.widget.title, renamed.widget.data.title]).toEqual(
+			['Month-end checklist', 'Month-end checklist']
+		);
+	});
+	it('renames a widget whose layout reads no title from its data without touching the data', () => {
+		const layout = {
+			...widgetTemplates.checklist.layout,
+			elements: {
+				...widgetTemplates.checklist.layout.elements,
+				card: { ...widgetTemplates.checklist.layout.elements.card, props: {} }
+			}
+		};
+		expect(widgetEditing.renameChanges(widgetBuilder({ layout }), 'Steps')).toEqual([
+			{ kind: 'rename', title: 'Steps' }
+		]);
+	});
 });
 
 describe('diffing widget data', () => {

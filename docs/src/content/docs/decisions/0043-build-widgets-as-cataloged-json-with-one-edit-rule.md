@@ -390,25 +390,29 @@ A template is a `WidgetDraft` in `widgetTemplates`: a checklist, a progress trac
 log, a status board, a savings simulator, a loan calculator, an expense tracker, a habit
 tracker, a decision matrix and a project dashboard. The later six exist to show that the catalog
 builds small tools: each combines inputs or a table with formulas and a chart, and the
-dashboard reads workspace sources. The "Widget" command opens a picker that previews each template as
-`createWidget` would save it, and also offers the project's existing widgets, because many notes
-can show one widget.
+dashboard reads workspace sources. The "Widget" command and the gallery's **New widget** open one
+chooser. It previews each template as `createWidget` would save it and names the widget before it
+is made; in a note it also offers the project's existing widgets, because many notes can show one
+widget.
 
 ### The agent authors widgets; the JSON editor is the advanced path
 
 A widget's layout is cataloged JSON, which is the format the agent writes. It is not a format
-people should have to read. So the screens send people to the agent. **Build a widget** in the
-gallery opens the chat with a started request and the project as context, and it creates
-nothing itself. The `/widget` picker leads with the same request for the open note, above the
-templates. The widget pane has **Change with agent**, which pins the widget to the composer as a
-chip. Each of these prefills the prompt and never sends it, as every agent action does.
+people should have to read. So the screens send people to the agent. The chooser leads with
+**Describe what you need**: **Ask the agent** opens the chat with the description started for the
+project or the note, and creates nothing itself. The widget page has **Change with agent**, which
+pins the widget to the composer as a chip; the chat docks beside the widget so the change can be
+watched. Each of these prefills the prompt and never sends it, as every agent action does.
 
-The JSON editor stays, under the pane's **Advanced** tab, with a line that says it is the format
-the agent writes. It edits the title, the layout and the data. Typed text is parsed at the
-browser edge (`src/lib/client/widgets/json-text.ts`). `widgetChangesBetween` turns the edited
-content into the smallest changes, and the preview is those changes applied by
-`applyWidgetChanges`, the same rule the server applies. The problems are listed with their JSON
-Pointer paths, and Apply stays off while there are any.
+The record's title is the widget's one name. The page renames it in place, and a rename also
+brings along the data string a template's root Card reads as its title (`renameChanges` in
+`src/lib/services/widgets/patches.ts`), so the two never drift.
+
+The JSON editor stays, behind **Edit JSON** in the page's menu. It edits one document holding the
+layout and the data. Typed text is parsed at the browser edge (`src/lib/client/widgets/json-text.ts`),
+which also gives each JSON Pointer its line. `widgetChangesBetween` turns the edited content into
+the smallest changes, checked by `applyWidgetChanges`, the same rule the server applies. Each
+problem is stated in plain words on its line, and Apply stays off while there are any.
 
 ### The view turns control changes into data changes
 
@@ -445,10 +449,11 @@ A widget moves to the trash, comes back from it, and is deleted only from it
 (`archiveWidget`, `restoreWidget`, `deleteWidget`; the rules are in
 `src/lib/services/widgets/trash.ts`). An agent can create and change widgets, so an unwanted one
 must be recoverable, as a diagram is (ADR 0003). The trash is a user gesture in the project's
-widget gallery and the trash page; agents have no tool for it. A note that embeds a widget in the
-trash shows that it is in the trash and offers Restore, and keeps the reference. A widget in an
-archived project is hidden like everything else in the project (ADR 0009). Before a widget moves
-to the trash, the gallery says how many notes embed it.
+widget gallery, the widget's page and the trash page; agents have no tool for it. A move to the
+trash happens at once and offers Undo. A note that embeds a widget in the trash shows that it is
+in the trash and offers Restore, and keeps the reference; the widget's own page opens read-only
+under the same offer. A widget in an archived project is hidden like everything else in the
+project (ADR 0009).
 
 ### Boundaries parse, the inside is total
 
@@ -613,10 +618,14 @@ ordinary-states.ts`) report Markdown once per element, say nothing of a table wi
   the agent surface.
 - `tests/e2e/widgets.e2e.ts` creates a widget from a note, ticks it, reloads, and edits it in its
   tab. A second case moves it to the trash from the gallery, sees the note show it as trashed, and
-  restores it. A third inserts a status board from the picker and saves a chosen status. A fourth
-  checks that the gallery's Build a widget opens the chat and creates no widget. A fifth renames a
-  widget in the Advanced tab, keeps it, and hands it to the agent as a chip. A sixth checks that
-  the picker's Build a widget closes the picker and starts the request for the note.
+  restores it. A third inserts a status board from the chooser and saves a chosen status. A fourth
+  checks that the gallery chooser's Ask the agent opens the chat and creates no widget. A fifth
+  renames a widget in its header, keeps it, opens Edit JSON, and hands it to the agent as a chip.
+  A sixth checks that the note chooser's Ask the agent closes the chooser and starts the request
+  for the note.
+- `src/lib/components/widgets/library/widget-gallery.svelte.spec.ts`, `widget-pane.svelte.spec.ts`,
+  `widget-chooser.svelte.spec.ts` and `widget-json-editor.svelte.spec.ts` check the gallery's
+  measured tiles, the page's header, status and trashed state, the chooser, and the editor's lines.
 - `src/lib/services/widgets/formulas.spec.ts` and `src/lib/models/widget-formulas/index.spec.ts`
   check the formula language, its failures, the step budget, and that every template works its
   formulas out; the savings and loan templates are checked against the closed-form results.

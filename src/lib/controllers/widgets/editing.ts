@@ -20,14 +20,11 @@ import type { IWidgetInspectionService } from '$lib/services/widgets/inspection'
 import type { IWidgetPatchService } from '$lib/services/widgets/patches';
 
 export interface WidgetEditingController {
+	/** The changes that give a widget a new name, its data's bound title included. */
+	renameChanges(widget: Widget, title: string): readonly WidgetChange[];
 	validate(candidate: WidgetCandidate, catalog: WidgetCatalog): WidgetEditResult;
-	previewText(
-		widget: Widget,
-		title: string,
-		layoutText: string,
-		dataText: string,
-		now: DateTime
-	): WidgetEditorPreview;
+	/** The JSON editor's document read and applied to `widget`, or the problems that stop it. */
+	previewText(widget: Widget, text: string, now: DateTime): WidgetEditorPreview;
 	createWidget(
 		draft: WidgetDraft,
 		creation: WidgetCreation,
@@ -69,6 +66,10 @@ export class WidgetEdits implements WidgetEditingController {
 		private readonly evaluation: IWidgetEvaluationService,
 		private readonly inspection: IWidgetInspectionService
 	) {}
+
+	renameChanges(widget: Widget, title: string): readonly WidgetChange[] {
+		return this.patches.renameChanges(widget, title);
+	}
 
 	validate(candidate: WidgetCandidate, catalog: WidgetCatalog): WidgetEditResult {
 		const read = this.reader.read(candidate, catalog);
@@ -176,14 +177,8 @@ export class WidgetEdits implements WidgetEditingController {
 		const changes = this.patches.changesBetween(widget, next);
 		return { changes, result: this.applyWidgetChanges(widget, changes, catalog, now) };
 	}
-	previewText(
-		widget: Widget,
-		title: string,
-		layoutText: string,
-		dataText: string,
-		now: DateTime
-	): WidgetEditorPreview {
-		const read = this.editorReader.read(title, layoutText, dataText);
+	previewText(widget: Widget, text: string, now: DateTime): WidgetEditorPreview {
+		const read = this.editorReader.read(widget.title, text);
 		if (read.kind === 'invalid') return read;
 		const { changes, result } = this.preview(widget, read.content, widgetCatalog, now);
 		if (result.kind === 'applied') return { kind: 'ready', changes, preview: result.widget };

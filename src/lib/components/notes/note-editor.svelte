@@ -40,7 +40,7 @@
 	import { readInlineSuggestionResponse } from './inline-suggestion-response';
 	import { TodoNode } from '$lib/components/edra/commands/TodoNode.js';
 	import { WidgetInserter, WidgetNode } from '$lib/components/edra/commands/BuiltinExtensions.js';
-	import { WidgetNodeView, WidgetPicker, type WidgetPick } from '$lib/components/widgets';
+	import { WidgetNodeView, WidgetChooser, type WidgetPick } from '$lib/components/widgets';
 	import { widgetEdits } from '$lib/components/widgets';
 	import type { Editor } from '$lib/components/edra/commands/CoreEditor.js';
 	import type { Editor as TiptapEditor } from '@tiptap/core';
@@ -385,9 +385,15 @@
 					: await widgetEdits.createFromTemplate({
 							template: pick.template,
 							projectId,
-							sourceNoteId: noteId
+							sourceNoteId: noteId,
+							title: pick.title
 						});
 			target.chain().focus().setWidget(widgetId).run();
+			toast(
+				pick.kind === 'template'
+					? `Inserted “${pick.title}” into this note.`
+					: 'Inserted the widget.'
+			);
 			return { kind: 'inserted' };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : 'The widget could not be created';
@@ -1469,7 +1475,7 @@
 {/if}
 
 {#if widgetTarget}
-	<WidgetPicker
+	<WidgetChooser
 		bind:open={
 			() => widgetTarget !== null,
 			(next) => {
@@ -1477,7 +1483,7 @@
 			}
 		}
 		{projectId}
-		{noteId}
+		destination={{ kind: 'note', noteId }}
 		onpick={(pick) => {
 			const target = widgetTarget;
 			widgetTarget = null;

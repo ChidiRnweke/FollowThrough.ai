@@ -19,6 +19,25 @@ describe('widget search text', () => {
 		});
 		expect(widgetSearch.text(ticked)).toBe(widgetSearch.text(widgetBuilder()));
 	});
+	it('finds a widget by a word it shows, and names the line the word is on', () => {
+		const pattern = { text: 'second', regex: false, caseSensitive: false };
+		expect(widgetSearch.match(widgetBuilder(), pattern)).toEqual({
+			kind: 'content',
+			line: 'Second step'
+		});
+	});
+	it('finds a widget by its name before its content', () => {
+		const pattern = { text: 'check', regex: false, caseSensitive: false };
+		expect(widgetSearch.match(widgetBuilder(), pattern)).toEqual({ kind: 'name' });
+	});
+	it('does not find a widget by a word it does not show', () => {
+		const pattern = { text: 'tax 2025', regex: false, caseSensitive: false };
+		expect(widgetSearch.match(widgetBuilder(), pattern)).toEqual({ kind: 'none' });
+	});
+	it('reports a regular expression that does not compile', () => {
+		const pattern = { text: 'step(', regex: true, caseSensitive: false };
+		expect(widgetSearch.match(widgetBuilder(), pattern).kind).toBe('failure');
+	});
 	it('includes table column labels and select option labels', () => {
 		const status = widgetSearch.text(
 			widgetBuilder({ layout: widgetTemplates.status.layout, data: widgetTemplates.status.data })

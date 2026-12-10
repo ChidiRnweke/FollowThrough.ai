@@ -13,6 +13,10 @@
   divided list (hairline dividers plus the `row-interactive` hover wash), never a bordered card
   wrapping bordered rows. Reserve a card for heterogeneous content or a surface with its own
   actions. Nesting same-weight rectangles is the failure mode this rule exists to prevent.
+  **The exception is the widget gallery**: a widget is recognised by what it looks like, not by
+  its name, so its gallery shows each one whole as a tile (see "Widget gallery" below). A list of
+  names was tried and rejected because nothing could be seen. The tile itself draws no frame: the
+  widget's own embed frame sits on a `--muted` mat, and the title and meta line sit under it.
 - **One fill per surface:** Light-mode fields and field-like triggers (`Input`, `Textarea`,
   `InputGroup`, `Select` trigger, `Button variant="outline"`) fill with `bg-background`; the
   `bg-input/30` fill is dark-mode-only. The border, not a fill contrast, marks the control in
@@ -432,6 +436,48 @@ the section's mark: `Scene.ReadAlone` (read with), `Scene.Unlinked` (linked), `S
   part the widget cannot show states what failed and why, with a way to fix it, in place of the
   part; it never shows an empty box. On the widget's own page the page is the frame: no band and
   no ring, the root Card's description is the page's lead, and the body keeps the same recipe.
+- **Widget gallery** (`/widgets`, one project at a time; `/widgets` alone opens the project in
+  use): tiles that show the whole widget. Two equal columns from a 768px content width, `group`
+  (24px) apart, rows a `section` (40px) apart and aligned to the top of their row, in reading order
+  (no masonry); one column below. **One scale for every tile**: the widget is laid out at the width
+  it has at full size, (tile width − 32px) ÷ 0.75, and drawn at 0.75, so a 14px label reads at
+  10.5px; in one column the scale is 1. The preview is the note's embed frame on a `--muted` mat
+  (`rounded-xl`, 16px padding), `inert` so nothing in it takes focus or a click, with controls at
+  their resting look, never the disabled one. Its height follows the widget up to 480px (420px in
+  one column); a taller widget stops at the last boundary between two of its parts above the cap
+  (a table row, a chart, a control, a block of text; a table's header stays with its first row),
+  then a hairline and a 32px band say "Continues below · Open to see all of it". No fade and no
+  scrolling inside a tile. A tile renders only as it nears the viewport. Under the preview, 12px:
+  the title (`text-sm` 500, one line) and a `text-label` muted meta line, "In {note} · Updated
+  {d Mon}", "In {note} and {n} more · …" or "Not in a note · …" (the placement is left out while
+  the device does not hold every note); no kind word. The whole tile is one link; the actions
+  button (Open, Rename, Move to trash) is always visible and is the only other stop. Toolbar: a
+  search that says what it searches ("Search widget names and contents") and does, then the
+  project `Select`; both hide, all but the project chooser, while the project has no widget. A
+  search with no match says so with **Clear search** and draws no grid. **Trash · n widgets** sits
+  under the grid when the project's trash holds widgets.
+- **Widget chooser:** one dialog from the gallery's **New widget** and from `/widget` in a note.
+  It states the destination ("Saved in {project} · Not in a note yet", "Goes into {note} ·
+  {project}"), leads with **Describe what you need** for the agent, then the templates as a list
+  by name with one line each and the focused one previewed at true size. Arrow keys move through
+  the list and the preview follows; Enter creates. A name field, filled with the template's name,
+  names the widget before it is made. In a note, the project's widgets follow the templates.
+- **Widget page:** the header carries the one title (`page-title`, renamed in place through a
+  pencil, as a note's is), a `text-label` status line that stays ("Saved", "Saving…", "Saved on
+  this device" offline, "Not saved · Try again" on failure, then where the widget is embedded),
+  and the actions: **Change with agent** and a menu with Edit JSON, Copy link and Move to trash.
+  At 390px the title wraps and the actions are one menu with Change with agent first. The body is
+  the widget at a 640px measure. Change with agent docks the chat beside the widget from 80rem
+  (the shell decides; elsewhere the panel docks from 96rem) and opens the sheet below that, so the
+  widget is never replaced by the chat. A widget in the trash opens read-only at 60% opacity under
+  a `--muted` notice with **Restore** and **Delete forever**; its status line says since when and
+  how many notes show a placeholder. Moving to the trash and restoring answer with a toast; the
+  move offers **Undo**.
+- **Widget JSON editor:** a focused mode of the widget page, not a tab: `page-title` "Edit JSON",
+  an "Unsaved changes" mark once the text differs, **Cancel** and **Apply**. One document holds
+  the layout and the data, in JetBrains Mono 13/21 (`leading-code`) with a right-aligned line
+  gutter; a line with a problem takes the destructive wash. Beside it, each problem in plain words
+  under "Line n" with **Go to line n**, and **Open the widget catalog** last.
 - **Offline fallback:** a focused single-action status page — product mark, plain-language
   connection explanation, one retry action. Never imply that uncached server data or
   online-only mutations are available.

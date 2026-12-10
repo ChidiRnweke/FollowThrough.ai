@@ -12,11 +12,12 @@ const saved = (page: Page) =>
 		timeout: 20_000
 	});
 
-/** Run the Widget command and choose a template in the picker. */
+/** Run the Widget command, choose a template in the chooser and insert it under its name. */
 async function insertTemplate(page: Page, name: string): Promise<void> {
 	await page.keyboard.type('/widget');
 	await page.keyboard.press('Enter');
-	await page.getByRole('button', { name: `New ${name}` }).click();
+	await page.getByRole('option', { name: new RegExp(`^${name}`) }).click();
+	await page.getByRole('button', { name: 'Insert widget' }).click();
 }
 
 async function createNoteInInbox(page: Page, title: string): Promise<void> {
@@ -76,12 +77,11 @@ test('a widget moved to the trash from the gallery shows as trashed in its note 
 	await page.goto('/today');
 	await page.getByRole('link', { name: 'Inbox', exact: true }).first().click();
 	await page.getByRole('link', { name: 'Widgets' }).click();
-	const card = page.locator(`[data-widget-card="${widgetId}"]`);
-	await card.hover();
-	await card.getByRole('button', { name: /Actions for/ }).click();
-	await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+	const tile = page.locator(`[data-widget-tile="${widgetId}"]`);
+	await tile.getByRole('button', { name: /Actions for/ }).click();
 	const archived = delivered(page);
-	await page.getByRole('button', { name: 'Move to trash' }).click();
+	await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+	await expect(page.getByText('Moved “Checklist” to the trash.')).toBeVisible();
 	await archived;
 	await saved(page);
 
@@ -103,7 +103,7 @@ test('a widget moved to the trash from the gallery shows as trashed in its note 
 	await expect(checkboxes(page)).toHaveCount(3);
 });
 
-test('a status board from the picker saves a chosen status and shows its flag', async ({
+test('a status board from the chooser saves a chosen status and shows its flag', async ({
 	page
 }) => {
 	await createNoteInInbox(page, `Widget e2e ${Date.now()}`);
@@ -121,19 +121,22 @@ test('a status board from the picker saves a chosen status and shows its flag', 
 	await expect(page.getByText('Needs attention')).toHaveCount(2);
 });
 
-test('the gallery hands widget building to the agent and creates nothing itself', async ({
+test('the gallery chooser hands a described widget to the agent and creates nothing itself', async ({
 	page
 }) => {
-	await page.goto('/today');
-	await page.getByRole('link', { name: 'Inbox', exact: true }).first().click();
-	await page.getByRole('link', { name: 'Widgets' }).click();
-	await page.getByRole('button', { name: 'Build a widget', exact: true }).click();
+	await page.goto('/widgets');
+	await expect(page).toHaveURL(/\/widgets\?projectId=/);
+	await page.getByRole('button', { name: /New/ }).first().click();
+	await page.getByLabel('Describe what you need').fill('a tracker for tax receipts');
+	await page.getByRole('button', { name: 'Ask the agent' }).click();
 
-	await expect(page.locator('#chat-composer')).toHaveValue(/Build a widget for this project that/);
+	await expect(page.locator('#chat-composer')).toHaveValue(
+		/Build a widget for this project: a tracker for tax receipts/
+	);
 	await expect(page.locator('[data-widget-pane]')).toHaveCount(0);
 });
 
-test('a widget is changed through the agent, and its JSON waits under Advanced', async ({
+test('a widget is renamed in its header, edited as JSON from its menu, and changed with the agent', async ({
 	page
 }) => {
 	await createNoteInInbox(page, `Widget e2e ${Date.now()}`);
@@ -141,32 +144,41 @@ test('a widget is changed through the agent, and its JSON waits under Advanced',
 	await expect(page.getByText('Unsaved changes')).toBeHidden({ timeout: 15_000 });
 	await page.getByRole('link', { name: 'Open widget' }).first().click();
 	const pane = page.locator('[data-widget-pane]');
-	await expect(pane.getByLabel('Layout', { exact: true })).toBeHidden();
+	await expect(pane.getByRole('tab')).toHaveCount(0);
 
-	await pane.getByRole('tab', { name: 'Advanced' }).click();
-	await pane.getByLabel('Title', { exact: true }).fill('Release notes');
-	const applied = delivered(page);
-	await pane.getByRole('button', { name: 'Apply' }).click();
-	await applied;
-	await expect(pane.getByRole('tab', { name: 'Widget', selected: true })).toBeVisible();
+	await pane.getByRole('button', { name: 'Rename widget' }).click();
+	await pane.getByLabel('Widget name').fill('Release notes');
+	const renamed = delivered(page);
+	await pane.getByLabel('Widget name').press('Enter');
+	await renamed;
 	await saved(page);
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'Release notes' })).toBeVisible();
+	await expect(pane.getByText(/^Saved/)).toBeVisible();
 
-	// Last: below the docked breakpoint the chat is a page of its own and replaces the pane.
+	await pane.getByRole('button', { name: 'Actions for Release notes' }).click();
+	await page.getByRole('menuitem', { name: 'Edit JSON' }).click();
+	await expect(pane.getByLabel('Widget JSON')).toBeVisible();
+	await pane.getByRole('button', { name: 'Cancel' }).click();
+
 	await pane.getByRole('button', { name: 'Change with agent' }).click();
 	await expect(page.locator('#chat-composer')).toHaveValue(/Change this widget so that/);
 	await expect(page.getByLabel('Chat context').getByText('Release notes')).toBeVisible();
+	// The chat opens over or beside the widget; the widget stays where it was.
+	await expect(pane).toBeAttached();
 });
 
-test('the note picker hands a described widget to the agent for this note', async ({ page }) => {
+test('the note chooser hands a described widget to the agent for this note', async ({ page }) => {
 	await createNoteInInbox(page, `Widget e2e ${Date.now()}`);
 	await page.keyboard.type('/widget');
 	await page.keyboard.press('Enter');
-	await page.getByRole('button', { name: 'Build a widget', exact: true }).click();
+	await page.getByLabel('Describe what you need').fill('a checklist for the launch');
+	await page.getByRole('button', { name: 'Ask the agent' }).click();
 
-	await expect(page.locator('[data-widget-picker]')).toBeHidden();
-	await expect(page.locator('#chat-composer')).toHaveValue(/Build a widget in this note that/);
+	await expect(page.locator('[data-widget-chooser]')).toBeHidden();
+	await expect(page.locator('#chat-composer')).toHaveValue(
+		/Build a widget in this note: a checklist for the launch/
+	);
 });
 
 test('a savings simulator works its balance out as the inputs move, and keeps them', async ({

@@ -7,8 +7,16 @@ import { chatRegistry } from '$lib/stores/agent/registries/chat-registry.svelte'
 export type RightPanelMode =
 	'closed' | 'chat' | 'todo-detail' | 'project-memory' | 'suggestions' | 'search';
 
+/**
+ * How the chat opens from an agent action, as the app shell decides it for the screen in view:
+ * docked beside the content, as a sheet over it, or as its own page.
+ */
+export type ChatSurface = 'docked' | 'sheet' | 'page';
+
 export class RightPanelStore {
 	mode = $state<RightPanelMode>('closed');
+	/** Written by the app shell, which alone sees the content and the panel together. */
+	chatSurface = $state<ChatSurface>('page');
 	todoId = $state<TodoId | undefined>(undefined);
 	memoryProjectId = $state<ProjectId | undefined>(undefined);
 	chatTrigger: HTMLElement | undefined;
@@ -97,6 +105,9 @@ export class RightPanelStore {
 	}
 	openSearch(): void {
 		this.mode = 'search';
+	}
+	setChatSurface(surface: ChatSurface): void {
+		this.chatSurface = surface;
 	}
 	toggle(mode: RightPanelMode): void {
 		this.mode = this.mode === mode ? 'closed' : mode;

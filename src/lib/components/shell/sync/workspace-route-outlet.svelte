@@ -34,7 +34,12 @@
 					: 'This screen could not be loaded'}
 		</p>
 		<p class="text-sm text-muted-foreground">{result.message}</p>
-		<Button variant="outline" onclick={() => void invalidateAll()}>Try again</Button>
+		<!-- Not found and deleted are answers, not failures: trying again cannot change them. -->
+		{#if result.status === 404 || result.status === 410}
+			<Button variant="outline" href="/today">Go to Today</Button>
+		{:else}
+			<Button variant="outline" onclick={() => void invalidateAll()}>Try again</Button>
+		{/if}
 	</div>
 {:else}
 	<p class="p-6 md:p-8 text-sm text-muted-foreground" role="status">Loading this screen…</p>

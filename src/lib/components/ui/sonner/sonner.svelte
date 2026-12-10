@@ -12,6 +12,9 @@
 		...toastOptions,
 		classes: {
 			closeButton: 'border-border! bg-popover! text-muted-foreground! hover:text-foreground!',
+			// An action (Undo) is the outline Button at `sm`, not sonner's solid inverted pill.
+			actionButton:
+				'h-8! rounded-4xl! border! border-border! bg-background! px-3! text-sm! font-medium! text-foreground! hover:bg-muted! dark:bg-input/30!',
 			...toastOptions?.classes
 		}
 	});

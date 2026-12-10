@@ -1,4 +1,5 @@
 import { WidgetSourceService } from '$lib/services/widgets/sources';
+import { WidgetSearchService } from '$lib/services/widgets/search-text';
 import { SchedulePresentationService } from '$lib/services/schedules/presentation';
 import { ScheduleRules } from '$lib/services/schedules/rules';
 import { SkillPortabilityService } from '$lib/services/skills/manifest';
@@ -43,7 +44,8 @@ export const workspaceViewsOver = (
 		new SchedulePresentationService(),
 		new ScheduleRules(),
 		new NoteEmbedService(),
-		new DrawioEmbedRuleService()
+		new DrawioEmbedRuleService(),
+		new WidgetSearchService()
 	);
 
 /** Views over a fixed set of records, as a server parity check or a scenario supplies them. */

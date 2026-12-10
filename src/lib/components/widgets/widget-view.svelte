@@ -44,9 +44,11 @@
 		/**
 		 * Where the widget is shown. `frame` sets it into a page as an object with a header band,
 		 * as a note does; `page` is the widget's own page, which is the frame itself, so the
-		 * root Card's description leads the body instead.
+		 * root Card's description leads the body instead. `preview` is the frame drawn as a
+		 * picture of the widget: inert, so nothing in it takes focus or a click, and its controls
+		 * keep their resting look rather than the disabled one.
 		 */
-		surface?: 'frame' | 'page';
+		surface?: 'frame' | 'page' | 'preview';
 		/** The host's action in the header band, such as Open in a note. */
 		action?: Snippet;
 	} = $props();
@@ -224,7 +226,7 @@
 		data-widget-id={widget.id}
 		class="not-prose @container flex min-w-0 flex-col gap-group text-sm"
 	>
-		<Field.Set disabled={!onChange} class="min-w-0 gap-0">
+		<Field.Set disabled={!onChange && surface !== 'preview'} class="min-w-0 gap-0">
 			<JsonUIProvider {store}>
 				<Renderer {spec} registry={widgetRegistry} fallback={UnsupportedElement} />
 			</JsonUIProvider>
@@ -258,6 +260,10 @@
 			<p data-slot="widget-lead" class="text-base text-muted-foreground">{description}</p>
 		{/if}
 		{@render body()}
+	</div>
+{:else if surface === 'preview'}
+	<div inert class="min-w-0">
+		<WidgetFrame title={widget.title} {description}>{@render body()}</WidgetFrame>
 	</div>
 {:else}
 	<WidgetFrame title={widget.title} {description} {action}>{@render body()}</WidgetFrame>
