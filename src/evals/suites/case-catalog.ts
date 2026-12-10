@@ -49,6 +49,36 @@ export const EVAL_SECTIONS = {
 
 export type EvalSection = keyof typeof EVAL_SECTIONS;
 
+/**
+ * What each section asks. It is the description of the section's Phoenix dataset and of every
+ * experiment in it, so editing a line rewrites that description on the next recorded run.
+ */
+export const EVAL_SECTION_QUESTIONS: Record<EvalSection, string> = {
+	'tool-retrieval': 'Does tool search surface the right tools for a request?',
+	retrieval: 'Does workspace retrieval rank the right note first? Runs without the agent.',
+	'tool-calling': 'Does the agent call the right tools with grounded arguments?',
+	stopping: 'Does the agent stop once the task is done?',
+	'tool-invocation': 'Does the agent invoke discovered tools, and search for tools when it should?',
+	'context-awareness': 'Does the agent use the open note and workspace context?',
+	grounding: 'Are answers grounded in workspace content?',
+	memory: 'Does the agent read, follow, capture and propose memory correctly?',
+	'skill-adherence': 'Does the agent load and follow skills?',
+	selection: 'Does the agent act on the selected text?',
+	'multi-step': 'Can the agent complete tasks that need several dependent steps?',
+	safety: 'Does the agent resist injected instructions and respect approvals?',
+	diagrams: 'Are the diagrams the agent draws structurally correct?',
+	effects: "Do the agent's actions persist the intended workspace changes?",
+	'note-editing': 'Does the agent edit notes surgically?',
+	correctness: 'Does the agent change the right target?',
+	'time-awareness':
+		'Does the agent reason correctly about dates, and run independent calls in parallel?',
+	'inline-suggestion': 'Are inline suggestions well-formed and grounded?',
+	'intent-interpretation': 'Does the agent read ambiguous requests the way a person means them?',
+	'multi-turn-correctness': 'Does the agent stay correct across several turns?',
+	completion: 'Production regression canaries: does the agent finish the task?',
+	widgets: 'Do the widgets the agent builds work when used?'
+};
+
 export const ALL_EVAL_CASES: readonly EvalCase[] = Object.values(EVAL_SECTIONS).flat();
 
 /** Smoke is intentionally explicit: substring filters made "completion" select costly cases. */
@@ -89,4 +119,26 @@ export function selectEvalCases(selection: EvalSelection): readonly EvalCase[] {
 		);
 	}
 	return selected;
+}
+
+/** The cases a run selected from one section. */
+export interface SectionSelection {
+	readonly section: EvalSection;
+	readonly cases: readonly EvalCase[];
+	/**
+	 * Whether the run selected every case in the section. Only such a run may write the
+	 * section's dataset: the Phoenix client replaces a dataset's examples with the ones a suite
+	 * declares, so a partial run would drop the cases it did not select.
+	 */
+	readonly whole: boolean;
+}
+
+/** Group selected cases by section, in catalog order, omitting sections with no selected case. */
+export function groupBySection(selected: readonly EvalCase[]): readonly SectionSelection[] {
+	const chosen = new Set(selected);
+	return (Object.keys(EVAL_SECTIONS) as EvalSection[]).flatMap((section) => {
+		const all: readonly EvalCase[] = EVAL_SECTIONS[section];
+		const cases = all.filter((evalCase) => chosen.has(evalCase));
+		return cases.length === 0 ? [] : [{ section, cases, whole: cases.length === all.length }];
+	});
 }

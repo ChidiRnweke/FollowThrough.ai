@@ -2,7 +2,7 @@ import { AgentToolCatalogService } from '$lib/services/agent/tool-catalog';
 const toolCatalogRules = new AgentToolCatalogService();
 import { describe, expect, it } from 'vitest';
 import { TOOL_RETRIEVAL_GOALS } from '../cases/tool-retrieval';
-import { ALL_EVAL_CASES, SMOKE_CASE_IDS, selectEvalCases } from './case-catalog';
+import { ALL_EVAL_CASES, SMOKE_CASE_IDS, groupBySection, selectEvalCases } from './case-catalog';
 
 describe('eval case selection', () => {
 	it('keeps every stable case id unique', () => {
@@ -56,5 +56,30 @@ describe('eval case selection', () => {
 				(evalCase) => evalCase.id
 			)
 		);
+	});
+});
+
+describe('eval section grouping', () => {
+	it('marks a section run as the whole section', () => {
+		expect(
+			groupBySection(selectEvalCases({ section: 'retrieval' })).map(({ section, whole }) => ({
+				section,
+				whole
+			}))
+		).toEqual([{ section: 'retrieval', whole: true }]);
+	});
+
+	it('marks one case of a larger section as partial', () => {
+		expect(
+			groupBySection(selectEvalCases({ caseId: 'retrieval-cache-pressure' })).map(
+				({ section, whole }) => ({ section, whole })
+			)
+		).toEqual([{ section: 'retrieval', whole: false }]);
+	});
+
+	it('marks no section of the smoke profile as whole', () => {
+		expect(
+			groupBySection(selectEvalCases({ profile: 'smoke' })).filter(({ whole }) => whole)
+		).toEqual([]);
 	});
 });

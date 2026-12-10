@@ -2,19 +2,15 @@ import type { Lab } from '../lab/application';
 import type { AgentPayloadObject } from '$lib/models/agent/payload';
 
 /**
- * A case is declared as data so that every case in the app can be registered
- * into a single Phoenix suite.
+ * A case is declared as data so that a section's cases can be registered into one Phoenix
+ * suite, which writes the section's dataset.
  *
- * This matters because of how the client syncs: `createDataset` posts
- * `action: "update"`, which replaces the dataset's current version with exactly
- * the examples posted. Two `px.describe` blocks sharing a `datasetName`
- * therefore clobber each other — the dataset ends up holding only whichever
- * suite initialised last. One suite, many cases, sliced by `splits`, is the only
- * shape that gives a single accumulating dataset for the app.
+ * The client syncs a suite by posting `action: "update"`, which replaces the dataset's current
+ * version with exactly the examples posted. A section's dataset therefore stays stable only if
+ * every recorded run declares the whole section; `suiteConfig` keeps partial runs out of Phoenix.
  *
- * `splits` are what make that dataset navigable: they carry the archetype, so
- * the Phoenix UI can filter to `tool_calling` or `regression` without needing a
- * dataset per capability.
+ * `splits` carry the archetype and tags, so a section's dataset can still be filtered by
+ * capability, such as `tool_calling` or `regression`.
  */
 export interface EvalCase {
 	/** Stable id; used to upsert the dataset example across runs. */

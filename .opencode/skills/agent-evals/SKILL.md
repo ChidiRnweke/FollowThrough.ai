@@ -52,7 +52,7 @@ See `references/assertion-lanes.md`. In one line:
 Prefer the cheapest lane that actually discriminates. Judge-only is the *default* for behavioural claims; add a deterministic tool-arg assertion when the feature *is* a specific tool or argument.
 
 ### 4. Write the case as data
-A case is declarative: stable `id`, human `name`, `splits` (archetype + tags like `negative` / `regression`), `input`, `expected`, `metadata` (observedAt, note on the regression), and a `run(lab)` that seeds, drives one turn along the *production* path, runs the judge as a **parallel consensus**, logs evidence, logs the annotation with the agreement, and asserts the hard invariants. There is one suite, many cases, sliced by splits — never one dataset per archetype.
+A case is declarative: stable `id`, human `name`, `splits` (archetype + tags like `negative` / `regression`), `input`, `expected`, `metadata` (observedAt, note on the regression), and a `run(lab)` that seeds, drives one turn along the *production* path, runs the judge as a **parallel consensus**, logs evidence, logs the annotation with the agreement, and asserts the hard invariants. Each section is one suite with its own dataset, and splits slice it by archetype; see `references/suite-wiring.md`.
 
 ### 5. Register, run filtered, iterate
 Register in the single suite. Run only your archetype (`-t "time_awareness"`). When a case fails, decide which kind of failure it is:
