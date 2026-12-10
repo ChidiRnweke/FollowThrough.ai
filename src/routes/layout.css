@@ -1237,6 +1237,19 @@
    what follows it at `item` (8px), and footnotes stand `bind` (4px) apart, whatever rung the
    author chose for the flow. */
 @layer components {
+	[data-gap='sm'] {
+		--widget-gap: var(--spacing-item);
+	}
+	[data-gap='md'] {
+		--widget-gap: var(--spacing-row);
+	}
+	[data-gap='lg'] {
+		--widget-gap: var(--spacing-group);
+	}
+	[data-gap='xl'] {
+		--widget-gap: var(--spacing-section);
+	}
+
 	[data-flow='vertical'] > [data-slot='widget-heading'] + * {
 		margin-top: calc(var(--spacing-item) - var(--widget-gap));
 	}

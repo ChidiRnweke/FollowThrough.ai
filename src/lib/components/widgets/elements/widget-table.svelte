@@ -60,8 +60,8 @@
 		cn(
 			'px-0 py-2.5 pr-4 align-top text-foreground',
 			numeric.has(key) ? 'text-right tabular-nums last:pr-0' : 'whitespace-normal',
-			named && index === 0 && 'w-[30%] font-semibold',
-			named && index === 1 && 'w-[70%]'
+			named && index === 0 && 'w-3/10 font-semibold',
+			named && index === 1 && 'w-7/10'
 		);
 </script>
 
@@ -70,7 +70,7 @@
 		<Table.Header>
 			<Table.Row class="hover:bg-transparent">
 				{#each props.columns as column, index (column.key)}
-					<Table.Head class={cn(head(column.key), named && index === 0 && 'w-[30%]')}
+					<Table.Head class={cn(head(column.key), named && index === 0 && 'w-3/10')}
 						>{column.label}</Table.Head
 					>
 				{/each}

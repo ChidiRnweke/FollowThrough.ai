@@ -46,14 +46,27 @@ afterEach(() => document.body.replaceChildren());
 describe('A widget set into a note', () => {
 	it('is a 14px-radius frame with a 1px inset ring and a muted header band', async () => {
 		const { frame, band } = parts(await renderAt(908, guide()));
-		const [frameStyle, bandStyle] = [getComputedStyle(frame), getComputedStyle(band)];
+		// The ring and the band's hairline are overlays, so the band's fill cannot cover them.
+		const [ring, hairline] = [
+			getComputedStyle(frame, '::after'),
+			getComputedStyle(band, '::after')
+		];
 
 		expect({
-			radius: frameStyle.borderTopLeftRadius,
-			ring: /inset 0px 0px 0px 1px$|0px 0px 0px 1px inset/.test(frameStyle.boxShadow),
-			band: bandStyle.backgroundColor,
-			hairline: /0px -1px 0px 0px inset|inset 0px -1px 0px/.test(bandStyle.boxShadow)
-		}).toEqual({ radius: '14px', ring: true, band: MUTED_LIGHT, hairline: true });
+			radius: getComputedStyle(frame).borderTopLeftRadius,
+			ring: [
+				ring.borderTopLeftRadius,
+				/0px 0px 0px 1px/.test(ring.boxShadow),
+				/inset/.test(ring.boxShadow)
+			],
+			band: getComputedStyle(band).backgroundColor,
+			hairline: [hairline.height, hairline.bottom, hairline.backgroundColor]
+		}).toEqual({
+			radius: '14px',
+			ring: ['14px', true, true],
+			band: MUTED_LIGHT,
+			hairline: ['1px', '0px', 'oklch(0.888 0.007 106.5)']
+		});
 	});
 
 	it('pads the band 12/16/12/24 and the body 20/24/24 from the frame edge', async () => {

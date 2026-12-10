@@ -22,15 +22,16 @@
 </script>
 
 <!-- The frame fills with the note's surface, `--card` (the paper in light; in dark the note sits on
-     the card step, not the page's darkest one). The band's fill would paint over an inset ring, so the frame keeps a 1px inset (`p-px`) and
-     the band rounds 1px less than the frame. Below 448px the band and body step their padding in. -->
+     the card step, not the page's darkest one). Its ring is drawn over the band, as an overlay, so
+     the band's fill reaches the frame's edge without covering the ring, and the band's hairline is
+     its own last pixel. Below 448px the band and body step their padding in. -->
 <section
 	data-slot="widget-frame"
-	class="not-prose @container/frame flex min-w-0 flex-col overflow-hidden rounded-xl bg-card p-px text-foreground ring-1 ring-border ring-inset"
+	class="not-prose @container/frame relative flex min-w-0 flex-col overflow-hidden rounded-xl bg-card text-foreground after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:ring-1 after:ring-border after:ring-inset"
 >
 	<header
 		data-slot="widget-band"
-		class="flex items-start gap-2.5 rounded-t-[13px] bg-widget-band pt-[11px] pr-[11px] pb-3 pl-[15px] shadow-[inset_0_-1px_0_var(--border)] @md/frame:pr-[15px] @md/frame:pl-[23px]"
+		class="relative flex items-start gap-2.5 bg-widget-band py-3 pr-3 pl-4 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border @md/frame:pr-4 @md/frame:pl-6"
 	>
 		<Icon.Widget class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
 		<div class="flex min-w-0 flex-1 flex-col gap-bind">
@@ -48,7 +49,7 @@
 	</header>
 	<div
 		data-slot="widget-frame-body"
-		class="min-w-0 px-[15px] pt-4 pb-[15px] @md/frame:px-[23px] @md/frame:pt-5 @md/frame:pb-[23px]"
+		class="min-w-0 p-4 @md/frame:px-6 @md/frame:pt-5 @md/frame:pb-6"
 	>
 		{@render children()}
 	</div>

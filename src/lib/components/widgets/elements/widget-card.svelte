@@ -18,7 +18,7 @@
 	<div
 		data-slot="widget-body"
 		data-flow="vertical"
-		style="--widget-gap: var(--spacing-group)"
+		data-gap="lg"
 		class="flex min-w-0 flex-col gap-(--widget-gap)"
 	>
 		{@render children?.()}
@@ -33,10 +33,8 @@
 				{#if props.description}<Card.Description>{props.description}</Card.Description>{/if}
 			</Card.Header>
 		{/if}
-		<Card.Content
-			data-flow="vertical"
-			style="--widget-gap: var(--spacing-row)"
-			class="flex flex-col gap-(--widget-gap)">{@render children?.()}</Card.Content
+		<Card.Content data-flow="vertical" data-gap="md" class="flex flex-col gap-(--widget-gap)"
+			>{@render children?.()}</Card.Content
 		>
 	</Card.Root>
 {/if}

@@ -30,7 +30,7 @@
 <!-- A number field lines up with a Select: 280px where the widget has room, full width where it
      does not. -->
 <div data-slot="widget-number-input" class="flex w-full min-w-0 flex-col gap-bind @md:w-70">
-	<Label for={id} class="text-label leading-[1.4]">{props.label}</Label>
+	<Label for={id} class="text-label">{props.label}</Label>
 	<Input
 		{id}
 		type="number"
