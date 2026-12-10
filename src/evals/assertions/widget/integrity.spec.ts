@@ -9,10 +9,12 @@ import { WIDGET_SCENARIOS } from '../../fixtures/widgets';
 import { AUTHORING_BUILDS, AUTHORING_EDITS } from '../../fixtures/widgets/authoring';
 import {
 	fixedTopicGuide,
+	markdownLabelGuide,
 	memberSyntaxGuide,
 	numericKeyGuide,
 	renamedKeyGuide,
-	unchosenGuide
+	unchosenGuide,
+	unclosedTemplateGuide
 } from '../../fixtures/widgets/defects';
 import { scenarioRecords } from '../../fixtures/widgets/scenario';
 import { describeFinding } from './integrity';
@@ -206,7 +208,9 @@ describe('widget integrity on guides the write path accepts and a person sees br
 		['years kept as numbers', numericKeyGuide],
 		['a choice that drives nothing', fixedTopicGuide],
 		['no topic chosen', unchosenGuide],
-		['a renamed row key', renamedKeyGuide]
+		['a renamed row key', renamedKeyGuide],
+		['an unclosed template', unclosedTemplateGuide],
+		['Markdown in plain text', markdownLabelGuide]
 	])('saves the guide with %s', (_name, draft) => {
 		expect(saved(draft)).toBe('applied');
 	});
@@ -249,6 +253,14 @@ describe('widget integrity on guides the write path accepts and a person sees br
 			['blank', 'boundary'],
 			['blank', 'boundaryText']
 		]);
+	});
+
+	it('finds a template that prints its own unfinished read', () => {
+		expect(kinds(unclosedTemplateGuide)).toEqual([['raw-markup', 'purpose']]);
+	});
+
+	it('finds Markdown that plain widget text prints as typed', () => {
+		expect(kinds(markdownLabelGuide)).toEqual([['raw-markup', 'boundaryText']]);
 	});
 
 	it('finds a column whose key no row has any more', () => {

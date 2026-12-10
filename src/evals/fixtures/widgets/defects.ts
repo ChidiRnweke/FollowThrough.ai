@@ -175,3 +175,33 @@ export const translatedOptionsGuide: WidgetDraft = {
 		}
 	}
 };
+
+const withText = (key: string, template: string): WidgetDraft => {
+	const element = kestrel.layout.elements[key];
+	if (!element) throw new Error(`The guide reference has no "${key}" element`);
+	return {
+		...kestrel,
+		layout: {
+			...kestrel.layout,
+			elements: {
+				...kestrel.layout.elements,
+				[key]: { ...element, props: { ...element.props, text: { $template: template } } }
+			}
+		}
+	};
+};
+
+/**
+ * Seen live through the MCP path: a template read that lost its closing brace. The text prints
+ * "What it is for: ${/derived/topic/purpose" instead of the purpose.
+ */
+export const unclosedTemplateGuide = withText(
+	'purpose',
+	'What it is for: ${/derived/topic/purpose'
+);
+
+/** Seen live: Markdown copied from the note into plain widget text, asterisks and all. */
+export const markdownLabelGuide = withText(
+	'boundaryText',
+	'**Boundary:** ${/derived/topic/boundary}'
+);

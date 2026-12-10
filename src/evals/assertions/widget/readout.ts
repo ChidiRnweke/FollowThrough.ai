@@ -13,6 +13,7 @@ const widgetEvaluation = new WidgetEvaluationService();
 import {
 	blankOnFirstPaint,
 	deadControls,
+	rawMarkup,
 	unresolvedReads,
 	type IntegrityFinding,
 	type WidgetRender
@@ -220,6 +221,7 @@ export const widgetIntegrity = (
 	return [
 		...unresolvedReads(widget.layout, state),
 		...blankOnFirstPaint(widget.layout, state),
+		...rawMarkup(widget.layout, state),
 		...deadControls(widget.layout, data, render)
 	];
 };

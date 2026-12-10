@@ -39,6 +39,16 @@ export type IntegrityFinding =
 	  }
 	/** A visible element that shows nothing on the widget's own data. */
 	| { readonly kind: 'blank'; readonly element: string; readonly what: BlankPart }
+	/**
+	 * Text that shows its own markup: an unclosed `${…` from a `$template`, or Markdown such as
+	 * `**Boundary:**`, which a widget prints as typed because its text is plain.
+	 */
+	| {
+			readonly kind: 'raw-markup';
+			readonly element: string;
+			readonly markup: 'template' | 'markdown';
+			readonly text: string;
+	  }
 	/** An input whose every other value leaves the rest of the widget exactly as it was. */
 	| {
 			readonly kind: 'dead-control';
@@ -444,6 +454,40 @@ export const blankOnFirstPaint = (
 	return [...findings.values()];
 };
 
+/** Props whose text a person reads as it is written. */
+const TEXT_PROPS: Readonly<Record<string, readonly string[]>> = {
+	Heading: ['text'],
+	Text: ['text'],
+	Badge: ['text'],
+	Card: ['title', 'description'],
+	Metric: ['label', 'value', 'detail']
+};
+
+const UNRESOLVED_TEMPLATE = /\$\{/;
+const MARKDOWN = /\*\*[^*\n]+\*\*|__[^_\n]+__|^#{1,6}\s/m;
+
+/**
+ * Text that shows markup a person was never meant to read. A `$template` read that lost its
+ * closing brace prints `${/derived/purpose` itself, and Markdown prints its asterisks: widget
+ * text is plain (`widget-text.svelte`).
+ */
+export const rawMarkup = (layout: WidgetLayout, state: WidgetData): readonly IntegrityFinding[] => {
+	const findings = new Map<string, IntegrityFinding>();
+	for (const { key, element, scope } of drawn(layout, state))
+		for (const prop of TEXT_PROPS[element.type] ?? []) {
+			const text = resolve(element.props[prop], scope);
+			if (typeof text !== 'string') continue;
+			const markup = UNRESOLVED_TEMPLATE.test(text)
+				? 'template'
+				: MARKDOWN.test(text)
+					? 'markdown'
+					: undefined;
+			if (markup)
+				findings.set(`${key}:${markup}`, { kind: 'raw-markup', element: key, markup, text });
+		}
+	return [...findings.values()];
+};
+
 /** What a person sees for some data: the rendered lines, in order. */
 export type WidgetRender = (layout: WidgetLayout, data: WidgetData) => string;
 
@@ -560,6 +604,8 @@ export const describeFinding = (finding: IntegrityFinding): string => {
 					return `${finding.element} shows no choice: "${finding.what.value}" is not one of its options`;
 			}
 			break;
+		case 'raw-markup':
+			return `${finding.element} shows its ${finding.markup === 'template' ? 'unfinished template' : 'Markdown'} as text: "${finding.text.slice(0, 80)}"`;
 		case 'dead-control':
 			return `control "${finding.label}" (${finding.element}, ${finding.pointer}) changes nothing else in the widget`;
 	}
