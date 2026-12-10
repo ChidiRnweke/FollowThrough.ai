@@ -51,6 +51,16 @@
 	const online = $derived(graph.workspace.current?.resources.online ?? false);
 
 	let mode = $state<'widget' | 'json'>('widget');
+	/** Each opening of the JSON editor; a reload opens it again on the widget as it is now. */
+	let opening = $state(0);
+
+	// A version from sync (an agent's edit, another device) replaces what the page shows once
+	// this page has nothing of its own waiting to send, as the note and diagram panes do. The
+	// JSON editor keeps the version it opened on and says when the widget moved on.
+	$effect(() => {
+		if (!editor.newer) return;
+		untrack(() => editor.adopt());
+	});
 	let renaming = $state(false);
 
 	/** "In Planning note and Monthly budget review", or nothing while the notes are not all here. */
@@ -108,7 +118,10 @@
 
 	async function applyJson(changes: readonly WidgetChange[]): Promise<void> {
 		const outcome = await edits.stageAll(editor, widgetId, changes);
-		if (outcome.kind === 'staged') mode = 'widget';
+		// The editor checks the same rule first, so a refusal here is a write that changed
+		// underneath it; say so and keep the text for another try.
+		if (outcome.kind === 'failure') toast.error(outcome.message);
+		else mode = 'widget';
 	}
 
 	async function trash(current: Widget): Promise<void> {
@@ -211,9 +224,16 @@
 	>
 		{#if widget && mode === 'json' && !widget.archivedAt}
 			{@const current = widget}
-			<WidgetJsonEditor widget={current} onapply={applyJson} oncancel={() => (mode = 'widget')}>
-				{#snippet header()}{@render trail(current, 'widget')}{/snippet}
-			</WidgetJsonEditor>
+			{#key opening}
+				<WidgetJsonEditor
+					widget={current}
+					onapply={applyJson}
+					oncancel={() => (mode = 'widget')}
+					onreload={() => (opening += 1)}
+				>
+					{#snippet header()}{@render trail(current, 'widget')}{/snippet}
+				</WidgetJsonEditor>
+			{/key}
 		{:else if widget}
 			{@const current = widget}
 			{@const trashed = current.archivedAt !== undefined}

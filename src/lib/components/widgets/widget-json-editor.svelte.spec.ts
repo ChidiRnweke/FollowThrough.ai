@@ -13,7 +13,8 @@ describe('Widget JSON editor', () => {
 		const screen = await render(WidgetJsonEditor, {
 			widget: widgetBuilder(),
 			onapply: async () => undefined,
-			oncancel: () => undefined
+			oncancel: () => undefined,
+			onreload: () => undefined
 		});
 		const lines = document().split('\n').length;
 		await expect.poll(() => globalThis.document.querySelectorAll('[data-line]').length).toBe(lines);
@@ -34,7 +35,8 @@ describe('Widget JSON editor', () => {
 		const screen = await render(WidgetJsonEditor, {
 			widget,
 			onapply: async () => undefined,
-			oncancel: () => undefined
+			oncancel: () => undefined,
+			onreload: () => undefined
 		});
 		const text = document(widget);
 		await screen.getByLabelText('Widget JSON').fill(text.replace('"max": 10', '"max": "ten"'));
@@ -43,11 +45,32 @@ describe('Widget JSON editor', () => {
 		await expect.element(screen.getByText(`Line ${line}`, { exact: true })).toBeVisible();
 	});
 
+	it('shows a fault the write inspection refuses on its line, in its own words', async () => {
+		const screen = await render(WidgetJsonEditor, {
+			widget: widgetBuilder(),
+			onapply: async () => undefined,
+			oncancel: () => undefined,
+			onreload: () => undefined
+		});
+		const text = document();
+		await screen
+			.getByLabelText('Widget JSON')
+			.fill(text.replace('"/derived/draftEmpty"', '"/derived/draftEmpy"'));
+		await expect
+			.element(screen.getByText(/`\/derived\/draftEmpy` names no formula in this layout/))
+			.toBeVisible();
+		// The inspection names the prop that reads, so the line is the prop's own.
+		const line = text.split('\n').findIndex((entry) => entry.includes('"disabled": {')) + 1;
+		await expect.element(screen.getByRole('button', { name: `Go to line ${line}` })).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+	});
+
 	it('points at the line where the text stops being JSON', async () => {
 		const screen = await render(WidgetJsonEditor, {
 			widget: widgetBuilder(),
 			onapply: async () => undefined,
-			oncancel: () => undefined
+			oncancel: () => undefined,
+			onreload: () => undefined
 		});
 		await screen.getByLabelText('Widget JSON').fill('{\n  "layout": {\n  "data": }\n}');
 		await expect.element(screen.getByRole('button', { name: 'Go to line 3' })).toBeVisible();
@@ -61,7 +84,8 @@ describe('Widget JSON editor', () => {
 			onapply: async (changes) => {
 				applied.push(changes);
 			},
-			oncancel: () => undefined
+			oncancel: () => undefined,
+			onreload: () => undefined
 		});
 		await screen.getByLabelText('Widget JSON').fill(
 			JSON.stringify({

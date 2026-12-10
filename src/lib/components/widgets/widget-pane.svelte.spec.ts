@@ -195,3 +195,41 @@ describe('A widget that does not exist', () => {
 		await expect.element(screen.getByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
 	});
 });
+
+describe('A change made elsewhere', () => {
+	it('shows a newer version from sync on the open page', async () => {
+		const screen = await open();
+		await expect.element(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Checklist');
+		await fixture.store(
+			{ type: 'widgets', value: { ...checklist, title: 'Renamed by the agent' } },
+			++version
+		);
+		await expect
+			.element(screen.getByRole('heading', { level: 1 }))
+			.toHaveTextContent('Renamed by the agent');
+	});
+
+	it('keeps Edit JSON from writing the opened text over a tick made since it opened', async () => {
+		const screen = await open();
+		await screen.getByRole('button', { name: 'Actions for Checklist' }).click();
+		await page.getByRole('menuitem', { name: 'Edit JSON' }).click();
+		await expect.element(screen.getByLabelText('Widget JSON')).toBeVisible();
+		// Another surface, a note in a split pane, ticks the first item.
+		const note = fixture.graph.workspace.capture({ type: 'widgets', id: [checklist.id] })!;
+		await note.stage({
+			kind: 'editWidget',
+			widgetId: checklist.id,
+			change: { kind: 'data', patch: [{ op: 'replace', path: '/items/0/done', value: true }] }
+		});
+		await expect.element(screen.getByText(/Changed since you opened it/)).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+		await screen.getByRole('button', { name: 'Reload' }).click();
+		await expect
+			.poll(() => (screen.getByLabelText('Widget JSON').element() as HTMLTextAreaElement).value)
+			.toContain('"done": true');
+		expect(fixture.graph.views.widget(checklist.id)?.data.items).toEqual([
+			{ ...widgetTemplates.checklist.data.items[0], done: true },
+			...widgetTemplates.checklist.data.items.slice(1)
+		]);
+	});
+});

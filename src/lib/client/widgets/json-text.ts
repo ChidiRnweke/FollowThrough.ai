@@ -30,19 +30,10 @@ export const readJsonText = <T>(
 		};
 	} catch (error) {
 		if (!(error instanceof SyntaxError)) throw error;
-		const scanned = jsonTextLines(text);
-		const line = scanned.kind === 'broken' ? scanned.line : undefined;
+		// Where it stopped is the editor's to show, from `jsonTextLines`; the issue names the part.
 		return {
 			kind: 'failure',
-			issues: [
-				{
-					path: part ? `/${part}` : '',
-					message:
-						line === undefined
-							? 'The text is not valid JSON.'
-							: `The text stops being valid JSON on line ${line}.`
-				}
-			]
+			issues: [{ path: part ? `/${part}` : '', message: 'The text stops being valid JSON here.' }]
 		};
 	}
 };

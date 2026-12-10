@@ -21,11 +21,14 @@
 		widget,
 		onapply,
 		oncancel,
+		onreload,
 		header
 	}: {
 		widget: Widget;
 		onapply: (changes: readonly WidgetChange[]) => Promise<void>;
 		oncancel: () => void;
+		/** Open the editor again on the widget as it is now. */
+		onreload: () => void;
 		/** The page's link back, above the editor's title. */
 		header?: import('svelte').Snippet;
 	} = $props();
@@ -33,23 +36,32 @@
 	const editing = createWidgetEditingController();
 	const catalog = new CatalogWidgetCandidateReader().readCatalog(widgetCatalog);
 
-	const original = untrack(() =>
-		JSON.stringify({ layout: widget.layout, data: widget.data }, null, 2)
-	);
+	// The widget as it was when the editor opened. The text, the unsaved mark and the changes
+	// Apply writes are all measured from it: a browser change carries no revision, so changes
+	// worked out against a newer widget would write the opened text over what changed since.
+	const opened = untrack(() => widget);
+	const original = JSON.stringify({ layout: opened.layout, data: opened.data }, null, 2);
 	let text = $state(original);
 	let applying = $state(false);
 	let catalogOpen = $state(false);
 	let field = $state<HTMLTextAreaElement>();
 
-	const outcome = $derived(editing.previewText(widget, text, new Date().toISOString() as DateTime));
+	const outcome = $derived(editing.previewText(opened, text, new Date().toISOString() as DateTime));
+	/** Something else changed the widget since the editor opened: Apply would undo it. */
+	const moved = $derived(
+		widget.layoutRevision !== opened.layoutRevision || widget.dataRevision !== opened.dataRevision
+	);
 	const unsaved = $derived(text !== original);
 	const lineCount = $derived(text.split('\n').length);
-	const pointers = $derived(jsonTextLines(text).pointers);
+	const scanned = $derived(jsonTextLines(text));
+	const pointers = $derived(scanned.pointers);
 
-	/** The line a problem is on: its own value's line, else the closest enclosing value's. */
+	/**
+	 * The line a problem is on: where the text stopped being JSON for a problem with the whole
+	 * text, else its own value's line, else the closest enclosing value's.
+	 */
 	const lineOf = (issue: WidgetIssue): number | undefined => {
-		const stated = /on line (\d+)\./.exec(issue.message);
-		if (stated) return Number(stated[1]);
+		if (issue.path === '' && scanned.kind === 'broken') return scanned.line;
 		let pointer = issue.path;
 		while (pointer !== '') {
 			const line = pointers.get(pointer);
@@ -63,14 +75,14 @@
 		outcome.kind === 'invalid'
 			? outcome.issues.map((issue) => ({
 					line: lineOf(issue),
-					message: plainProblem(issue, widget)
+					message: plainProblem(issue, opened)
 				}))
 			: []
 	);
 	const problemLines = $derived(new Set(problems.flatMap((problem) => problem.line ?? [])));
 
 	async function apply(): Promise<void> {
-		if (outcome.kind !== 'ready' || outcome.changes.length === 0) return;
+		if (moved || outcome.kind !== 'ready' || outcome.changes.length === 0) return;
 		applying = true;
 		await onapply(outcome.changes);
 		applying = false;
@@ -112,11 +124,25 @@
 			<Button variant="outline" onclick={oncancel} disabled={applying}>Cancel</Button>
 			<Button
 				onclick={() => void apply()}
-				disabled={applying || outcome.kind !== 'ready' || outcome.changes.length === 0}
+				disabled={moved || applying || outcome.kind !== 'ready' || outcome.changes.length === 0}
 				>{applying ? 'Applying…' : 'Apply'}</Button
 			>
 		</div>
 	</header>
+
+	{#if moved}
+		<div
+			role="alert"
+			class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-muted px-4 py-3 text-sm text-foreground"
+		>
+			<Icon.Warning class="size-4 shrink-0 text-muted-foreground" />
+			<p class="min-w-0 grow basis-56">
+				Changed since you opened it. Apply would undo that change, so it is off. Reload to edit the
+				widget as it is now; the text typed here is discarded.
+			</p>
+			<Button variant="outline" size="sm" onclick={onreload}>Reload</Button>
+		</div>
+	{/if}
 
 	<div class="grid items-start gap-group lg:grid-cols-[minmax(0,1fr)_20rem]">
 		<!-- The gutter, the problem washes and the field share one 21px line box, and the field
