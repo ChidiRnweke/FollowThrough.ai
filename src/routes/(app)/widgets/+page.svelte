@@ -15,6 +15,13 @@
 	}
 </script>
 
-{#key data.projectId}
-	<WidgetGallery projectId={data.projectId} query={data.query} onsearch={keepSearch} />
-{/key}
+<!-- Without a project the route's readiness redirects, so the outlet never renders this. -->
+{#if data.gallery}
+	{#key data.gallery.projectId}
+		<WidgetGallery
+			projectId={data.gallery.projectId}
+			query={data.gallery.query}
+			onsearch={keepSearch}
+		/>
+	{/key}
+{/if}

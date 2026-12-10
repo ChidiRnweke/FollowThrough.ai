@@ -27,12 +27,17 @@ export const load: PageLoad = async ({ parent, url }) => {
 	const selection = url.searchParams.get('projectId');
 	const query = url.searchParams.get('q')?.trim() ?? '';
 	if (!selection) {
-		await session.resources.requireCollections();
-		const projectId = frontDoorProject();
-		if (!projectId) error(404, 'This workspace has no project yet.');
-		const params = new URLSearchParams({ projectId });
-		if (query) params.set('q', query);
-		redirect(303, `/widgets?${params}`);
+		// Answered inside the route's readiness, so an offline device or a workspace still
+		// downloading waits on the outlet's loading line instead of SvelteKit's error page.
+		const routeReady = prepareRoute(async () => {
+			await session.resources.requireCollections();
+			const projectId = frontDoorProject();
+			if (!projectId) error(404, 'This workspace has no project yet.');
+			const params = new URLSearchParams({ projectId });
+			if (query) params.set('q', query);
+			redirect(303, `/widgets?${params}`);
+		});
+		return { routeReady, gallery: null };
 	}
 	const projectId = routeResourceId(projectRecordSchema.shape.id, selection);
 	const routeReady = prepareRoute(async () => {
@@ -40,5 +45,5 @@ export const load: PageLoad = async ({ parent, url }) => {
 		requireRouteResource(workspacePresentation, opened, session.resources.online, 'project');
 		await session.resources.requireCollections();
 	});
-	return { routeReady, projectId, query };
+	return { routeReady, gallery: { projectId, query } };
 };

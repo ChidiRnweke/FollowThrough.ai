@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-svelte';
 import { widgetTemplates, type Widget } from '$lib/models/widgets';
 import { offlineWorkspace } from '$lib/testing/workspace/fixtures/workspace';
 import { widgetBuilder, testWidgetId } from '$lib/testing/widgets/fixtures/widgets';
+import { memberSyntaxGuide } from '$lib/testing/widgets/fixtures/guides';
 import {
 	noteBuilder,
 	projectBuilder,
@@ -140,6 +141,30 @@ describe('Gallery tiles show the whole widget', () => {
 			.filter((element) => !element.closest('[inert]'))
 			.map((element) => element.getAttribute('aria-label'));
 		expect(stops).toEqual(['Open Savings simulator', 'Actions for Savings simulator']);
+	});
+});
+
+describe('A tile of a widget with a structural fault', () => {
+	it('shows the fault where the part would be, and offers no fix it cannot carry out', async () => {
+		const faulty = widgetBuilder({
+			...memberSyntaxGuide,
+			id: testWidgetId(8),
+			projectId: project.id,
+			title: 'Returns guide',
+			updatedAt: '2026-12-11T09:00:00.000Z' as typeof testNow
+		});
+		await store({ type: 'widgets', value: faulty });
+		const screen = await gallery();
+		await expect
+			.poll(() => tile(faulty).querySelector('[data-slot="widget-problem"]') !== null)
+			.toBe(true);
+		const stops = [...tile(faulty).querySelectorAll<HTMLElement>('a, button, input, [tabindex]')]
+			.filter((element) => !element.closest('[inert]'))
+			.map((element) => element.getAttribute('aria-label'));
+		expect({
+			fix: screen.getByRole('button', { name: 'Change with agent' }).elements().length,
+			stops
+		}).toEqual({ fix: 0, stops: ['Open Returns guide', 'Actions for Returns guide'] });
 	});
 });
 
