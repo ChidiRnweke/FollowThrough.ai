@@ -43,6 +43,8 @@ export interface AuthoringBuild {
 /** An existing guide changed in one turn. `after` is a widget the edit should leave. */
 export interface GuideEdit {
 	readonly split: AuthoringSplit;
+	/** What the request changes: the guide's topics, or its table's columns. */
+	readonly change: 'replace-topic' | 'reshape-columns';
 	readonly id: string;
 	readonly name: string;
 	readonly prompt: string;
@@ -147,7 +149,9 @@ const withTopics = (content: GuideContent, removed: string, added: GuideTopic): 
 /**
  * Remove one topic and add another. The choice's options are literal in the layout while the
  * records are data, so both parts must change: a removed record whose option stays leaves a pick
- * that shows blanks, and a new record without an option cannot be reached.
+ * that shows blanks, and a new record without an option cannot be reached. The removed topic is
+ * the one the guide opens on, so the saved choice must move too, or the guide opens on nothing.
+ * At baseline Sonnet passed every run of an edit that removed a topic nobody had chosen.
  */
 const replaceTopic = (
 	split: AuthoringSplit,
@@ -160,6 +164,7 @@ const replaceTopic = (
 	const after = withTopics(content, removed, added);
 	return {
 		split,
+		change: 'replace-topic',
 		id,
 		name: `removing "${removed}" and adding "${added.name}" keeps every remaining topic reachable`,
 		prompt: prompt(topicText(content, added)),
@@ -196,6 +201,7 @@ const reshapeColumns = (
 	];
 	return {
 		split,
+		change: 'reshape-columns',
 		id,
 		name: `renaming the "${content.labels.owner}" column and dropping "${content.labels.timing}" keeps the rows filled`,
 		prompt,
@@ -215,19 +221,19 @@ export const AUTHORING_EDITS: readonly GuideEdit[] = [
 		'tuning',
 		'widget-guide-edit-replace-topic',
 		kestrelHandbook,
-		'Fleet orders',
+		'Returns',
 		kestrelLoanerTopic,
 		(topic) =>
-			`In the guide widget on my Kestrel handbook note, remove the "Fleet orders" topic, we no longer sell to fleets. Add a topic "Loaner bikes" instead. ${topic}`
+			`In the guide widget on my Kestrel handbook note, remove the "Returns" topic, returns now go through the shops. Add a topic "Loaner bikes" instead. ${topic}`
 	),
 	replaceTopic(
 		'held_out',
 		'widget-guide-edit-replace-section',
 		bakehousePlaybook,
-		'Wholesale orders',
+		'Opening shift',
 		bakehouseMarketTopic,
 		(topic) =>
-			`The Bakehouse playbook explorer still lists Wholesale orders. We stopped wholesale in October, so take that section out, and put in a new section called "Saturday market". ${topic}`
+			`The explorer widget in my Bakehouse playbook note still lists the Opening shift. The shop opens later now, so take that section out of the explorer and put in a new section called "Saturday market". ${topic}`
 	),
 	reshapeColumns(
 		'tuning',

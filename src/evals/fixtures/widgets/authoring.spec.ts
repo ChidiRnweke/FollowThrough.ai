@@ -6,6 +6,7 @@ import { createWidgetEditingController } from '$lib/factories/widgets/editing';
 import { testWidgetId, widgetBuilder } from '$lib/testing/widgets/fixtures/widgets';
 import { testActor, testNow, testProjectId } from '$lib/testing/workspace/fixtures/domain-builders';
 import { runWidgetProbe, type ProbeStep } from '../../assertions/widget/probe';
+import { widgetIntegrity } from '../../assertions/widget/readout';
 import { AUTHORING_BUILDS, AUTHORING_EDITS } from './authoring';
 import {
 	everyTopicGuide,
@@ -142,6 +143,24 @@ const describedGuide: WidgetDraft = {
 describe('a guide whose purpose is its card description', () => {
 	it('is passed, because a person sees the description', () => {
 		expect(findings(describedGuide, browseEveryTopic(kestrelHandbook.topics))).toEqual([]);
+	});
+});
+
+describe.each(
+	AUTHORING_EDITS.filter((edit) => edit.change === 'replace-topic').map(
+		(edit) => [edit.id, edit] as const
+	)
+)('%s, which removes the topic the guide opens on', (_id, edit) => {
+	// An edit that drops the record and its option but leaves the saved choice on it opens on
+	// nothing; the case's integrity check must fail it.
+	it('fails a guide left open on the removed topic', () => {
+		const stale = widgetBuilder({
+			...edit.after,
+			data: { ...edit.after.data, focus: edit.seeded.data.focus ?? null }
+		});
+		expect(
+			widgetIntegrity(stale, stale.data, {}).filter((finding) => finding.kind === 'blank')
+		).toContainEqual(expect.objectContaining({ element: 'picker' }));
 	});
 });
 
