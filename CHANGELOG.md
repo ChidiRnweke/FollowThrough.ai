@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.10.1](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.10.0...v6.10.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **diagrams:** show every project diagram a note embeds ([#533](https://github.com/ChidiRnweke/FollowThrough.ai/issues/533)) ([ab3a5b2](https://github.com/ChidiRnweke/FollowThrough.ai/commit/ab3a5b29104f61a2312795fb5e6f04c61695dcd1))
+
 ## [6.10.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.9.0...v6.10.0) (2026-11-29)
 
 
