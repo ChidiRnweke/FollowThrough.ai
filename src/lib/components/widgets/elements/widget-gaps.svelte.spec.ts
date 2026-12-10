@@ -4,16 +4,18 @@ import '../../../../routes/layout.css';
 import { widgetBuilder } from '$lib/testing/widgets/fixtures/widgets';
 import WidgetView from '../widget-view.svelte';
 
-type Gap = 'sm' | 'md' | 'lg' | null;
+type Gap = 'sm' | 'md' | 'lg' | 'xl' | null;
 
 /**
  * The rungs of the spacing ladder in the design system: `item` (8px) between items of one group,
- * `row` (12px) between rows, `group` (24px) between groups. A layout that names no gap gets `md`.
+ * `row` (12px) between rows, `group` (24px) between groups, `section` (40px) from the controls
+ * to their result. A layout that names no gap gets `md`.
  */
 const LADDER = [
 	['sm', 8],
 	['md', 12],
 	['lg', 24],
+	['xl', 40],
 	[null, 12]
 ] as const satisfies readonly (readonly [Gap, number])[];
 

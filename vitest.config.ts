@@ -146,10 +146,12 @@ export default defineConfig({
 						'src/lib/components/notes/note-editor.svelte.spec.ts',
 						'src/lib/components/widgets/widget-view.svelte.spec.ts',
 						'src/lib/components/widgets/elements/widget-table.svelte.spec.ts',
-						// Widget layout is measured geometry: a label past its pill, a note's heading
-						// rules inside a widget, a gap off the ladder, a table wider than its widget.
-						// Only a real browser lays these out.
+						// Widget layout is measured geometry: the frame and its band, the body's rhythm,
+						// a label past its pill, a note's rules inside a widget, a table wider than its
+						// widget. Only a real browser lays these out.
 						'src/lib/components/widgets/widget-in-note.svelte.spec.ts',
+						'src/lib/components/widgets/widget-frame.svelte.spec.ts',
+						'src/lib/components/widgets/widget-body.svelte.spec.ts',
 						'src/lib/components/widgets/elements/widget-select.svelte.spec.ts',
 						'src/lib/components/widgets/elements/widget-data-table.svelte.spec.ts',
 						'src/lib/components/widgets/elements/widget-gaps.svelte.spec.ts',

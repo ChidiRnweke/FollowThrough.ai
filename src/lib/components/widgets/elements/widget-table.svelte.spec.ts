@@ -128,3 +128,95 @@ describe('Widget table width', () => {
 		}).toEqual({ header: 'right', cell: 'right', figures: 'tabular-nums', lines: 1 });
 	});
 });
+
+const NAMED = [
+	{ key: 'aspect', label: 'Aspect' },
+	{ key: 'detail', label: 'How it works' }
+] as const;
+const NAMED_ROWS = [
+	{ aspect: 'Private network', detail: SENTENCE },
+	{ aspect: 'Region', detail: 'Frankfurt, Amsterdam or Paris.' }
+];
+
+describe('Widget table of names and their text', () => {
+	it('sets the header in muted 13/18 weight 500 and each row 10px from its hairlines', () => {
+		const host = renderTable(860, NAMED, NAMED_ROWS);
+		const [header, firstRow, secondRow] = [...host.querySelectorAll('tr')];
+		const head = getComputedStyle(header!.firstElementChild!);
+		const cell = getComputedStyle(firstRow!.firstElementChild!);
+
+		expect({
+			head: [head.fontSize, head.lineHeight, head.fontWeight, head.paddingBottom, head.paddingLeft],
+			cell: [cell.fontSize, cell.lineHeight, cell.paddingTop, cell.paddingBottom, cell.paddingLeft],
+			headerRowToFirst: Math.round(
+				firstRow!.firstElementChild!.firstChild!.parentElement!.getBoundingClientRect().top -
+					header!.getBoundingClientRect().bottom
+			),
+			rows: [firstRow, secondRow].map((row) => getComputedStyle(row!).borderBottomWidth)
+		}).toEqual({
+			head: ['13px', '18.2px', '500', '12px', '0px'],
+			cell: ['14px', '20px', '10px', '10px', '0px'],
+			headerRowToFirst: 0,
+			rows: ['1px', '0px']
+		});
+	});
+
+	it('names each row in weight 600 across 30% of the width', () => {
+		const host = renderTable(860, NAMED, NAMED_ROWS);
+		const [name, text] = [...host.querySelectorAll('tbody tr:first-child td')];
+		const table = host.querySelector('table')!.getBoundingClientRect().width;
+
+		expect({
+			weights: [getComputedStyle(name!).fontWeight, getComputedStyle(text!).fontWeight],
+			share: Math.round((name!.getBoundingClientRect().width / table) * 100)
+		}).toEqual({ weights: ['600', '400'], share: 30 });
+	});
+
+	it('stacks each row as its name over its text, 4px apart, in a narrow widget', () => {
+		const host = renderTable(340, NAMED, NAMED_ROWS);
+		const [name, text] = [
+			...host.querySelectorAll(
+				'[data-slot="widget-table-stacked"] dt, [data-slot="widget-table-stacked"] dd'
+			)
+		];
+
+		expect({
+			header: host.querySelector('thead')!.getBoundingClientRect().height,
+			name: [name!.textContent, getComputedStyle(name!).fontWeight],
+			gap: Math.round(text!.getBoundingClientRect().top - name!.getBoundingClientRect().bottom)
+		}).toEqual({ header: 0, name: ['Private network', '600'], gap: 4 });
+	});
+
+	it('keeps a numeric first column out of the name rule', () => {
+		const host = renderTable(
+			860,
+			[
+				{ key: 'year', label: 'Year' },
+				{ key: 'note', label: 'Note' }
+			],
+			[{ year: 2026, note: 'Launch.' }]
+		);
+		const year = host.querySelector('td')!;
+
+		expect([getComputedStyle(year).fontWeight, getComputedStyle(year).textAlign]).toEqual([
+			'400',
+			'right'
+		]);
+	});
+
+	it('keeps the header over "Nothing here yet." 12px under its hairline', () => {
+		const host = renderTable(860, NAMED, []);
+		const header = host.querySelector('thead')!.getBoundingClientRect();
+		const empty = host.querySelector('tbody td')!;
+		const style = getComputedStyle(empty);
+
+		expect({
+			text: empty.textContent?.trim(),
+			color: style.color,
+			// The top of the line box: the cell's edge plus its padding.
+			gap: Math.round(
+				empty.getBoundingClientRect().top + parseFloat(style.paddingTop) - header.bottom
+			)
+		}).toEqual({ text: 'Nothing here yet.', color: 'oklch(0.54 0.031 107.3)', gap: 12 });
+	});
+});

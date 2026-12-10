@@ -1,6 +1,13 @@
 import { clsx, type ClassValue } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { extendTailwindMerge } from 'tailwind-merge';
 import type { Snippet } from 'svelte';
+
+/**
+ * tailwind-merge knows the default type scale only. Our own rungs (`text-label`, `text-2xs` in
+ * layout.css) would otherwise read as colours: `text-label text-muted-foreground` merged to the
+ * colour alone and dropped the size.
+ */
+const twMerge = extendTailwindMerge({ extend: { theme: { text: ['label', '2xs'] } } });
 
 export function cn(...inputs: ClassValue[]) {
 	return twMerge(clsx(inputs));
