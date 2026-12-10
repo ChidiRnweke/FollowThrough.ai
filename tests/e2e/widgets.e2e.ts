@@ -16,7 +16,11 @@ const saved = (page: Page) =>
 async function insertTemplate(page: Page, name: string): Promise<void> {
 	await page.keyboard.type('/widget');
 	await page.keyboard.press('Enter');
-	await page.getByRole('option', { name: new RegExp(`^${name}`) }).click();
+	// Templates come before the project's existing widgets, which can share a template's name.
+	await page
+		.getByRole('option', { name: new RegExp(`^${name}`) })
+		.first()
+		.click();
 	await page.getByRole('button', { name: 'Insert widget' }).click();
 }
 
@@ -126,7 +130,7 @@ test('the gallery chooser hands a described widget to the agent and creates noth
 }) => {
 	await page.goto('/widgets');
 	await expect(page).toHaveURL(/\/widgets\?projectId=/);
-	await page.getByRole('button', { name: /New/ }).first().click();
+	await page.locator('[data-slot="widget-new"]:visible').first().click();
 	await page.getByLabel('Describe what you need').fill('a tracker for tax receipts');
 	await page.getByRole('button', { name: 'Ask the agent' }).click();
 
