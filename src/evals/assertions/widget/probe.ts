@@ -660,6 +660,50 @@ const choicesOf = (widget: Widget, state: JsonValue): readonly Choice[] =>
 			});
 	});
 
+/** An item read in a button: `$item` or `$bindItem`, both the item's value in an action's params. */
+const itemFieldOf = (value: JsonValue | undefined): string | undefined =>
+	isJsonObject(value)
+		? typeof value.$item === 'string'
+			? value.$item
+			: typeof value.$bindItem === 'string'
+				? value.$bindItem
+				: undefined
+		: undefined;
+
+const fieldOfItem = (item: JsonValue, field: string): JsonValue | undefined =>
+	field === '' ? item : isJsonObject(item) ? item[field] : undefined;
+
+/**
+ * One pick per item of a repeat whose button sets a value read from the item, as a "one button
+ * per topic" picker does. The renderer reads that value from the item (`services/widgets/actions.ts`).
+ */
+const repeatedChoicesOf = (widget: Widget, state: JsonValue): readonly Choice[] =>
+	placedElements(widget.layout).flatMap(([key, element]) => {
+		const items = element.repeat ? readPointer(state, element.repeat.statePath) : undefined;
+		if (!Array.isArray(items)) return [];
+		return subtree(widget, key)
+			.filter((candidate) => candidate.type === 'Button')
+			.flatMap((button) =>
+				Object.values(button.on ?? {})
+					.flatMap((binding) => (Array.isArray(binding) ? binding : [binding]))
+					.flatMap((binding) => {
+						const pointer = binding.params?.statePath;
+						const field = itemFieldOf(binding.params?.value);
+						const labelField = itemFieldOf(button.props.label);
+						if (binding.action !== 'setState' || typeof pointer !== 'string' || field === undefined)
+							return [];
+						return items.flatMap((item) => {
+							const value = fieldOfItem(item, field);
+							const label =
+								labelField === undefined ? labelOf(button, state) : fieldOfItem(item, labelField);
+							return value === undefined || typeof label !== 'string'
+								? []
+								: [{ label, pointer, value }];
+						});
+					})
+			);
+	});
+
 const describeChoices = (choices: readonly Choice[]): string =>
 	choices.map((choice) => `"${choice.label}"`).join(', ') || 'none';
 
@@ -668,7 +712,7 @@ const choose = (
 	state: ProbeState,
 	step: Extract<ProbeStep, { kind: 'choose' }>
 ): StepOutcome => {
-	const choices = choicesOf(widget, state.data);
+	const choices = [...choicesOf(widget, state.data), ...repeatedChoicesOf(widget, state.data)];
 	const picked = choices.find((choice) => step.option.test(choice.label));
 	return picked
 		? {
@@ -923,7 +967,11 @@ export const runWidgetProbe = (
 			problems(label);
 			continue;
 		}
-		const checked = check(readout(), choicesOf(widget, state.data), step);
+		const checked = check(
+			readout(),
+			[...choicesOf(widget, state.data), ...repeatedChoicesOf(widget, state.data)],
+			step
+		);
 		if (checked.kind === 'failure') findings.push(`${label}: ${checked.explanation}`);
 	}
 	return {

@@ -72,7 +72,10 @@
 	const store = createStateStore(initial.state);
 	let formulaIssues = $state(initial.issues);
 
-	const spec = $derived({ root: widget.layout.root, elements: widget.layout.elements });
+	const spec = $derived.by(() => {
+		const rendered = presentation.spec(widget.layout);
+		return { root: rendered.root, elements: rendered.elements };
+	});
 
 	// The store is the library's own model, outside Svelte's reactivity: each write bumps this
 	// count, so a read that depends on the store follows it.

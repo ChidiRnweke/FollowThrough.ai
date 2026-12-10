@@ -4,6 +4,7 @@ import { userEvent } from 'vitest/browser';
 import type { WidgetChange } from '$lib/models/widgets';
 import { widgetBuilder } from '$lib/testing/widgets/fixtures/widgets';
 import { widgetTemplates } from '$lib/models/widgets';
+import { topicButtonsGuide } from '$lib/testing/widgets/fixtures/guides';
 import WidgetView from './widget-view.svelte';
 
 /** These widgets read no workspace data. */
@@ -155,6 +156,20 @@ describe('Widget view buttons', () => {
 			onChange: async () => ({ kind: 'staged' })
 		});
 		await expect.element(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+	});
+});
+
+describe('Widget view repeated buttons', () => {
+	// json-render reads an `$item` in an action's params as the item's path. A guide's
+	// "one button per topic" then set the path, and pressing a topic picked nothing.
+	it('sets the pressed item’s value, as the layout wrote it', async () => {
+		const screen = await render(WidgetView, {
+			sources: noSources,
+			widget: widgetBuilder({ ...topicButtonsGuide }),
+			onChange: async () => ({ kind: 'staged' })
+		});
+		await screen.getByRole('button', { name: 'Repairs' }).click();
+		await expect.element(screen.getByText('Fix a bike under warranty.')).toBeVisible();
 	});
 });
 

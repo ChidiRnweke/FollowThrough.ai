@@ -14,6 +14,7 @@ import { habitTracker, okrTracker, relocationChecklist } from '../../fixtures/wi
 import { projectDashboard } from '../../fixtures/widgets/dashboard';
 import { scenarioRecords } from '../../fixtures/widgets/scenario';
 import { runWidgetProbe, type ProbeStep } from './probe';
+import { topicButtonsGuide } from '$lib/testing/widgets/fixtures/guides';
 
 const noRecords: WidgetSourceRecords = {
 	projectId: testProjectId(),
@@ -489,5 +490,19 @@ describe('widget probe', () => {
 			data: { lead: 75, failure: 11, deploys: 22 }
 		};
 		expect(probe(draft, okrTracker.probe)).toBe('');
+	});
+});
+
+describe('widget probe picks', () => {
+	// The renderer reads a repeated button's item value (services/widgets/actions.ts), so a guide
+	// with one button per topic is picked like one with a choice.
+	it('picks a topic by its button in a repeat', () => {
+		expect(
+			probe(topicButtonsGuide, [
+				{ kind: 'choose', option: /^Repairs$/ },
+				{ kind: 'mentions', text: /Fix a bike under warranty/ },
+				{ kind: 'absent', text: /Take a bike back/ }
+			])
+		).toBe('');
 	});
 });
