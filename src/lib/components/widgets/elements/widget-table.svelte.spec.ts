@@ -54,13 +54,15 @@ describe('Widget table inside a note', () => {
 	});
 });
 
-/** A table of `rows` under `columns`, in a widget `width` pixels wide. */
+/** A table of `rows` under `columns`, in a widget body `width` pixels wide. */
 const renderTable = (
 	width: number,
 	columns: readonly { key: string; label: string }[],
 	rows: readonly { readonly [key: string]: string | number }[]
 ) => {
 	const host = document.createElement('div');
+	// The widget body is a size container; the table's narrow form follows its width.
+	host.className = '@container';
 	host.style.width = `${width}px`;
 	document.body.append(host);
 	const screen = render(WidgetTable, {
@@ -90,9 +92,10 @@ describe('Widget table width', () => {
 			360,
 			[
 				{ key: 'aspect', label: 'Aspect' },
-				{ key: 'detail', label: 'How it works' }
+				{ key: 'detail', label: 'How it works' },
+				{ key: 'region', label: 'Region' }
 			],
-			[{ aspect: 'Private network', detail: SENTENCE }]
+			[{ aspect: 'Private network', detail: SENTENCE, region: 'Frankfurt' }]
 		);
 		const container = host.querySelector<HTMLElement>('[data-slot="table-container"]')!;
 
@@ -106,15 +109,16 @@ describe('Widget table width', () => {
 		const host = renderTable(
 			360,
 			[
+				{ key: 'plan', label: 'Plan' },
 				{ key: 'detail', label: 'How it works' },
 				{ key: 'price', label: 'Price per month' }
 			],
 			[
-				{ detail: SENTENCE, price: 1250 },
-				{ detail: 'Shared servers.', price: 80 }
+				{ plan: 'Team', detail: SENTENCE, price: 1250 },
+				{ plan: 'Starter', detail: 'Shared servers.', price: 80 }
 			]
 		);
-		const [header, cell] = [host.querySelectorAll('th')[1]!, host.querySelectorAll('td')[1]!];
+		const [header, cell] = [host.querySelectorAll('th')[2]!, host.querySelectorAll('td')[2]!];
 
 		expect({
 			header: getComputedStyle(header).textAlign,

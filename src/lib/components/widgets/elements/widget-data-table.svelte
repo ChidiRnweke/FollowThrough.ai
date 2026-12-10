@@ -51,7 +51,9 @@
 			<Table.Row>
 				{#each props.columns as column (column.key)}
 					<Table.Head
-						class={column.kind === 'number' ? 'text-right whitespace-normal' : 'whitespace-normal'}
+						class={column.kind === 'number'
+							? 'text-right text-label font-medium whitespace-normal text-muted-foreground'
+							: 'text-label font-medium whitespace-normal text-muted-foreground'}
 						>{column.label}</Table.Head
 					>
 				{/each}

@@ -30,9 +30,9 @@ describe('widget export', () => {
 			widgetBuilder({ layout: widgetTemplates.status.layout, data: widgetTemplates.status.data })
 		).blocks;
 		expect(status.slice(1)).toEqual([
-			{ kind: 'paragraph', text: 'Design · On track', muted: false },
-			{ kind: 'paragraph', text: 'Build · At risk', muted: false },
-			{ kind: 'paragraph', text: 'Launch · Blocked · [Needs attention]', muted: false }
+			{ kind: 'field', label: 'Design', value: 'On track' },
+			{ kind: 'field', label: 'Build', value: 'At risk' },
+			{ kind: 'paragraph', text: 'Launch: Blocked · [Needs attention]', muted: false }
 		]);
 	});
 	it('writes a table from its rows under its column labels', () => {
@@ -47,6 +47,46 @@ describe('widget export', () => {
 			columns: ['Decision', 'Owner', 'Date'],
 			rows: [['First decision', 'Owner', '2026-10-01']]
 		});
+	});
+	it('prints a callout, numbered steps and captions as the widget shows them', () => {
+		const blocks = exported(
+			widgetBuilder({
+				layout: {
+					root: 'body',
+					elements: {
+						body: { type: 'Stack', props: {}, children: ['callout', 'steps', 'source'] },
+						callout: {
+							type: 'Callout',
+							props: { title: 'Important boundary', text: 'Backups stay in the region.' },
+							children: []
+						},
+						steps: {
+							type: 'Steps',
+							props: {
+								items: [
+									{ title: 'Enter', text: 'The request reaches the hub.' },
+									{ title: 'Answer' }
+								]
+							},
+							children: []
+						},
+						source: {
+							type: 'Text',
+							props: { text: 'Read section 2.', tone: 'caption' },
+							children: []
+						}
+					}
+				},
+				data: {}
+			})
+		).blocks;
+		expect(blocks).toEqual([
+			{ kind: 'heading', text: 'Important boundary', level: 4 },
+			{ kind: 'paragraph', text: 'Backups stay in the region.', muted: false },
+			{ kind: 'paragraph', text: '1. Enter: The request reaches the hub.', muted: false },
+			{ kind: 'paragraph', text: '2. Answer', muted: false },
+			{ kind: 'paragraph', text: 'Read section 2.', muted: true }
+		]);
 	});
 	it('names an element the catalog no longer has instead of dropping it', () => {
 		expect(

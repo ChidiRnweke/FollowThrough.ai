@@ -158,6 +158,11 @@ describe('widget probe', () => {
 				...widgetTemplates.status.layout,
 				elements: {
 					...widgetTemplates.status.layout.elements,
+					row: {
+						...widgetTemplates.status.layout.elements.row,
+						children: ['name', 'status', 'flag']
+					},
+					name: { type: 'Text', props: { text: { $item: 'name' } }, children: [] },
 					status: {
 						...widgetTemplates.status.layout.elements.status,
 						props: { ...widgetTemplates.status.layout.elements.status.props, label: '' }

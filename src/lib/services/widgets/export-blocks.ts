@@ -166,7 +166,32 @@ const blocksOf = (
 			];
 		}
 		case 'Text':
-			return [{ kind: 'paragraph', text: text(prop('text')), muted: prop('tone') === 'muted' }];
+			return [
+				{
+					kind: 'paragraph',
+					text: text(prop('text')),
+					muted: prop('tone') === 'muted' || prop('tone') === 'caption'
+				}
+			];
+		case 'Callout': {
+			const title = text(prop('title'));
+			return [
+				...(title ? [{ kind: 'heading' as const, text: title, level: 4 as const }] : []),
+				{ kind: 'paragraph', text: text(prop('text')), muted: false }
+			];
+		}
+		// Printed steps keep the numbers the widget draws beside them.
+		case 'Steps': {
+			const items = prop('items');
+			return (Array.isArray(items) ? items.filter(isObject) : []).map((item, index) => {
+				const detail = text(item.text);
+				return {
+					kind: 'paragraph' as const,
+					text: `${index + 1}. ${text(item.title)}${detail ? `: ${detail}` : ''}`,
+					muted: false
+				};
+			});
+		}
 		case 'Checkbox':
 			return [{ kind: 'check', label: text(prop('label')), checked: prop('checked') === true }];
 		case 'Slider':

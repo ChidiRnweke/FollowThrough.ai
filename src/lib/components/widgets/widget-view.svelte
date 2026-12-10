@@ -6,8 +6,8 @@
 </script>
 
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { createStateStore } from '@json-render/core';
+	import { untrack, type Snippet } from 'svelte';
+	import { createStateStore, resolvePropValue } from '@json-render/core';
 	import { JsonUIProvider, Renderer } from '@json-render/svelte';
 	import { createWidgetPresentationController } from '$lib/factories/widgets/presentation';
 	import { readWidgetControlData } from '$lib/client/widgets/control-reader';
@@ -21,6 +21,10 @@
 	import { widgetRegistry } from './registry';
 	import UnsupportedElement from './elements/unsupported-element.svelte';
 	import * as Field from '$lib/components/ui/field';
+	import { AgentAction, agentActions } from '$lib/components/agent';
+	import WidgetFrame from './widget-frame.svelte';
+	import WidgetProblem from './elements/widget-problem.svelte';
+	import { offerFix } from './layout/nesting';
 
 	/**
 	 * Renders a widget with json-render and turns what its controls change into `data` changes.
@@ -30,8 +34,22 @@
 	let {
 		widget,
 		sources,
-		onChange
-	}: { widget: Widget; sources: WidgetSources; onChange?: WidgetChangeHandler } = $props();
+		onChange,
+		surface = 'frame',
+		action
+	}: {
+		widget: Widget;
+		sources: WidgetSources;
+		onChange?: WidgetChangeHandler;
+		/**
+		 * Where the widget is shown. `frame` sets it into a page as an object with a header band,
+		 * as a note does; `page` is the widget's own page, which is the frame itself, so the
+		 * root Card's description leads the body instead.
+		 */
+		surface?: 'frame' | 'page';
+		/** The host's action in the header band, such as Open in a note. */
+		action?: Snippet;
+	} = $props();
 
 	const rowsOf = (value: WidgetSources): WidgetSourceRows =>
 		value.kind === 'rows' ? value.rows : {};
@@ -55,6 +73,23 @@
 	let formulaIssues = $state(initial.issues);
 
 	const spec = $derived({ root: widget.layout.root, elements: widget.layout.elements });
+
+	// The store is the library's own model, outside Svelte's reactivity: each write bumps this
+	// count, so a read that depends on the store follows it.
+	let revision = $state(0);
+	$effect(() => store.subscribe(() => (revision += 1)));
+
+	/** The root Card's description. The band or the page shows it, so the Card does not. */
+	const description = $derived.by(() => {
+		void revision;
+		const root = widget.layout.elements[widget.layout.root];
+		if (root?.type !== 'Card' || root.props.description === undefined) return undefined;
+		const value = resolvePropValue(root.props.description, { stateModel: store.getSnapshot() });
+		return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+	});
+
+	// A part the widget cannot show offers the way to change it, where the widget can change.
+	offerFix(untrack(() => onChange) ? fix : undefined);
 
 	/** The data the controls hold now. The store is the library's untyped model, read at the edge. */
 	const currentData = () => readWidgetControlData(store.getSnapshot());
@@ -158,36 +193,57 @@
 
 <svelte:window {onbeforeunload} />
 
-<!-- A widget keeps its own typography wherever it is shown. In a note it sits inside the editor's
-     `prose` body: `not-prose` keeps Tailwind Typography's margins, link and table styles out of it,
-     and `text-sm`, the app's base size, replaces the note's body size it would otherwise inherit.
-     The editor's own rules fence widget nodes off in `editor.css`. -->
-<div
-	data-slot="widget-view"
-	data-widget-id={widget.id}
-	class="not-prose @container flex flex-col gap-item text-sm"
->
-	<Field.Set disabled={!onChange} class="min-w-0 gap-0">
-		<JsonUIProvider {store}>
-			<Renderer {spec} registry={widgetRegistry} fallback={UnsupportedElement} />
-		</JsonUIProvider>
-	</Field.Set>
-	{#if failure}
-		<p role="alert" class="text-label text-destructive">{failure}</p>
-	{/if}
-	{#if widget.layout.sources && sources.kind === 'unavailable'}
-		<p role="status" class="text-label text-muted-foreground">
-			This widget shows workspace data, which is not loaded here.
-		</p>
-	{/if}
-	{#if formulaIssues.length > 0}
-		<ul
-			data-slot="widget-formula-issues"
-			class="flex flex-col gap-bind text-label text-muted-foreground"
-		>
-			{#each formulaIssues as issue (issue.path)}
-				<li>{issue.path.split('/').at(-1)}: {issue.message}</li>
-			{/each}
-		</ul>
-	{/if}
-</div>
+{#snippet fix()}
+	<AgentAction
+		action={agentActions.widget}
+		variant="outline"
+		class="w-fit text-label text-foreground hover:text-foreground"
+		context={{
+			projectId: widget.projectId,
+			chips: [{ kind: 'widget', id: widget.id, name: widget.title }]
+		}}
+	/>
+{/snippet}
+
+{#snippet body()}
+	<!-- A widget keeps its own typography wherever it is shown. In a note it sits inside the
+	     editor's `prose` body: `not-prose` keeps Tailwind Typography's margins, link and table
+	     styles out of it, and `text-sm`, the app's base size, replaces the note's body size it
+	     would otherwise inherit. The editor's own rules fence widget nodes off in `editor.css`. -->
+	<div
+		data-slot="widget-view"
+		data-widget-id={widget.id}
+		class="not-prose @container flex min-w-0 flex-col gap-group text-sm"
+	>
+		<Field.Set disabled={!onChange} class="min-w-0 gap-0">
+			<JsonUIProvider {store}>
+				<Renderer {spec} registry={widgetRegistry} fallback={UnsupportedElement} />
+			</JsonUIProvider>
+		</Field.Set>
+		{#if failure}
+			<p role="alert" class="text-label text-destructive">{failure}</p>
+		{/if}
+		{#if widget.layout.sources && sources.kind === 'unavailable'}
+			<p role="status" class="text-label text-muted-foreground">
+				This widget shows workspace data, which is not loaded here.
+			</p>
+		{/if}
+		{#if formulaIssues.length > 0}
+			<WidgetProblem
+				title="Part of this widget could not be worked out."
+				reasons={formulaIssues.map((issue) => `${issue.path.split('/').at(-1)}: ${issue.message}`)}
+			/>
+		{/if}
+	</div>
+{/snippet}
+
+{#if surface === 'page'}
+	<div class="not-prose flex min-w-0 flex-col gap-group">
+		{#if description}
+			<p data-slot="widget-lead" class="text-base text-muted-foreground">{description}</p>
+		{/if}
+		{@render body()}
+	</div>
+{:else}
+	<WidgetFrame title={widget.title} {description} {action}>{@render body()}</WidgetFrame>
+{/if}

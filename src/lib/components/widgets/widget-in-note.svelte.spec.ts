@@ -63,9 +63,9 @@ const widgets = {
 		layout: topicGuideLayout,
 		data: topicGuideData('explore')
 	}),
-	'a grid of controls and six cards': widgetBuilder({
+	'controls, steps and a callout': widgetBuilder({
 		layout: topicGuideLayout,
-		data: topicGuideData('compare')
+		data: topicGuideData('request')
 	}),
 	// A formula that parses but cannot be worked out lists its problem under the widget.
 	'a formula problem': widgetBuilder({

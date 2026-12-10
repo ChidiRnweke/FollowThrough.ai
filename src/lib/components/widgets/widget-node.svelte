@@ -11,6 +11,7 @@
 	import { workspaceSession } from '$lib/factories/workspace/session';
 	import { widgetEdits } from './widget-edits';
 	import WidgetView from './widget-view.svelte';
+	import WidgetFrame from './widget-frame.svelte';
 	import type { Widget } from '$lib/models/widgets';
 	import { workspaceViews as sourceViews } from '$lib/factories/workspace/session';
 	import { todayLocalDate } from '$lib/client/todos/local-date';
@@ -38,59 +39,69 @@
 	);
 </script>
 
-<NodeViewWrapper class="my-2" data-widget-node={widgetId}>
-	<div contenteditable="false" class="flex flex-col gap-bind">
+{#snippet open(id: WidgetId)}
+	<!-- The editor cancels link clicks inside node views, so the link opens the widget's workbench
+	     tab itself, behind the note on ctrl/⌘ as note links do. The href stays for a new browser
+	     tab. -->
+	<Button
+		variant="ghost"
+		href={`/widgets/${id}`}
+		aria-label="Open widget"
+		class="-mt-1 h-7 shrink-0 gap-1.5 rounded-md px-2 text-label text-muted-foreground"
+		onclick={(event: MouseEvent) => {
+			if (event.shiftKey) return;
+			event.preventDefault();
+			const tab = widgetTab(id);
+			void (event.metaKey || event.ctrlKey
+				? workbench.openTabInBackground(tab)
+				: workbench.openTab(tab));
+		}}
+	>
+		<Icon.External class="size-3.5" />
+		Open
+	</Button>
+{/snippet}
+
+<!-- `not-prose`: the note's Typography styles stop at the embed, so the widget and its own
+     controls look as they do anywhere else in the app. A `group` gap sets it apart from the text
+     above and below. -->
+<NodeViewWrapper class="not-prose my-group" data-widget-node={widgetId}>
+	<div contenteditable="false">
 		{#if widget?.archivedAt && widgetId}
 			<!-- Shown, not dropped: the note still holds the reference and the widget can come back. -->
-			<div
-				class="flex items-center gap-3 rounded-2xl px-4 py-3 text-sm text-muted-foreground ring-1 ring-foreground/10 ring-inset"
-			>
-				<span class="min-w-0 flex-1">“{widget.title}” is in the trash.</span>
-				{#if editable}
-					<Button
-						variant="outline"
-						size="sm"
-						onclick={() => void widgetEdits.changeTrash(widgetId, 'restore')}>Restore</Button
-					>
-				{/if}
-			</div>
+			<WidgetFrame title={widget.title}>
+				<div class="flex flex-wrap items-center gap-row text-sm">
+					<p class="min-w-0 flex-1 text-muted-foreground">This widget is in the trash.</p>
+					{#if editable}
+						<Button
+							variant="outline"
+							size="sm"
+							onclick={() => void widgetEdits.changeTrash(widgetId, 'restore')}>Restore</Button
+						>
+					{/if}
+				</div>
+			</WidgetFrame>
 		{:else if widget && widgetId}
-			<div class="flex items-center justify-end">
-				<!-- The editor cancels link clicks inside node views, so the link opens the widget's
-				     workbench tab itself, behind the note on ctrl/⌘ as note links do. The href stays for a
-				     new browser tab. -->
-				<Button
-					variant="ghost"
-					size="xs"
-					href={`/widgets/${widgetId}`}
-					class="text-muted-foreground"
-					onclick={(event: MouseEvent) => {
-						if (event.shiftKey) return;
-						event.preventDefault();
-						const tab = widgetTab(widgetId);
-						void (event.metaKey || event.ctrlKey
-							? workbench.openTabInBackground(tab)
-							: workbench.openTab(tab));
-					}}
-				>
-					<Icon.External />
-					Open widget
-				</Button>
-			</div>
 			<WidgetView
 				{widget}
 				sources={widgetSources(widget)}
 				onChange={draft ? (change) => widgetEdits.stage(draft, widgetId, change) : undefined}
-			/>
+			>
+				{#snippet action()}{@render open(widgetId)}{/snippet}
+			</WidgetView>
 			{#if draft?.status === 'error'}
-				<p role="alert" class="text-label text-destructive">
+				<p role="alert" class="mt-item text-label text-destructive">
 					{draft.lastError ?? 'The widget could not be saved'}
 				</p>
 			{/if}
 		{:else if draft?.state.kind === 'failure'}
-			<p class="text-sm text-muted-foreground">This widget is no longer available.</p>
+			<WidgetFrame title="Widget">
+				<p class="text-sm text-muted-foreground">This widget is no longer available.</p>
+			</WidgetFrame>
 		{:else}
-			<p class="text-sm text-muted-foreground">Embedded widget</p>
+			<WidgetFrame title="Widget">
+				<p class="text-sm text-muted-foreground">Loading the widget…</p>
+			</WidgetFrame>
 		{/if}
 	</div>
 </NodeViewWrapper>

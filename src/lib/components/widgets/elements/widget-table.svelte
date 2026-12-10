@@ -2,6 +2,7 @@
 	import type { BaseComponentProps } from '@json-render/svelte';
 	import * as Table from '$lib/components/ui/table';
 	import type { JsonValue } from '$lib/models/widgets';
+	import { cn } from '$lib/utils.js';
 
 	let {
 		props
@@ -16,6 +17,9 @@
 		value === undefined || value === null ? '' : typeof value === 'object' ? '…' : String(value);
 	const rows = $derived(Array.isArray(props.rows) ? props.rows : []);
 
+	const valuesOf = (key: string) =>
+		rows.map((row) => row[key]).filter((value) => value !== undefined && value !== null);
+
 	// A column of numbers right-aligns in tabular figures and stays on one line, so magnitudes
 	// compare down it (design system). Every other cell wraps: agents write sentences into
 	// tables, and a sentence on one line pushes the table past the widget's edge.
@@ -23,42 +27,62 @@
 		new Set(
 			props.columns
 				.filter((column) => {
-					const values = rows.map((row) => row[column.key]).filter((value) => value != null);
+					const values = valuesOf(column.key);
 					return values.length > 0 && values.every((value) => typeof value === 'number');
 				})
 				.map((column) => column.key)
 		)
 	);
+
+	// A two-column table whose first column is text in every row reads as terms and what they
+	// mean: the first cell names its row. It is set in weight 600 at 30% of the width, and in a
+	// narrow widget each row stacks its name over its text.
+	const named = $derived.by(() => {
+		const [first, second] = props.columns;
+		if (props.columns.length !== 2 || !first || !second) return undefined;
+		const names = valuesOf(first.key);
+		return names.length > 0 && names.every((value) => typeof value === 'string')
+			? { name: first, text: second }
+			: undefined;
+	});
+
+	const head = (key: string) =>
+		cn(
+			'h-auto px-0 pt-0 pr-4 pb-3 align-bottom text-label font-medium whitespace-normal text-muted-foreground',
+			numeric.has(key) && 'text-right last:pr-0'
+		);
+	const body = (key: string, index: number) =>
+		cn(
+			'px-0 py-2.5 pr-4 align-top text-foreground',
+			numeric.has(key) ? 'text-right tabular-nums last:pr-0' : 'whitespace-normal',
+			named && index === 0 && 'w-[30%] font-semibold',
+			named && index === 1 && 'w-[70%]'
+		);
 </script>
 
-<div data-slot="widget-table">
-	<Table.Root>
+<div data-slot="widget-table" class="min-w-0">
+	<Table.Root class={named && rows.length > 0 ? 'hidden @md:table' : undefined}>
 		<Table.Header>
-			<Table.Row>
-				{#each props.columns as column (column.key)}
-					<Table.Head
-						class={numeric.has(column.key) ? 'text-right whitespace-normal' : 'whitespace-normal'}
+			<Table.Row class="hover:bg-transparent">
+				{#each props.columns as column, index (column.key)}
+					<Table.Head class={cn(head(column.key), named && index === 0 && 'w-[30%]')}
 						>{column.label}</Table.Head
 					>
 				{/each}
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
-			{#each rows as row, index (index)}
-				<Table.Row>
-					{#each props.columns as column (column.key)}
-						<Table.Cell
-							class={numeric.has(column.key)
-								? 'text-right align-top tabular-nums'
-								: 'align-top whitespace-normal'}>{cell(row[column.key])}</Table.Cell
-						>
+			{#each rows as row, rowIndex (rowIndex)}
+				<Table.Row class="hover:bg-transparent">
+					{#each props.columns as column, index (column.key)}
+						<Table.Cell class={body(column.key, index)}>{cell(row[column.key])}</Table.Cell>
 					{/each}
 				</Table.Row>
 			{:else}
-				<Table.Row>
+				<Table.Row class="hover:bg-transparent">
 					<Table.Cell
 						colspan={props.columns.length}
-						class="whitespace-normal text-muted-foreground"
+						class="px-0 pt-3 pb-0 whitespace-normal text-muted-foreground"
 					>
 						{props.empty ?? 'Nothing here yet.'}
 					</Table.Cell>
@@ -66,4 +90,16 @@
 			{/each}
 		</Table.Body>
 	</Table.Root>
+	{#if named && rows.length > 0}
+		<!-- The narrow form of a named table: no header row, each row its name over its text, with
+		     a hairline between rows. -->
+		<dl data-slot="widget-table-stacked" class="flex flex-col divide-y divide-border @md:hidden">
+			{#each rows as row, rowIndex (rowIndex)}
+				<div class="flex flex-col gap-bind py-2.5 first:pt-0 last:pb-0">
+					<dt class="font-semibold text-foreground">{cell(row[named.name.key])}</dt>
+					<dd class="text-foreground">{cell(row[named.text.key])}</dd>
+				</div>
+			{/each}
+		</dl>
+	{/if}
 </div>

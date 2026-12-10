@@ -413,9 +413,9 @@ the section's mark: `Scene.ReadAlone` (read with), `Scene.Unlinked` (linked), `S
 - **Embedded interactive objects (widgets):** a widget in a note is a framed object, not more
   prose. It takes the full note measure, a `group` gap (24px) from the text above and below, and
   never inherits the note's type: `prose` and the editor's heading, list and margin rules stop at
-  its edge. The frame is `rounded-xl` with a 1px inset `--border` ring over `--background` in both
-  themes. A filled header band (`--widget-band`: `--muted` in light, `--sidebar` in dark, with a
-  1px `--border` hairline as its bottom edge) names it: `Icon.Widget` 16px muted, the widget's
+  its edge. The frame is `rounded-xl` with a 1px inset `--border` ring, filled with the note's own
+  surface (`--card`: the paper in light, the card step a dark note sits on). A filled header band
+  (`--widget-band`, the muted wash, with a 1px `--border` hairline as its bottom edge) names it: `Icon.Widget` 16px muted, the widget's
   title at 14/20 weight 500, the root Card's description under it at `text-label` muted (two lines
   at most), and a ghost **Open** action. The root Card draws no box of its own; the band replaces
   it. The body pads 20px under the band and 24px at the sides and bottom (16px all round when

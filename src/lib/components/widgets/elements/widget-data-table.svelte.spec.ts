@@ -52,7 +52,8 @@ const renderTable = async (width: number) => {
 
 describe('Widget data table', () => {
 	it('fits a long select label in a narrow widget instead of scrolling sideways', async () => {
-		const host = await renderTable(420);
+		// 460px for the widget, its frame and 24px body padding included: about 410px of table.
+		const host = await renderTable(460);
 		const container = host.querySelector<HTMLElement>('[data-slot="table-container"]')!;
 		const trigger = host.querySelectorAll<HTMLElement>('[data-slot="select-trigger"]')[1]!;
 		const chevron = trigger.querySelector('svg')!;

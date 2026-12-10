@@ -16,8 +16,8 @@
 	const id = $props.id();
 </script>
 
-<div data-slot="widget-text-input" class="flex flex-col gap-bind">
-	<Label for={id}>{props.label}</Label>
+<div data-slot="widget-text-input" class="flex min-w-48 flex-1 flex-col gap-bind">
+	<Label for={id} class="text-label leading-[1.4]">{props.label}</Label>
 	<Input
 		{id}
 		bind:value={() => value.current ?? '', (next) => (value.current = next)}

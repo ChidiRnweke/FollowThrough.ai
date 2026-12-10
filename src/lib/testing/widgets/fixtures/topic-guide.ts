@@ -2,15 +2,44 @@ import type { WidgetData, WidgetLayout } from '$lib/models/widgets';
 
 /**
  * A guide an agent wrote, with the structure of a real embedded widget and invented content: a
- * topic picker with long option labels, a record picked by a formula, a two-column table of
- * sentences, nested cards and muted footnotes; and a second mode with a grid of controls and six
- * cards that show through `visible`. Every binding resolves, so the whole widget renders.
+ * root Card with a description, a topic picker with nine options (some 30-45 characters), a
+ * record picked by a formula, a heading and its lead, a two-column table of sentences, a callout
+ * and caption footnotes. Its first option switches to a second mode: two short choices (four
+ * options too long to fit on one row, and three that fit), an on-off option, a route line, six
+ * numbered steps and a muted note, then a table, a callout and footnotes. Every binding
+ * resolves, so the whole widget renders.
  *
  * Only type imports, so the capture scripts under `artifacts/` can seed it with plain Node.
  */
 export const topicGuideTitle = 'Where to host the team wiki';
+export const topicGuideDescription =
+	'Read how hosting works topic by topic, or follow one request from the browser to the database.';
 
 const topics = [
+	{
+		id: 'request',
+		label: 'Follow a request, step by step',
+		summary:
+			'Choose how the request arrives and how large the plan is. The steps update to show what changes and what stays the same.',
+		tip: 'Failing over moves the reads, not the data: writes wait until the main region is back.',
+		rows: [
+			{
+				aspect: 'Reads and writes',
+				detail:
+					'Reads can come from a copy in the second region; every write goes to the main region and is copied out within a minute.'
+			},
+			{
+				aspect: 'One way in',
+				detail:
+					'Every request passes the same gateway, which checks the session and the plan before the wiki sees it.'
+			},
+			{
+				aspect: 'Two checks',
+				detail:
+					'The network decides what can reach the wiki; the sign-in and the space permissions decide what a person may read.'
+			}
+		]
+	},
 	{
 		id: 'managed',
 		label: 'Managed hosting',
@@ -191,51 +220,86 @@ const topics = [
 	}
 ];
 
-const plans = [
-	{ key: 'planStarter', title: 'Starter', description: 'Up to 10 editors, shared servers.' },
-	{ key: 'planTeam', title: 'Team', description: 'Up to 50 editors, private network add-on.' },
-	{ key: 'planBusiness', title: 'Business', description: 'Unlimited editors, EU regions.' },
-	{ key: 'planEnterprise', title: 'Enterprise', description: 'Dedicated servers and SSO.' },
-	{ key: 'planSelfHosted', title: 'Self-hosted', description: 'Your servers, our licence.' },
-	{ key: 'planNonProfit', title: 'Non-profit', description: 'Team plan at a reduced price.' }
-] as const;
+const steps = [
+	{
+		title: 'Arrive at the gateway',
+		text: 'The request reaches the gateway in front of the wiki, over the office network or the VPN.'
+	},
+	{
+		title: 'Check the session',
+		text: 'The gateway reads the sign-in cookie and asks the identity provider whether it is still valid.'
+	},
+	{
+		title: 'Apply the plan',
+		text: 'The plan decides how many requests a minute the team may send and which features answer.'
+	},
+	{
+		title: 'Read the page',
+		text: 'The wiki reads the page from the database in the main region, or from the copy when it fails.'
+	},
+	{ title: 'Render the answer', text: 'The page is rendered and cached for the next reader.' },
+	{
+		title: 'Record the visit',
+		text: 'The visit is counted for the usage report, without the page content or the reader’s name.'
+	}
+];
 
-const whenComparing = { $state: '/mode', eq: 'compare' } as const;
+const whenRequest = { $state: '/focus', eq: 'request' } as const;
+
+/** The parts both modes show, keyed per mode: an element has one parent. */
+const topicParts = (mode: 'explore' | 'request') => ({
+	[`${mode}Heading`]: {
+		type: 'Heading',
+		props: { text: { $state: '/derived/topic/label' }, level: 3 },
+		children: []
+	},
+	[`${mode}Lead`]: {
+		type: 'Text',
+		props: { text: { $state: '/derived/topic/summary' } },
+		children: []
+	},
+	[`${mode}Table`]: {
+		type: 'Table',
+		props: {
+			columns: [
+				{ key: 'aspect', label: 'Aspect' },
+				{ key: 'detail', label: 'How it works' }
+			],
+			rows: { $state: '/derived/topic/rows' }
+		},
+		children: []
+	},
+	[`${mode}Callout`]: {
+		type: 'Callout',
+		props: { title: 'Worth knowing', text: { $state: '/derived/topic/tip' } },
+		children: []
+	},
+	[`${mode}Footnotes`]: {
+		type: 'Stack',
+		props: { gap: 'sm' },
+		children: [`${mode}Source`, `${mode}Caveat`]
+	},
+	[`${mode}Source`]: {
+		type: 'Text',
+		props: { text: 'Prices and limits as published on the providers’ sites.', tone: 'caption' },
+		children: []
+	},
+	[`${mode}Caveat`]: {
+		type: 'Text',
+		props: { text: 'Ask the team before you commit to a plan for a year.', tone: 'caption' },
+		children: []
+	}
+});
 
 export const topicGuideLayout: WidgetLayout = {
 	root: 'card',
 	elements: {
 		card: {
 			type: 'Card',
-			props: {
-				title: { $state: '/title' },
-				description: 'Pick a topic to read about, or compare the plans against what the team needs.'
-			},
-			children: ['modeRow', 'explore', 'compare']
+			props: { title: { $state: '/title' }, description: topicGuideDescription },
+			children: ['body']
 		},
-		modeRow: {
-			type: 'Stack',
-			props: { direction: 'horizontal', gap: 'md' },
-			children: ['mode']
-		},
-		mode: {
-			type: 'Select',
-			props: {
-				label: 'View',
-				value: { $bindState: '/mode' },
-				options: [
-					{ value: 'explore', label: 'Explore one topic' },
-					{ value: 'compare', label: 'Compare the plans' }
-				]
-			},
-			children: []
-		},
-		explore: {
-			type: 'Stack',
-			props: { direction: 'vertical', gap: 'lg' },
-			visible: { $state: '/mode', eq: 'explore' },
-			children: ['topic', 'topicHeading', 'topicSummary', 'topicTable', 'tipCard', 'footnotes']
-		},
+		body: { type: 'Stack', props: { gap: 'xl' }, children: ['topic', 'explore', 'request'] },
 		topic: {
 			type: 'Select',
 			props: {
@@ -245,132 +309,105 @@ export const topicGuideLayout: WidgetLayout = {
 			},
 			children: []
 		},
-		topicHeading: {
-			type: 'Heading',
-			props: { text: { $state: '/derived/topic/label' }, level: 3 },
-			children: []
-		},
-		topicSummary: {
-			type: 'Text',
-			props: { text: { $state: '/derived/topic/summary' } },
-			children: []
-		},
-		topicTable: {
-			type: 'Table',
-			props: {
-				columns: [
-					{ key: 'aspect', label: 'Aspect' },
-					{ key: 'detail', label: 'How it works' }
-				],
-				rows: { $state: '/derived/topic/rows' }
-			},
-			children: []
-		},
-		tipCard: {
-			type: 'Card',
-			props: { title: 'Worth knowing', description: { $state: '/derived/topic/tip' } },
-			children: ['tipText']
-		},
-		tipText: {
-			type: 'Text',
-			props: { text: 'Bring this to the call with the provider.', tone: 'muted' },
-			children: []
-		},
-		footnotes: {
+		explore: {
 			type: 'Stack',
-			props: { direction: 'vertical', gap: 'sm' },
-			children: ['footnoteOne', 'footnoteTwo']
+			props: { gap: 'lg' },
+			visible: { $state: '/focus', neq: 'request' },
+			children: [
+				'exploreHeading',
+				'exploreLead',
+				'exploreTable',
+				'exploreCallout',
+				'exploreFootnotes'
+			]
 		},
-		footnoteOne: {
-			type: 'Text',
-			props: { text: 'Prices and limits as published on the providers’ sites.', tone: 'muted' },
-			children: []
-		},
-		footnoteTwo: {
-			type: 'Text',
-			props: { text: 'Ask the team before you commit to a plan for a year.', tone: 'muted' },
-			children: []
-		},
-		compare: {
+		request: {
 			type: 'Stack',
-			props: { direction: 'vertical', gap: 'lg' },
-			children: ['needs', ...plans.map((plan) => plan.key)]
+			props: { gap: 'xl' },
+			visible: whenRequest,
+			children: ['scenario', 'summary']
 		},
-		needs: {
-			type: 'Grid',
-			props: { columns: 2, gap: 'md' },
-			visible: whenComparing,
-			children: ['editors', 'residency', 'budget', 'backupsNeeded']
+		scenario: {
+			type: 'Stack',
+			props: { gap: 'lg' },
+			children: ['requestHeading', 'requestLead', 'controls', 'flow']
 		},
-		editors: {
-			type: 'NumberInput',
-			props: { label: 'Editors on the team', value: { $bindState: '/editors' }, min: 1 },
-			children: []
+		controls: {
+			type: 'Stack',
+			props: { gap: 'md' },
+			children: ['arrival', 'plan', 'failover']
 		},
-		residency: {
+		arrival: {
 			type: 'Select',
 			props: {
-				label: 'Where the data lives',
-				value: { $bindState: '/residency' },
+				label: 'How does the request arrive?',
+				value: { $bindState: '/arrival' },
 				options: [
-					{ value: 'anywhere', label: 'Anywhere' },
-					{ value: 'eu', label: 'Inside the European Union only' }
+					{ value: 'chat', label: 'Chat in the team workspace' },
+					{ value: 'api', label: 'Existing software through the API' },
+					{ value: 'browser', label: 'Browser and a purpose-built page' },
+					{ value: 'schedule', label: 'Event, queue or schedule' }
 				]
 			},
 			children: []
 		},
-		budget: {
-			type: 'Slider',
+		plan: {
+			type: 'Select',
 			props: {
-				label: 'Monthly budget',
-				value: { $bindState: '/budget' },
-				min: 0,
-				max: 1000,
-				step: 50,
-				suffix: ' EUR'
+				label: 'The team’s plan',
+				value: { $bindState: '/plan' },
+				options: [
+					{ value: 'starter', label: 'Starter' },
+					{ value: 'team', label: 'Team' },
+					{ value: 'business', label: 'Business' }
+				]
 			},
 			children: []
 		},
-		backupsNeeded: {
+		failover: {
 			type: 'Checkbox',
-			props: { label: 'We need point-in-time restores', checked: { $bindState: '/backups' } },
+			props: {
+				label: 'Simulate the main region failing',
+				checked: { $bindState: '/failover' },
+				role: 'option'
+			},
 			children: []
 		},
-		...Object.fromEntries(
-			plans.map((plan) => [
-				plan.key,
-				{
-					type: 'Card',
-					props: { title: plan.title, description: plan.description },
-					visible: whenComparing,
-					children: [`${plan.key}Fit`]
-				}
-			])
-		),
-		...Object.fromEntries(
-			plans.map((plan) => [
-				`${plan.key}Fit`,
-				{
-					type: 'Text',
-					props: {
-						text: { $template: 'Fits ${/editors} editors on a budget of ${/budget} EUR.' },
-						tone: 'muted'
-					},
-					children: []
-				}
-			])
-		)
+		flow: { type: 'Stack', props: { gap: 'md' }, children: ['route', 'steps', 'simulation'] },
+		route: {
+			type: 'Text',
+			props: { text: { $template: 'Browser → gateway → ${/derived/region} → database' } },
+			children: []
+		},
+		steps: { type: 'Steps', props: { items: steps }, children: [] },
+		simulation: {
+			type: 'Text',
+			props: {
+				text: 'These controls change the explanation only: nothing is deployed and no region fails.',
+				tone: 'muted'
+			},
+			children: []
+		},
+		summary: {
+			type: 'Stack',
+			props: { gap: 'lg' },
+			children: ['requestTable', 'requestCallout', 'requestFootnotes']
+		},
+		...topicParts('explore'),
+		...topicParts('request')
 	},
-	derived: { topic: 'first(filter(@/items, item.id == @/focus))' }
+	derived: {
+		topic: 'first(filter(@/items, item.id == @/focus))',
+		region: 'if(@/failover, "the second region", "the main region")'
+	}
 };
 
-export const topicGuideData = (mode: 'explore' | 'compare' = 'explore'): WidgetData => ({
+/** The guide's saved data, open on one topic or on the request it follows. */
+export const topicGuideData = (mode: 'explore' | 'request' = 'explore'): WidgetData => ({
 	title: topicGuideTitle,
-	mode,
-	focus: 'networking',
+	focus: mode === 'request' ? 'request' : 'networking',
 	items: topics,
-	editors: 24,
-	residency: 'eu',
-	budget: 400,
-	backups: true
+	arrival: 'api',
+	plan: 'team',
+	failover: true
 });
