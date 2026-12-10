@@ -1,6 +1,6 @@
 import { NotFoundError } from '$lib/errors';
 import type { Diagram, DrawioDiagram } from '$lib/models/diagrams';
-import type { Note, NoteId } from '$lib/models/notes';
+import type { Note, NoteId, NoteSummary } from '$lib/models/notes';
 import type {
 	DiagramPreview,
 	DiagramPreviewSource,
@@ -11,6 +11,13 @@ import type {
 	PreviewNoteInput
 } from '$lib/models/previews';
 import type { Widget, WidgetId } from '$lib/models/widgets';
+import type { IWidgetEvaluationService } from '$lib/services/widgets/edits';
+import type { IWidgetInspectionService } from '$lib/services/widgets/inspection';
+import type { IWidgetSourceService } from '$lib/services/widgets/sources';
+import type { Todo, TodoListFilter } from '$lib/models/todos';
+import type { DateTime, LocalDate } from '$lib/models/workspace';
+import type { WidgetReport, WidgetSourceRows } from '$lib/models/widgets';
+import type { ProjectId } from '$lib/models/projects';
 import type {
 	DiagramPreviewRendering,
 	DrawPreview
@@ -31,6 +38,18 @@ export interface PreviewsController {
 }
 
 export interface PreviewsDependencies {
+	/** The process clock; a source row is overdue against its date. */
+	readonly now: () => DateTime;
+	/** Works out a widget's formulas, for inspection and for what it shows. */
+	readonly widgetEvaluation: IWidgetEvaluationService;
+	/** Finds what a person would see wrong; some findings refuse a write (ADR 0043). */
+	readonly widgetInspection: IWidgetInspectionService;
+	/** Turns the project's todos and notes into the rows a widget's sources read. */
+	readonly widgetSources: IWidgetSourceService;
+	/** The project's todos and notes, read only for a widget that shows them. */
+	readonly todoLister: { list(filter: TodoListFilter): Promise<readonly Todo[]> };
+	readonly noteLister: { list(projectId?: ProjectId): Promise<readonly NoteSummary[]> };
+
 	readonly noteReader: { get(id: NoteId): Promise<Note> };
 	readonly diagramReader: DiagramFinder & DiagramLookup;
 	readonly widgetReader: { get(id: WidgetId): Promise<Widget> };
@@ -132,13 +151,67 @@ export class Previews implements PreviewsController {
 							? { kind: 'unavailable' }
 							: found.value.archivedAt
 								? { kind: 'trashed' }
-								: { kind: 'resolved', title: found.value.title }
+								: {
+										kind: 'resolved',
+										title: found.value.title,
+										report: await this.report(found.value)
+									}
 				};
 			}
 			case 'unidentified_embed':
 			case 'drawio_code_block':
 				return embed;
 		}
+	}
+
+	/**
+	 * What a person sees in the widget on its data now, every control moved once to find one that
+	 * changes nothing (ADR 0043). The widgets controller and the note preview each compose this
+	 * from the same services: controllers do not share operations (ADR 0007).
+	 *
+	 * The widget is already saved when a tool asks. Reading its sources can still fail, and a tool
+	 * that failed there would tell the agent to try again, which would make a second widget; so a
+	 * failure is a value the caller reports beside the saved widget.
+	 */
+	private async report(widget: Widget): Promise<WidgetReport> {
+		let rows: WidgetSourceRows;
+		try {
+			rows = await this.sourceRows(widget);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			// The caller's result succeeds with this failure inside it, so the boundary logs no
+			// warning: say here that the store behind the widget's sources did not answer.
+			console.warn(`[previews] The sources of widget ${widget.id} could not be read: ${reason}`);
+			return { kind: 'failure', reason };
+		}
+		const { layout, data } = widget;
+		const { widgetEvaluation: evaluation, widgetInspection: inspection } = this.dependencies;
+		return {
+			kind: 'shows',
+			shows: inspection.shows({
+				layout,
+				state: evaluation.resolve(layout, data, rows),
+				moved: inspection.controlProbes(layout, data).map((probe) => ({
+					probe,
+					states: probe.moved.map((moved) => evaluation.resolve(layout, moved, rows).state)
+				}))
+			})
+		};
+	}
+
+	/** The rows a widget's sources show now, with today the clock's UTC date, as export reads it. */
+	private async sourceRows(widget: Widget): Promise<WidgetSourceRows> {
+		if (!widget.layout.sources) return {};
+		const [todos, notes] = await Promise.all([
+			this.dependencies.todoLister.list({ projectId: widget.projectId }),
+			this.dependencies.noteLister.list(widget.projectId)
+		]);
+		return this.dependencies.widgetSources.rows(widget.layout.sources, {
+			projectId: widget.projectId,
+			today: this.dependencies.now().slice(0, 10) as LocalDate,
+			todos,
+			notes
+		});
 	}
 
 	/** Light, as a note first opens; an agent checks shapes and text, not the user's theme. */

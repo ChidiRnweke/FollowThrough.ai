@@ -58,6 +58,12 @@ export type ProbeStep =
 	  }
 	/** Change the project's todos, as work done elsewhere in the app would. */
 	| { readonly kind: 'addTodo'; readonly todo: ProbeTodo }
+	/**
+	 * Change words in the widget's data, wherever they are, as an edit to the data would. A
+	 * widget asked to keep its content in the data shows the new words; one that copied the
+	 * content into its layout still shows the old ones.
+	 */
+	| { readonly kind: 'rewriteData'; readonly from: string; readonly to: string }
 	/** A labelled value reads as a number within `tolerance` (relative) of `near`. */
 	| {
 			readonly kind: 'reads';
@@ -73,7 +79,16 @@ export type ProbeStep =
 	/** Some chart plots at least `points` points. */
 	| { readonly kind: 'chart'; readonly points: number }
 	/** The widget shows `text` somewhere. */
-	| { readonly kind: 'mentions'; readonly text: RegExp };
+	| { readonly kind: 'mentions'; readonly text: RegExp }
+	/**
+	 * Pick what a person picks by its words: the option of a choice, or a button that sets a value,
+	 * whose label matches `option`.
+	 */
+	| { readonly kind: 'choose'; readonly option: RegExp }
+	/** No choice or button offers `option`, as after it was removed. */
+	| { readonly kind: 'noChoice'; readonly option: RegExp }
+	/** Nothing on screen shows `text`: what belongs to another choice stays hidden. */
+	| { readonly kind: 'absent'; readonly text: RegExp };
 
 export interface ProbeCell {
 	readonly column: RegExp;
@@ -487,6 +502,31 @@ const rowText = (row: JsonValue): string =>
 			? row
 			: '';
 
+/** The keys under `key`, including itself, as a person would see them nested. */
+const subtreeKeys = (widget: Widget, key: string): readonly string[] => {
+	const element = widget.layout.elements[key];
+	return element ? [key, ...element.children.flatMap((child) => subtreeKeys(widget, child))] : [];
+};
+
+/**
+ * The words over an unlabelled control's column: a row of controls laid out beside a header row
+ * of the same length reads each control under the header at its position, as a habit grid's
+ * "Mon … Sun" heads its checkboxes.
+ */
+const columnHeader = (widget: Widget, key: string, state: JsonValue): string => {
+	const elements = widget.layout.elements;
+	const row = Object.values(elements).find((element) => element.children.includes(key));
+	if (!row) return '';
+	const position = row.children.indexOf(key);
+	for (const candidate of Object.values(elements)) {
+		if (candidate === row || candidate.children.length !== row.children.length) continue;
+		const cell = elements[candidate.children[position] ?? ''];
+		const text = cell ? captionOf(cell, state) : undefined;
+		if (text) return text;
+	}
+	return '';
+};
+
 /** The descendants of `key`, including itself, as a person would see them nested. */
 const subtree = (widget: Widget, key: string): readonly WidgetElement[] => {
 	const element = widget.layout.elements[key];
@@ -549,21 +589,28 @@ const edit = (
 		const index = items.findIndex((item) => step.row.test(rowText(item)));
 		if (index === -1) continue;
 		const scope = items[index] ?? null;
-		const control = subtree(widget, key).find((element) => {
-			const field = boundItem(element.props.checked) ?? boundItem(element.props.value);
-			const label =
-				isJsonObject(element.props.label) && typeof element.props.label.$item === 'string'
-					? String((isJsonObject(scope) && scope[element.props.label.$item]) ?? '')
-					: labelOf(element, state.data);
-			return (
-				field !== undefined &&
-				kindFits(element, step.value) &&
-				(step.column ? step.column.test(label) : true)
-			);
-		});
-		const field = control && (boundItem(control.props.checked) ?? boundItem(control.props.value));
-		if (!control || !field) continue;
-		const value = optionValue(control, step.value);
+		const control = subtreeKeys(widget, key)
+			.flatMap((inner) => {
+				const element = widget.layout.elements[inner];
+				return element ? [{ inner, element }] : [];
+			})
+			.find(({ inner, element }) => {
+				const field = boundItem(element.props.checked) ?? boundItem(element.props.value);
+				const own =
+					isJsonObject(element.props.label) && typeof element.props.label.$item === 'string'
+						? String((isJsonObject(scope) && scope[element.props.label.$item]) ?? '')
+						: labelOf(element, state.data);
+				const label = own || columnHeader(widget, inner, state.data);
+				return (
+					field !== undefined &&
+					kindFits(element, step.value) &&
+					(step.column ? step.column.test(label) : true)
+				);
+			});
+		const found = control?.element;
+		const field = found && (boundItem(found.props.checked) ?? boundItem(found.props.value));
+		if (!found || !field) continue;
+		const value = optionValue(found, step.value);
 		if (value === null) continue;
 		return {
 			kind: 'applied',
@@ -603,6 +650,138 @@ const edit = (
 	};
 };
 
+/** Something a person can pick: what it says, and the value it writes where. */
+interface Choice {
+	readonly label: string;
+	readonly pointer: string;
+	readonly value: JsonValue;
+}
+
+/**
+ * Every pick on screen: each option of a choice bound to the data, and each button that sets a
+ * fixed value. A guide may offer its topics either way; both write one value a person chose.
+ */
+const choicesOf = (widget: Widget, state: JsonValue): readonly Choice[] =>
+	placed(widget).flatMap((element): readonly Choice[] => {
+		if (element.type === 'Select') {
+			const pointer = bound(element.props.value);
+			const options = Array.isArray(element.props.options) ? element.props.options : [];
+			return pointer
+				? options
+						.filter(isJsonObject)
+						.flatMap((option) =>
+							typeof option.label === 'string' && option.value !== undefined
+								? [{ label: option.label, pointer, value: option.value }]
+								: []
+						)
+				: [];
+		}
+		if (element.type !== 'Button') return [];
+		const label = labelOf(element, state);
+		return Object.values(element.on ?? {})
+			.flatMap((binding) => (Array.isArray(binding) ? binding : [binding]))
+			.flatMap((binding) => {
+				const pointer = binding.params?.statePath;
+				const value = binding.params?.value;
+				return binding.action === 'setState' &&
+					typeof pointer === 'string' &&
+					value !== undefined &&
+					!isJsonObject(value)
+					? [{ label, pointer, value }]
+					: [];
+			});
+	});
+
+/** An item read in a button: `$item` or `$bindItem`, both the item's value in an action's params. */
+const itemFieldOf = (value: JsonValue | undefined): string | undefined =>
+	isJsonObject(value)
+		? typeof value.$item === 'string'
+			? value.$item
+			: typeof value.$bindItem === 'string'
+				? value.$bindItem
+				: undefined
+		: undefined;
+
+const fieldOfItem = (item: JsonValue, field: string): JsonValue | undefined =>
+	field === '' ? item : isJsonObject(item) ? item[field] : undefined;
+
+/**
+ * One pick per item of a repeat whose button sets a value read from the item, as a "one button
+ * per topic" picker does. The renderer reads that value from the item (`services/widgets/actions.ts`).
+ */
+const repeatedChoicesOf = (widget: Widget, state: JsonValue): readonly Choice[] =>
+	placedElements(widget.layout).flatMap(([key, element]) => {
+		const items = element.repeat ? readPointer(state, element.repeat.statePath) : undefined;
+		if (!Array.isArray(items)) return [];
+		return subtree(widget, key)
+			.filter((candidate) => candidate.type === 'Button')
+			.flatMap((button) =>
+				Object.values(button.on ?? {})
+					.flatMap((binding) => (Array.isArray(binding) ? binding : [binding]))
+					.flatMap((binding) => {
+						const pointer = binding.params?.statePath;
+						const field = itemFieldOf(binding.params?.value);
+						const labelField = itemFieldOf(button.props.label);
+						if (binding.action !== 'setState' || typeof pointer !== 'string' || field === undefined)
+							return [];
+						return items.flatMap((item) => {
+							const value = fieldOfItem(item, field);
+							const label =
+								labelField === undefined ? labelOf(button, state) : fieldOfItem(item, labelField);
+							return value === undefined || typeof label !== 'string'
+								? []
+								: [{ label, pointer, value }];
+						});
+					})
+			);
+	});
+
+const describeChoices = (choices: readonly Choice[]): string =>
+	choices.map((choice) => `"${choice.label}"`).join(', ') || 'none';
+
+const choose = (
+	widget: Widget,
+	state: ProbeState,
+	step: Extract<ProbeStep, { kind: 'choose' }>
+): StepOutcome => {
+	const choices = [...choicesOf(widget, state.data), ...repeatedChoicesOf(widget, state.data)];
+	const picked = choices.find((choice) => step.option.test(choice.label));
+	return picked
+		? {
+				kind: 'applied',
+				state: { ...state, data: asData(writePointer(state.data, picked.pointer, picked.value)) }
+			}
+		: {
+				kind: 'failure',
+				explanation: `nothing offers ${step.option} to pick; choices: ${describeChoices(choices)}`
+			};
+};
+
+const rewritten = (value: JsonValue, from: string, to: string): JsonValue =>
+	typeof value === 'string'
+		? value.replaceAll(from, to)
+		: Array.isArray(value)
+			? value.map((entry) => rewritten(entry, from, to))
+			: isJsonObject(value)
+				? Object.fromEntries(
+						Object.entries(value).map(([key, entry]) => [key, rewritten(entry, from, to)])
+					)
+				: value;
+
+const rewriteData = (
+	state: ProbeState,
+	step: Extract<ProbeStep, { kind: 'rewriteData' }>
+): StepOutcome =>
+	JSON.stringify(state.data).includes(step.from)
+		? {
+				kind: 'applied',
+				state: { ...state, data: asData(rewritten(state.data, step.from, step.to)) }
+			}
+		: {
+				kind: 'failure',
+				explanation: `the data does not hold "${step.from}"; the widget keeps that content in its layout`
+			};
+
 /** Where a field writes: a checkbox binds `checked`, every other input binds `value`. */
 const fieldPointer = (element: WidgetElement): string | undefined =>
 	element.type === 'Checkbox' ? bound(element.props.checked) : bound(element.props.value);
@@ -639,7 +818,11 @@ const labelled = (readout: WidgetReadout, label: RegExp): readonly ReadoutLine[]
 		return line.label === line.text && next ? [line, next] : [line];
 	});
 
-const check = (readout: WidgetReadout, step: ProbeStep): StepOutcome => {
+const check = (
+	readout: WidgetReadout,
+	choices: readonly Choice[],
+	step: ProbeStep
+): StepOutcome => {
 	switch (step.kind) {
 		case 'reads': {
 			const lines = labelled(readout, step.label);
@@ -694,6 +877,31 @@ const check = (readout: WidgetReadout, step: ProbeStep): StepOutcome => {
 			return readout.lines.some((line) => step.text.test(line.label) || step.text.test(line.text))
 				? { kind: 'checked' }
 				: { kind: 'failure', explanation: `nothing shows ${step.text}` };
+		case 'absent': {
+			const shown = readout.lines.filter(
+				(line) => step.text.test(line.label) || step.text.test(line.text)
+			);
+			return shown.length === 0
+				? { kind: 'checked' }
+				: {
+						kind: 'failure',
+						explanation: `${step.text} should not show; it shows in ${shown
+							.map(
+								(line) =>
+									`"${line.label === line.text ? line.text : `${line.label}: ${line.text}`}"`
+							)
+							.join(', ')}`
+					};
+		}
+		case 'noChoice': {
+			const offered = choices.filter((choice) => step.option.test(choice.label));
+			return offered.length === 0
+				? { kind: 'checked' }
+				: {
+						kind: 'failure',
+						explanation: `${step.option} is still offered: ${describeChoices(offered)}`
+					};
+		}
 		default:
 			return { kind: 'checked' };
 	}
@@ -711,6 +919,10 @@ const act = (widget: Widget, state: ProbeState, step: ProbeStep): StepOutcome =>
 			return edit(widget, state, step);
 		case 'addTodo':
 			return addTodo(state, step.todo);
+		case 'choose':
+			return choose(widget, state, step);
+		case 'rewriteData':
+			return rewriteData(state, step);
 		default:
 			return { kind: 'checked' };
 	}
@@ -736,6 +948,14 @@ const describeStep = (step: ProbeStep): string => {
 			return `see a chart of ${step.points}+ points`;
 		case 'mentions':
 			return `see ${step.text}`;
+		case 'choose':
+			return `pick ${step.option}`;
+		case 'rewriteData':
+			return `change "${step.from}" to "${step.to}" in the data`;
+		case 'noChoice':
+			return `find no pick ${step.option}`;
+		case 'absent':
+			return `see no ${step.text}`;
 	}
 };
 
@@ -779,7 +999,11 @@ export const runWidgetProbe = (
 			problems(label);
 			continue;
 		}
-		const checked = check(readout(), step);
+		const checked = check(
+			readout(),
+			[...choicesOf(widget, state.data), ...repeatedChoicesOf(widget, state.data)],
+			step
+		);
 		if (checked.kind === 'failure') findings.push(`${label}: ${checked.explanation}`);
 	}
 	return {

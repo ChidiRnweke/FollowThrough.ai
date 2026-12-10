@@ -71,8 +71,13 @@
 	const initial = untrack(() => presentation.render(widget.layout, widget.data, rowsOf(sources)));
 	const store = createStateStore(initial.state);
 	let formulaIssues = $state(initial.issues);
+	/** The state the parts were last inspected on: a part whose reads find nothing says so. */
+	let inspected = $state(initial);
 
-	const spec = $derived({ root: widget.layout.root, elements: widget.layout.elements });
+	const view = $derived(
+		presentation.view(widget.layout, inspected, sources.kind === 'rows' ? 'known' : 'unknown')
+	);
+	const spec = $derived({ root: view.layout.root, elements: view.layout.elements });
 
 	// The store is the library's own model, outside Svelte's reactivity: each write bumps this
 	// count, so a read that depends on the store follows it.
@@ -96,10 +101,12 @@
 
 	/** Bring the store to `data` key by key, so mounted controls keep their focus. */
 	const adopt = (data: WidgetData) => {
-		const { state, issues } = presentation.render(widget.layout, data, rowsOf(sources));
+		const rendered = presentation.render(widget.layout, data, rowsOf(sources));
+		const { state, issues } = rendered;
 		const keys = new Set([...Object.keys(store.getSnapshot()), ...Object.keys(state)]);
 		store.update(Object.fromEntries([...keys].map((key) => [`/${key}`, state[key]])));
 		formulaIssues = issues;
+		inspected = rendered;
 		observed = data;
 	};
 
@@ -107,8 +114,10 @@
 	const recompute = () => {
 		const data = currentData();
 		if (!data.success) return;
-		const { state, issues } = presentation.render(widget.layout, data.data, rowsOf(sources));
+		const rendered = presentation.render(widget.layout, data.data, rowsOf(sources));
+		const { state, issues } = rendered;
 		formulaIssues = issues;
+		inspected = rendered;
 		for (const root of ['sources', 'derived'] as const)
 			if (JSON.stringify(store.get(`/${root}`)) !== JSON.stringify(state[root]))
 				store.set(`/${root}`, state[root]);
@@ -227,6 +236,12 @@
 			<p role="status" class="text-label text-muted-foreground">
 				This widget shows workspace data, which is not loaded here.
 			</p>
+		{/if}
+		{#if view.problems.length > 0}
+			<WidgetProblem
+				title="Part of this widget reads nothing it can show."
+				reasons={view.problems}
+			/>
 		{/if}
 		{#if formulaIssues.length > 0}
 			<WidgetProblem

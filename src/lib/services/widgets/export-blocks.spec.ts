@@ -35,6 +35,26 @@ describe('widget export', () => {
 			{ kind: 'paragraph', text: 'Launch: Blocked · [Needs attention]', muted: false }
 		]);
 	});
+	// A guide put each topic's purpose here; the screen shows it, so a printed page must too.
+	it('writes a card description under its title', () => {
+		const card = widgetBuilder({
+			layout: {
+				root: 'card',
+				elements: {
+					card: {
+						type: 'Card',
+						props: { title: 'Returns', description: { $state: '/purpose' } },
+						children: []
+					}
+				}
+			},
+			data: { purpose: 'Take a bike back within 30 days.' }
+		});
+		expect(exported(card).blocks).toEqual([
+			{ kind: 'heading', text: 'Returns', level: 3 },
+			{ kind: 'paragraph', text: 'Take a bike back within 30 days.', muted: true }
+		]);
+	});
 	it('writes a table from its rows under its column labels', () => {
 		const table = exported(
 			widgetBuilder({
@@ -174,7 +194,8 @@ describe('widget export', () => {
 	it('prints a row of inputs with their labels, and a slider with its suffix', () => {
 		const { layout, data } = widgetTemplates.savings;
 		const blocks = widgetExporting.prepare(widgetBuilder({ layout, data }), data).blocks;
-		expect(blocks.slice(1, 4)).toEqual([
+		// After the card's heading and its description.
+		expect(blocks.slice(2, 5)).toEqual([
 			{ kind: 'paragraph', text: 'Starting amount: 10000 · Monthly deposit: 250', muted: false },
 			{ kind: 'field', label: 'Yearly interest', value: '5%' },
 			{ kind: 'field', label: 'Years', value: '20' }

@@ -352,10 +352,21 @@ describe('changes from edited content', () => {
 });
 
 describe('formulas in a layout', () => {
+	// The checklist's own formula stays: its add button reads it, and a layout without it reads
+	// nothing there, which write-time inspection refuses.
 	const addDerived = (derived: Record<string, string>) =>
 		widgetEditing.applyWidgetChange(
 			widgetBuilder(),
-			{ kind: 'layout', patch: [{ op: 'add', path: '/derived', value: derived }] },
+			{
+				kind: 'layout',
+				patch: [
+					{
+						op: 'add',
+						path: '/derived',
+						value: { ...widgetBuilder().layout.derived, ...derived }
+					}
+				]
+			},
 			widgetCatalog,
 			later
 		);

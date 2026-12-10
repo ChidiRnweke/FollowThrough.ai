@@ -20,7 +20,7 @@ import { multiTurnCorrectnessCases } from '../cases/multi-turn-correctness';
 import { inlineSuggestionCases } from '../cases/inline-suggestion';
 import { timeAwarenessCases, parallelExecutionCases } from '../cases/time-awareness';
 import { completionRegressionCases } from '../cases/completion';
-import { widgetCases } from '../cases/widgets';
+import { widgetAuthoringCandidateCases, widgetAuthoringCases, widgetCases } from '../cases/widgets';
 
 export const EVAL_SECTIONS = {
 	'tool-retrieval': [...toolRetrievalCases, ...toolSetRetrievalCases],
@@ -44,7 +44,9 @@ export const EVAL_SECTIONS = {
 	'intent-interpretation': intentInterpretationCases,
 	'multi-turn-correctness': multiTurnCorrectnessCases,
 	completion: completionRegressionCases,
-	widgets: widgetCases
+	widgets: widgetCases,
+	'widget-authoring': widgetAuthoringCases,
+	'widget-authoring-candidates': widgetAuthoringCandidateCases
 } satisfies Record<string, readonly EvalCase[]>;
 
 export type EvalSection = keyof typeof EVAL_SECTIONS;
@@ -76,7 +78,11 @@ export const EVAL_SECTION_QUESTIONS: Record<EvalSection, string> = {
 	'intent-interpretation': 'Does the agent read ambiguous requests the way a person means them?',
 	'multi-turn-correctness': 'Does the agent stay correct across several turns?',
 	completion: 'Production regression canaries: does the agent finish the task?',
-	widgets: 'Do the widgets the agent builds work when used?'
+	widgets: 'Do the widgets the agent builds work when used?',
+	'widget-authoring':
+		'Do guides the agent builds over a note show each record, and do edits keep them working?',
+	'widget-authoring-candidates':
+		'Do harder guide edits, every row changed or keys that are numbers, keep each record showing?'
 };
 
 export const ALL_EVAL_CASES: readonly EvalCase[] = Object.values(EVAL_SECTIONS).flat();
@@ -93,10 +99,12 @@ export interface EvalSelection {
 	readonly profile?: string;
 	readonly section?: string;
 	readonly caseId?: string;
+	/** A tag every selected case carries in its splits, such as `tuning` or `held_out`. */
+	readonly split?: string;
 }
 
 export function selectEvalCases(selection: EvalSelection): readonly EvalCase[] {
-	const { profile, section, caseId } = selection;
+	const { profile, section, caseId, split } = selection;
 	if (section && !(section in EVAL_SECTIONS)) {
 		throw new Error(
 			`Unknown EVAL_SECTION "${section}". Expected one of: ${Object.keys(EVAL_SECTIONS).join(', ')}`
@@ -113,9 +121,10 @@ export function selectEvalCases(selection: EvalSelection): readonly EvalCase[] {
 	if (section)
 		selected = selected.filter((item) => EVAL_SECTIONS[section as EvalSection].includes(item));
 	if (caseId) selected = selected.filter((item) => item.id === caseId);
+	if (split) selected = selected.filter((item) => item.splits.includes(split));
 	if (selected.length === 0) {
 		throw new Error(
-			`Eval selection matched zero cases (profile=${profile ?? 'exploratory'}, section=${section ?? '*'}, case=${caseId ?? '*'}).`
+			`Eval selection matched zero cases (profile=${profile ?? 'exploratory'}, section=${section ?? '*'}, case=${caseId ?? '*'}, split=${split ?? '*'}).`
 		);
 	}
 	return selected;

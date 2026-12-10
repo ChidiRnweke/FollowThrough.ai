@@ -15,6 +15,22 @@ const evalResultRecordBaseSchema = z.object({
 	caseId: z.string(),
 	sample: z.number().int().positive(),
 	durationMs: z.number().int().nonnegative(),
+	/**
+	 * The tokens the case's model calls reported and what they cost. Records written before the
+	 * lab metered usage have none.
+	 */
+	usage: z
+		.object({
+			calls: z.number().int().nonnegative(),
+			promptTokens: z.number().int().nonnegative(),
+			completionTokens: z.number().int().nonnegative(),
+			cachedPromptTokens: z.number().int().nonnegative(),
+			cost: z.discriminatedUnion('kind', [
+				z.object({ kind: z.literal('priced'), usd: z.number().nonnegative() }),
+				z.object({ kind: z.literal('unpriced'), reason: z.string() })
+			])
+		})
+		.optional(),
 	completedAt: z.iso.datetime()
 });
 

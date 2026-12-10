@@ -90,5 +90,10 @@ export const ARCHETYPES = {
 	 */
 	widgetEmbed: 'widget_embed',
 	/** Did a requested change to an existing widget land as the right kind of edit, and only that? */
-	widgetEdit: 'widget_edit'
+	widgetEdit: 'widget_edit',
+	/**
+	 * Is the widget free of faults any person would see, whatever was asked: reads that find
+	 * nothing, blank text, title-only cards, empty columns, controls that change nothing else?
+	 */
+	widgetIntegrity: 'widget_integrity'
 } as const;

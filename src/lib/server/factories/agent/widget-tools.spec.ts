@@ -19,6 +19,8 @@ import { InMemoryProjectRepository } from '$lib/testing/projects/fakes/in-memory
 import { testTokenizer } from '$lib/testing/tokenization/fixtures/tokenizer';
 import { InMemoryWidgetRepository } from '$lib/testing/widgets/fakes/in-memory-widget-repository';
 import { testWidgetId, widgetBuilder } from '$lib/testing/widgets/fixtures/widgets';
+import { memberSyntaxGuide, topicGuide } from '$lib/testing/widgets/fixtures/guides';
+import { WidgetSourceService } from '$lib/services/widgets/sources';
 import { capabilityDependencies } from '$lib/testing/workspace/fakes/dependency-builder';
 import { InMemoryTransactionRunner } from '$lib/testing/workspace/fakes/in-memory-transaction';
 import {
@@ -59,6 +61,14 @@ const setup = () => {
 			widgetLister: library,
 			widgetWriter: library,
 			widgetIndexer: index,
+			widgetSources: new WidgetSourceService(),
+			// Reached only for a widget that reads the project's work; unreachable here.
+			todoLister: {
+				list: async () => {
+					throw new Error('The todo store did not answer');
+				}
+			},
+			noteLister: { list: async () => [] },
 			transactionRunner: new InMemoryTransactionRunner([repository])
 		})
 	);
@@ -171,6 +181,110 @@ describe('agent widget tools', () => {
 				})
 				.execute(new AbortController().signal)
 		).rejects.toThrow('Iframe is not in the widget catalog');
+	});
+	// The production guide read `/derived/topic.rows`: saved, and shown blank.
+	it('refuse to create a widget whose reads find nothing, naming the pointer they meant', async () => {
+		const { tool } = setup();
+		await expect(
+			tool('create_widget')
+				.prepare({
+					title: 'Support guide',
+					projectId: testProjectId(),
+					layout: JSON.stringify(memberSyntaxGuide.layout),
+					data: JSON.stringify(memberSyntaxGuide.data)
+				})
+				.execute(new AbortController().signal)
+		).rejects.toThrow(
+			'`/derived/topic.rows` finds nothing; `$state` takes a JSON pointer: `/derived/topic/rows` (at /layout/elements/steps/props/rows)'
+		);
+	});
+	// Seen live: `"children":[]}}},"derived"`, one brace too many, reported only as a position.
+	it('quote the text around a JSON error and say the outer object already closed', async () => {
+		const { tool } = setup();
+		await expect(
+			tool('create_widget')
+				.prepare({
+					title: 'Guide',
+					projectId: testProjectId(),
+					layout:
+						'{"root":"a","elements":{"a":{"type":"Text","props":{"text":"Hi"},"children":[]}}},"derived":{}}',
+					data: '{}'
+				})
+				.execute(new AbortController().signal)
+		).rejects.toThrow(
+			'layout is not valid JSON at character 82: …","props":{"text":"Hi"},"children":[]}}} ⟨here⟩ ,"derived":{}}. The outer object closes before this point: a `}` or `]` too many comes before it.'
+		);
+	});
+	// An agent cannot open the widget it wrote; the result tells it what a person sees.
+	it('say what a created widget shows, element by element', async () => {
+		const { tool } = setup();
+		const output = await tool('create_widget')
+			.prepare({
+				title: 'Support guide',
+				projectId: testProjectId(),
+				layout: JSON.stringify(topicGuide.layout),
+				data: JSON.stringify(topicGuide.data)
+			})
+			.execute(new AbortController().signal);
+		expect(JSON.parse(JSON.stringify(output)).shows).toEqual([
+			'guide (Card): Support guide',
+			'picker (Select): Topic: Returns (1 of 2)',
+			'name (Heading): Returns',
+			'purpose (Text): Take a bike back within 30 days.',
+			'steps (Table): 2 rows; first: Check the order date | Desk'
+		]);
+	});
+	// A stored widget may predate write-time inspection; a data edit still saves, and says why
+	// it shows blanks.
+	it('report the faults of a stored widget after a data edit, which still saves', async () => {
+		const { repository, tool } = setup();
+		repository.widgets = [widgetBuilder({ ...memberSyntaxGuide })];
+		const output = await tool('edit_widget_data')
+			.prepare({
+				widgetId: testWidgetId(),
+				expectedDataRevision: 1,
+				patch: JSON.stringify([{ op: 'replace', path: '/focus', value: 'repairs' }])
+			})
+			.execute(new AbortController().signal);
+		expect(JSON.parse(JSON.stringify(output)).problems).toEqual([
+			'`/derived/topic.purpose` finds nothing; `$state` takes a JSON pointer: `/derived/topic/purpose`',
+			'`/derived/topic.rows` finds nothing; `$state` takes a JSON pointer: `/derived/topic/rows`'
+		]);
+	});
+	// The report is read after the widget is saved. A tool that failed there would tell the agent
+	// to try again, and the retry would make a second widget.
+	it('return the saved widget when what it shows cannot be read, and make no second one', async () => {
+		const { repository, tool } = setup();
+		const output = await tool('create_widget')
+			.prepare({
+				title: 'Dashboard',
+				projectId: testProjectId(),
+				layout: JSON.stringify(widgetTemplates.dashboard.layout),
+				data: JSON.stringify(widgetTemplates.dashboard.data)
+			})
+			.execute(new AbortController().signal);
+		const read = JSON.parse(JSON.stringify(output));
+		expect({
+			saved: repository.widgets.filter((widget) => widget.title === 'Dashboard').length,
+			widgetId: typeof read.widgetId,
+			report: read.report
+		}).toEqual({
+			saved: 1,
+			widgetId: 'string',
+			report:
+				'The widget is saved, but what it shows could not be read: The todo store did not answer. Do not create it again; read it with read_widget.'
+		});
+	});
+	// Reading a widget makes nothing, so its report must not speak of creating one again.
+	it('say on a read that what the widget shows could not be read, and nothing of creating it', async () => {
+		const { repository, tool } = setup();
+		repository.widgets = [widgetBuilder({ ...widgetTemplates.dashboard })];
+		const output = await tool('read_widget')
+			.prepare({ widgetId: testWidgetId() })
+			.execute(new AbortController().signal);
+		expect(JSON.parse(JSON.stringify(output)).report).toBe(
+			'What this widget shows could not be read: The todo store did not answer.'
+		);
 	});
 	it('give the agent the catalog it must write to', async () => {
 		const { tool } = setup();

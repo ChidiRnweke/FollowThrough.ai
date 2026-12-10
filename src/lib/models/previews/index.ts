@@ -1,3 +1,4 @@
+import type { WidgetReport } from '$lib/models/widgets';
 import type { DiagramId, DiagramKind } from '$lib/models/diagrams';
 import type { NoteId } from '$lib/models/notes';
 import type { WidgetId } from '$lib/models/widgets';
@@ -84,7 +85,7 @@ export type NotePreviewEntry =
 			readonly kind: 'widget';
 			readonly widgetId: WidgetId;
 			readonly outcome:
-				| { readonly kind: 'resolved'; readonly title: string }
+				| { readonly kind: 'resolved'; readonly title: string; readonly report: WidgetReport }
 				| { readonly kind: 'trashed' }
 				| { readonly kind: 'unavailable' };
 	  }

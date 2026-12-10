@@ -649,7 +649,35 @@ const resolveWidgetState = (
 	const derived = Object.fromEntries(
 		[...formulas.keys()].map((name) => [name, evaluation.derived(name)])
 	);
-	return { state: { ...data, sources, derived }, issues: evaluation.issues };
+	return {
+		state: { ...data, sources, derived },
+		issues: evaluation.issues,
+		sourceDerived: sourceDerived(layout)
+	};
+};
+
+/** The derived names that read `/sources`, directly or through other derived values. */
+const sourceDerived = (layout: WidgetLayout): readonly string[] => {
+	const reads = new Map(
+		Object.entries(layout.derived ?? {}).map(([name, source]) => {
+			const parsed = parseFormula(source);
+			return [name, parsed.kind === 'parsed' ? parsed.references : []] as const;
+		})
+	);
+	const found = new Set(
+		[...reads]
+			.filter(([, pointers]) => rootReads('sources', pointers).length > 0)
+			.map(([name]) => name)
+	);
+	for (let grew = true; grew;) {
+		grew = false;
+		for (const [name, pointers] of reads)
+			if (!found.has(name) && rootReads('derived', pointers).some((read) => found.has(read))) {
+				found.add(name);
+				grew = true;
+			}
+	}
+	return [...found];
 };
 
 /** The names a formula reads under one computed root. `@/derived/total/0` reads `total`. */

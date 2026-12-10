@@ -6,10 +6,13 @@ import type {
 	WidgetData,
 	WidgetElement,
 	WidgetExportBlock,
+	WidgetFinding,
 	WidgetSourceRows
 } from '$lib/models/widgets';
 import { WidgetEvaluationService } from '$lib/services/widgets/edits';
 const widgetEvaluation = new WidgetEvaluationService();
+import { WidgetInspectionService } from '$lib/services/widgets/inspection';
+const widgetInspection = new WidgetInspectionService();
 
 export type JsonObject = { readonly [key: string]: JsonValue };
 
@@ -184,6 +187,35 @@ const withRowLabels = (lines: readonly ReadoutLine[]): readonly ReadoutLine[] =>
 			? { label: before.label, text: line.text }
 			: line;
 	});
+
+/**
+ * The faults of a widget on `data` that a person would see, every control moved: exactly the
+ * `problems` the agent tools report (`server/controllers/widgets/report.ts`). The evals grade
+ * first paint strictly, so a value that is nothing right now fails a case here though it refuses
+ * no write.
+ */
+export const widgetIntegrity = (
+	widget: Widget,
+	data: WidgetData,
+	sources: WidgetSourceRows
+): readonly WidgetFinding[] => {
+	const { layout } = widget;
+	const state = widgetEvaluation.resolve(layout, data, sources);
+	return widgetInspection
+		.shows({
+			layout,
+			state,
+			moved: widgetInspection.controlProbes(layout, data).map((probe) => ({
+				probe,
+				states: probe.moved.map((moved) => widgetEvaluation.resolve(layout, moved, sources).state)
+			}))
+		})
+		.findings.map(({ finding }) => finding);
+};
+
+/** A finding in the words the agent tools use. */
+export const describeFinding = (finding: WidgetFinding): string =>
+	widgetInspection.describe(finding);
 
 /** Every number written in `text`: "129,885", "€1,319.59", "5%", "7 of 14". */
 export const numbersIn = (text: string): readonly number[] =>

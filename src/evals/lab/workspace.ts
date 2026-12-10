@@ -32,6 +32,11 @@ export interface SeedNote {
 	/** Plain text body; indexed for `search` exactly as a saved note would be. */
 	readonly body: string;
 	/**
+	 * How the body is read: blank-line separated paragraphs (the default), or Markdown with
+	 * headings and lists, read by the codec `save_note` uses.
+	 */
+	readonly bodyFormat?: 'paragraphs' | 'markdown';
+	/**
 	 * Backdates the note's `created_at` (and its search chunks' `source_created_at`)
 	 * after seeding, so cases can split artifacts by age. Note creation still goes
 	 * through the real controllers — only the timestamp is adjusted afterwards.
@@ -179,6 +184,22 @@ export async function seedWorkspace(lab: Lab, fixture: WorkspaceFixture): Promis
 				widgetIds.set(draft.title, widget.id);
 				embedded.push(widget.id);
 			}
+			const read =
+				seedNote.bodyFormat === 'markdown'
+					? noteMarkdown.read(seedNote.body)
+					: {
+							plainText: seedNote.body,
+							document: {
+								type: 'doc' as const,
+								content: seedNote.body
+									.split('\n\n')
+									.filter((paragraph) => paragraph.trim().length > 0)
+									.map((paragraph): ProseMirrorNode => ({
+										type: 'paragraph',
+										content: [{ type: 'text', text: paragraph }]
+									}))
+							}
+						};
 			// Saving is what indexes the body; creation only establishes the title.
 			await lab
 				.forActor(actor)
@@ -186,17 +207,11 @@ export async function seedWorkspace(lab: Lab, fixture: WorkspaceFixture): Promis
 				.save({
 					note: {
 						...note,
-						plainText: seedNote.body,
+						plainText: read.plainText,
 						document: {
-							type: 'doc',
+							...read.document,
 							content: [
-								...seedNote.body
-									.split('\n\n')
-									.filter((paragraph) => paragraph.trim().length > 0)
-									.map((paragraph): ProseMirrorNode => ({
-										type: 'paragraph',
-										content: [{ type: 'text', text: paragraph }]
-									})),
+								...(read.document.content ?? []),
 								...embedded.map((widgetId): ProseMirrorNode => ({
 									type: 'widgetNode',
 									attrs: { widgetId }

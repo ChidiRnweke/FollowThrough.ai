@@ -2,6 +2,7 @@ import type { WidgetCatalogReader, WidgetCatalogDescription } from '$lib/models/
 import { validateSpec } from '@json-render/core';
 import { z } from 'zod';
 import {
+	widgetComputedRoots,
 	widgetDataSchema,
 	widgetLayoutSchema,
 	type WidgetCandidate,
@@ -52,8 +53,23 @@ export class CatalogWidgetCandidateReader implements WidgetCandidateReader, Widg
 			return { kind: 'invalid', issues: zodIssues('/layout', parsedLayout.error) };
 		const data = parsedData.data;
 		const layout = parsedLayout.data;
+		// A repeat over a formula's list or a source has no value in the data, which is all this
+		// check sees; write-time inspection reads it from the worked-out state instead.
+		const computed = (key: string | undefined) => {
+			const statePath = key === undefined ? undefined : layout.elements[key]?.repeat?.statePath;
+			return (
+				statePath !== undefined &&
+				widgetComputedRoots.some(
+					(root) => statePath === `/${root}` || statePath.startsWith(`/${root}/`)
+				)
+			);
+		};
 		const structure = validateSpec({ ...layout, state: data }, { checkOrphans: true })
-			.issues.filter((issue) => issue.severity === 'error')
+			.issues.filter(
+				(issue) =>
+					issue.severity === 'error' &&
+					!(issue.code === 'repeat_state_mismatch' && computed(issue.elementKey))
+			)
 			.map((issue) => ({
 				path: issue.elementKey ? `/layout/elements/${issue.elementKey}` : '/layout',
 				message: issue.message

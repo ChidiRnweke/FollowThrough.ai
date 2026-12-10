@@ -28,6 +28,7 @@ import { DEFAULT_EMBEDDING_MODEL } from '$lib/models/knowledge-search/embeddings
 import type { Database } from '$lib/server/db';
 import { InMemoryAttachmentStorage, StubModelCatalog } from './fakes';
 import { createPGliteDatabase } from './pglite-database';
+import { meterAgentUsage } from './usage';
 
 const CACHE_PATH = fileURLToPath(new URL('../fixtures/auxiliary-cache.json', import.meta.url));
 
@@ -67,6 +68,8 @@ export interface LabOptions {
  */
 export async function createLab(options: LabOptions = {}): Promise<Lab> {
 	loadDotenv({ quiet: true });
+	// Each case records the tokens its model calls reported (`lab/usage.ts`).
+	meterAgentUsage();
 	const openRouterApiKey = process.env.OPENROUTER_API_KEY;
 	if (!openRouterApiKey)
 		throw new Error('OPENROUTER_API_KEY is required to run evals against a real model.');

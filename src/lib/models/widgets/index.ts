@@ -1379,7 +1379,171 @@ export interface WidgetContent {
 export interface WidgetState {
 	readonly state: WidgetData;
 	readonly issues: readonly WidgetIssue[];
+	/**
+	 * The derived values that read the workspace sources, directly or through another formula.
+	 * Where the sources' rows are not known, as when a layout is written, what they show is not
+	 * known either.
+	 */
+	readonly sourceDerived: readonly string[];
 }
+
+/**
+ * What a read that shows nothing ran into: no value at the path, or a `null` part way along it,
+ * such as `/derived/topic` when the formula that picks the topic matched no record.
+ */
+export type WidgetReadFound =
+	{ readonly kind: 'nothing' } | { readonly kind: 'null'; readonly at: string };
+
+/**
+ * What a person would see wrong in a widget, whatever it was built for (ADR 0043). `element` is
+ * the layout key, `at` the prop (or `repeat` and `visible`) that reads.
+ *
+ * Two classes, which the inspection service acts on differently. A structural fault is one the
+ * layout can never show, whatever its data: `member-syntax`, `undeclared-root`, `unwritable`,
+ * `unclosed-template` and `cycle`. Every other kind describes a value that is nothing, empty or unused right
+ * now, which can be right, and is reported with what the widget shows.
+ */
+export type WidgetFinding =
+	/** A read that shows nothing on the current data: a value not there yet, or a `null`. */
+	| {
+			readonly kind: 'unresolved';
+			readonly element: string;
+			readonly at: string;
+			readonly read: string;
+			readonly found: WidgetReadFound;
+	  }
+	/** A pointer written with the formula language's `.field`, which a pointer reads as a key. */
+	| {
+			readonly kind: 'member-syntax';
+			readonly element: string;
+			readonly at: string;
+			readonly pointer: string;
+			readonly intended: string;
+	  }
+	/** A read of `/derived/<name>` or `/sources/<name>` that the layout does not declare. */
+	| {
+			readonly kind: 'undeclared-root';
+			readonly element: string;
+			readonly at: string;
+			readonly pointer: string;
+			readonly root: 'derived' | 'sources';
+			readonly declared: readonly string[];
+	  }
+	/** A part that holds itself through its children: `loop` runs from it back to it. */
+	| {
+			readonly kind: 'cycle';
+			readonly element: string;
+			readonly loop: readonly string[];
+	  }
+	/** A read of a data key the data lacks and that no input or action in the layout writes. */
+	| {
+			readonly kind: 'unwritable';
+			readonly element: string;
+			readonly at: string;
+			readonly pointer: string;
+			readonly key: string;
+	  }
+	/** A formula that fails on the data. */
+	| { readonly kind: 'formula'; readonly name: string; readonly message: string }
+	/** A choice whose value is none of its options, so it shows no choice. */
+	| {
+			readonly kind: 'off-options';
+			readonly element: string;
+			readonly value: JsonValue;
+			readonly first: string;
+	  }
+	/** A table column, chart series or chart axis whose key no row holds. */
+	| {
+			readonly kind: 'missing-key';
+			readonly element: string;
+			/** A read-only table or chart can never show the column; an editable one is filled in. */
+			readonly table: 'read-only' | 'editable';
+			readonly part: 'column' | 'series' | 'x';
+			readonly key: string;
+			readonly label: string;
+			readonly rowKeys: readonly string[];
+	  }
+	/** A `$template` with a `${` that never closes, which prints the read itself. */
+	| {
+			readonly kind: 'unclosed-template';
+			readonly element: string;
+			readonly at: string;
+			readonly text: string;
+	  }
+	/** Text, a metric or a card body that shows nothing although nothing failed to read. */
+	| {
+			readonly kind: 'blank';
+			readonly element: string;
+			readonly what: 'text' | 'metric' | 'card-body';
+	  }
+	/** A table or chart with no rows on the current data. */
+	| { readonly kind: 'no-rows'; readonly element: string }
+	/** Markdown in plain widget text, which prints its marks as typed. */
+	| {
+			readonly kind: 'markdown';
+			readonly element: string;
+			readonly at: string;
+			readonly text: string;
+	  }
+	/** A choice, slider or number whose every other value leaves the rest of the widget as it was. */
+	| {
+			readonly kind: 'dead-control';
+			readonly element: string;
+			readonly label: string;
+			readonly pointer: string;
+	  };
+
+/** One element as a person sees it on the current data, in brief. */
+export interface WidgetShownElement {
+	readonly element: string;
+	readonly type: string;
+	readonly shows: string;
+}
+
+/**
+ * What a widget shows on its current data: each element a person sees, in order, and the faults
+ * a person would notice that do not refuse a write. A tool returns it so an agent sees its widget
+ * the way a person opens it.
+ */
+export interface WidgetShows {
+	readonly elements: readonly WidgetShownElement[];
+	readonly findings: readonly WidgetReportedFinding[];
+}
+
+/**
+ * What a widget shows, as a tool reports it after a write it cannot undo: the report, or why it
+ * could not be read. The widget is saved either way.
+ */
+export type WidgetReport =
+	| { readonly kind: 'shows'; readonly shows: WidgetShows }
+	| { readonly kind: 'failure'; readonly reason: string };
+
+/** A finding with the words that tell an author what to do about it. */
+export interface WidgetReportedFinding {
+	readonly finding: WidgetFinding;
+	readonly says: string;
+}
+
+/**
+ * A control moved to each of its other values, for the dead-control check. The caller works out
+ * each moved data's state with the formula rule and hands them back.
+ */
+export interface WidgetControlProbe {
+	readonly element: string;
+	readonly label: string;
+	readonly pointer: string;
+	readonly moved: readonly WidgetData[];
+}
+
+/**
+ * The element type the view puts in place of a part whose reads find nothing, so the part states
+ * what failed instead of showing blank (ADR 0043). It is not a catalog component: no layout is
+ * saved with it, and the renderer's fallback draws it as the widget's problem state.
+ */
+export const WIDGET_PROBLEM_TYPE = '__problem';
+
+/** Whether the rows of the widget's workspace sources are known where it is inspected. */
+export type WidgetSourcesKnown = 'known' | 'unknown';
 
 /** A patch result before the write-input boundary has validated its shape. */
 export type WidgetCandidate = Omit<Widget, 'layout' | 'data'> & {

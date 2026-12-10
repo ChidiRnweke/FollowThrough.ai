@@ -4,6 +4,13 @@ import {
 } from '$lib/controllers/widgets/presentation';
 import { WidgetEvaluationService } from '$lib/services/widgets/edits';
 import { WidgetPatchService } from '$lib/services/widgets/patches';
+import { WidgetActionService } from '$lib/services/widgets/actions';
+import { WidgetInspectionService } from '$lib/services/widgets/inspection';
 
 export const createWidgetPresentationController = (): WidgetPresentationController =>
-	new WidgetPresentation(new WidgetEvaluationService(), new WidgetPatchService());
+	new WidgetPresentation(
+		new WidgetEvaluationService(),
+		new WidgetPatchService(),
+		new WidgetActionService(),
+		new WidgetInspectionService()
+	);
