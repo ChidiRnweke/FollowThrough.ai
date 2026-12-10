@@ -38,6 +38,8 @@ const setup = async (suffix: string) => {
 			...agentToolResultsFixture(),
 			catalogReader: widgets.catalogReader,
 			widgetEditingRules: widgets.widgetEditingRules,
+			widgetEvaluation: widgets.widgetEvaluation,
+			widgetInspection: widgets.widgetInspection,
 			widgetPatches: widgets.widgetPatches,
 			widgetCandidateReader: widgets.widgetCandidateReader,
 			lifecycle: widgets.lifecycle,
@@ -160,7 +162,16 @@ describe('guarded widget mutations', () => {
 				command: {
 					kind: 'editWidget',
 					widgetId: id,
-					change: { kind: 'layout', patch: [{ op: 'add', path: '/derived', value: derived }] }
+					// Added beside the checklist's own formula, which its add button reads: a layout
+					// without it reads nothing there, and write-time inspection refuses that.
+					change: {
+						kind: 'layout',
+						patch: Object.entries(derived).map(([name, formula]) => ({
+							op: 'add' as const,
+							path: `/derived/${name}`,
+							value: formula
+						}))
+					}
 				}
 			});
 		const circular = await formulas({ a: '@/derived/b', b: '@/derived/a' });
