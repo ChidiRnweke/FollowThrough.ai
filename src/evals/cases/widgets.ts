@@ -9,8 +9,7 @@ import { keepTranscript } from '../lab/transcripts';
 import { runMcpHost, type McpHostRun } from '../lab/mcp-host';
 import { findCall, scoreToolCalling } from '../assertions/tool-calls';
 import { runWidgetProbe, type ProbeStep } from '../assertions/widget/probe';
-import { describeFinding } from '../assertions/widget/integrity';
-import { widgetIntegrity } from '../assertions/widget/readout';
+import { describeFinding, widgetIntegrity } from '../assertions/widget/readout';
 import { WidgetSourceService } from '$lib/services/widgets/sources';
 import {
 	embedVerdict,

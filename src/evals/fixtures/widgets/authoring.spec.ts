@@ -159,7 +159,7 @@ describe.each(
 			data: { ...edit.after.data, focus: edit.seeded.data.focus ?? null }
 		});
 		expect(
-			widgetIntegrity(stale, stale.data, {}).filter((finding) => finding.kind === 'blank')
+			widgetIntegrity(stale, stale.data, {}).filter((finding) => finding.kind === 'off-options')
 		).toContainEqual(expect.objectContaining({ element: 'picker' }));
 	});
 });
@@ -184,14 +184,21 @@ describe('authoring edits', () => {
 /** The first finding of a probe: the step at which a person would notice the fault. */
 const firstFinding = (draft: WidgetDraft, steps: readonly ProbeStep[]) => findings(draft, steps)[0];
 
-describe('the guide probe on guides the write path accepts and a person sees broken', () => {
+describe('the guide probe on guides a person sees broken', () => {
+	// Stored before write-time inspection (ADR 0043), which now refuses them; the probe must
+	// still fail them, because stored widgets keep them.
 	it.each([
 		['the production defect', memberSyntaxGuide],
+		['years kept as numbers', numericKeyGuide]
+	])('refuses the guide with %s at write time', (_name, draft) => {
+		expect(saved(draft)).toBe('invalid');
+	});
+
+	it.each([
 		['a choice that drives nothing', fixedTopicGuide],
 		['a record removed under a kept option', staleOptionGuide],
 		['every topic at once', everyTopicGuide],
 		['every topic copied into the layout', literalTopicsGuide],
-		['years kept as numbers', numericKeyGuide],
 		['options translated away from the note', translatedOptionsGuide]
 	])('saves the guide with %s', (_name, draft) => {
 		expect(saved(draft)).toBe('applied');

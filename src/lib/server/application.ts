@@ -704,6 +704,8 @@ export function createApplication(
 			projectLister: projects.catalog,
 			catalogReader: widgets.catalogReader,
 			widgetEditingRules: widgets.widgetEditingRules,
+			widgetEvaluation: widgets.widgetEvaluation,
+			widgetInspection: widgets.widgetInspection,
 			widgetPatches: widgets.widgetPatches,
 			widgetCandidateReader: widgets.widgetCandidateReader,
 			lifecycle: widgets.lifecycle,

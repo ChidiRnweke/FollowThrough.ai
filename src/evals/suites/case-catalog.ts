@@ -77,7 +77,9 @@ export const EVAL_SECTION_QUESTIONS: Record<EvalSection, string> = {
 	'intent-interpretation': 'Does the agent read ambiguous requests the way a person means them?',
 	'multi-turn-correctness': 'Does the agent stay correct across several turns?',
 	completion: 'Production regression canaries: does the agent finish the task?',
-	widgets: 'Do the widgets the agent builds work when used?'
+	widgets: 'Do the widgets the agent builds work when used?',
+	'widget-authoring':
+		'Do guides the agent builds over a note show each record, and do edits keep them working?'
 };
 
 export const ALL_EVAL_CASES: readonly EvalCase[] = Object.values(EVAL_SECTIONS).flat();

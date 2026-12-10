@@ -15,7 +15,8 @@ import type {
 	WidgetEdit
 } from '$lib/models/widgets';
 import type { IWidgetCatalogService } from '$lib/services/widgets/catalog-prompt';
-import type { IWidgetEditingService } from '$lib/services/widgets/edits';
+import type { IWidgetEditingService, IWidgetEvaluationService } from '$lib/services/widgets/edits';
+import type { IWidgetInspectionService } from '$lib/services/widgets/inspection';
 import type { IWidgetPatchService } from '$lib/services/widgets/patches';
 import type { IWidgetSearchService } from '$lib/services/widgets/search-text';
 import type { IWidgetLifecycleService } from '$lib/services/widgets/trash';
@@ -79,6 +80,10 @@ export interface WidgetsDependencies {
 
 	catalogReader: WidgetCatalogReader;
 	widgetEditingRules: IWidgetEditingService;
+	/** Works out a widget's formulas, for inspection and for what it shows. */
+	widgetEvaluation: IWidgetEvaluationService;
+	/** Finds the faults a person would see; some refuse a layout write (ADR 0043). */
+	widgetInspection: IWidgetInspectionService;
 	widgetPatches: IWidgetPatchService;
 	widgetCandidateReader: WidgetCandidateReader;
 	lifecycle: IWidgetLifecycleService;
@@ -283,7 +288,29 @@ export class Widgets implements WidgetsController {
 		catalog: WidgetCatalog
 	): WidgetEditResult {
 		const widget = this.dependencies.widgetEditingRules.create(draft, creation, catalog.version);
-		return this.validate(widget, catalog);
+		return this.inspected(this.validate(widget, catalog));
+	}
+
+	/**
+	 * A layout write is refused when the widget it leaves has a fault a person would see; a data
+	 * write is not, so a person can always save a tick in a stored widget (ADR 0043). The same
+	 * rule runs in the browser's `WidgetEdits`, so the optimistic result and the saved one agree.
+	 */
+	private inspected(result: WidgetEditResult): WidgetEditResult {
+		if (result.kind !== 'applied') return result;
+		const { layout, data } = result.widget;
+		const unknownRows = Object.fromEntries(
+			Object.keys(layout.sources ?? {}).map((name) => [name, []])
+		);
+		const inspection = this.dependencies.widgetInspection;
+		const issues = inspection.rejections(
+			inspection.findings(
+				layout,
+				this.dependencies.widgetEvaluation.resolve(layout, data, unknownRows),
+				'unknown'
+			)
+		);
+		return issues.length > 0 ? { kind: 'invalid', issues } : result;
 	}
 
 	private applyWidgetChange(
@@ -315,7 +342,8 @@ export class Widgets implements WidgetsController {
 		if (proposal.kind === 'invalid') return proposal;
 		// Renaming has never revalidated an unchanged stored layout or data.
 		if (proposal.change === 'rename') return { kind: 'applied', widget: proposal.widget };
-		return this.validate(proposal.widget, catalog);
+		const validated = this.validate(proposal.widget, catalog);
+		return proposal.change === 'layout' ? this.inspected(validated) : validated;
 	}
 
 	private applyWidgetEdit(

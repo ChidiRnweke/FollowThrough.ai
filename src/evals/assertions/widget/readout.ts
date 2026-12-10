@@ -6,18 +6,13 @@ import type {
 	WidgetData,
 	WidgetElement,
 	WidgetExportBlock,
+	WidgetFinding,
 	WidgetSourceRows
 } from '$lib/models/widgets';
 import { WidgetEvaluationService } from '$lib/services/widgets/edits';
 const widgetEvaluation = new WidgetEvaluationService();
-import {
-	blankOnFirstPaint,
-	deadControls,
-	rawMarkup,
-	unresolvedReads,
-	type IntegrityFinding,
-	type WidgetRender
-} from './integrity';
+import { WidgetInspectionService } from '$lib/services/widgets/inspection';
+const widgetInspection = new WidgetInspectionService();
 
 export type JsonObject = { readonly [key: string]: JsonValue };
 
@@ -207,24 +202,33 @@ const withRowLabels = (lines: readonly ReadoutLine[]): readonly ReadoutLine[] =>
 	});
 
 /**
- * The generic faults of a widget on `data`: reads that find nothing, blanks, and controls that
- * move nothing. Formula failures are not repeated here; the readout's `problems` carry them.
+ * The faults of a widget on `data` that a person would see, from the inspection the write path,
+ * the view and the agent tools use (`services/widgets/inspection.ts`), every control moved. A
+ * table with no rows is left out: "no overdue todos" is a true answer, and whether rows were
+ * supplied is the scenario's to say.
  */
 export const widgetIntegrity = (
 	widget: Widget,
 	data: WidgetData,
 	sources: WidgetSourceRows
-): readonly IntegrityFinding[] => {
-	const { state } = widgetEvaluation.resolve(widget.layout, data, sources);
-	const render: WidgetRender = (layout, next) =>
-		JSON.stringify(widgetReadout({ ...widget, layout }, next, sources).lines);
-	return [
-		...unresolvedReads(widget.layout, state),
-		...blankOnFirstPaint(widget.layout, state),
-		...rawMarkup(widget.layout, state),
-		...deadControls(widget.layout, data, render)
-	];
+): readonly WidgetFinding[] => {
+	const { layout } = widget;
+	const state = widgetEvaluation.resolve(layout, data, sources);
+	return widgetInspection
+		.shows({
+			layout,
+			state,
+			moved: widgetInspection.controlProbes(layout, data).map((probe) => ({
+				probe,
+				states: probe.moved.map((moved) => widgetEvaluation.resolve(layout, moved, sources).state)
+			}))
+		})
+		.findings.filter((finding) => finding.kind !== 'no-rows');
 };
+
+/** A finding in the words the agent tools use. */
+export const describeFinding = (finding: WidgetFinding): string =>
+	widgetInspection.describe(finding);
 
 /** Every number written in `text`: "129,885", "€1,319.59", "5%", "7 of 14". */
 export const numbersIn = (text: string): readonly number[] =>

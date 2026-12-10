@@ -19,6 +19,7 @@ import { InMemoryProjectRepository } from '$lib/testing/projects/fakes/in-memory
 import { testTokenizer } from '$lib/testing/tokenization/fixtures/tokenizer';
 import { InMemoryWidgetRepository } from '$lib/testing/widgets/fakes/in-memory-widget-repository';
 import { testWidgetId, widgetBuilder } from '$lib/testing/widgets/fixtures/widgets';
+import { memberSyntaxGuide } from '$lib/testing/widgets/fixtures/guides';
 import { capabilityDependencies } from '$lib/testing/workspace/fakes/dependency-builder';
 import { InMemoryTransactionRunner } from '$lib/testing/workspace/fakes/in-memory-transaction';
 import {
@@ -171,6 +172,22 @@ describe('agent widget tools', () => {
 				})
 				.execute(new AbortController().signal)
 		).rejects.toThrow('Iframe is not in the widget catalog');
+	});
+	// The production guide read `/derived/topic.rows`: saved, and shown blank.
+	it('refuse to create a widget whose reads find nothing, naming the pointer they meant', async () => {
+		const { tool } = setup();
+		await expect(
+			tool('create_widget')
+				.prepare({
+					title: 'Support guide',
+					projectId: testProjectId(),
+					layout: JSON.stringify(memberSyntaxGuide.layout),
+					data: JSON.stringify(memberSyntaxGuide.data)
+				})
+				.execute(new AbortController().signal)
+		).rejects.toThrow(
+			'/layout/elements/steps/props/rows: `/derived/topic.rows` finds nothing; `$state` takes a JSON pointer: `/derived/topic/rows`'
+		);
 	});
 	it('give the agent the catalog it must write to', async () => {
 		const { tool } = setup();
