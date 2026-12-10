@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.12.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.11.0...v6.12.0) (2026-12-10)
+
+
+### Features
+
+* **widgets:** set embedded widgets into notes as framed objects ([#538](https://github.com/ChidiRnweke/FollowThrough.ai/issues/538)) ([fbddf9e](https://github.com/ChidiRnweke/FollowThrough.ai/commit/fbddf9e2add129084f1cc80b08d303a5633f6a15))
+
+
+### Bug Fixes
+
+* **build:** copy dependency patches into the image build ([#541](https://github.com/ChidiRnweke/FollowThrough.ai/issues/541)) ([de9c7fe](https://github.com/ChidiRnweke/FollowThrough.ai/commit/de9c7fea029895f6c41772c6fa73ccc0dc248f22))
+
 ## [6.11.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.10.1...v6.11.0) (2026-12-10)
 
 
