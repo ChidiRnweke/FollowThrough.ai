@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.13.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.12.1...v6.13.0) (2026-12-10)
+
+
+### Features
+
+* **widgets:** refuse widget layouts that show nothing and report what a widget shows ([#543](https://github.com/ChidiRnweke/FollowThrough.ai/issues/543)) ([14f6726](https://github.com/ChidiRnweke/FollowThrough.ai/commit/14f6726afab7ef2ae80301edfbe954c98b452895))
+
 ## [6.12.1](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.12.0...v6.12.1) (2026-12-10)
 
 
