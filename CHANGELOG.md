@@ -1,5 +1,18 @@
 # Changelog
 
+## [6.11.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.10.1...v6.11.0) (2026-12-10)
+
+
+### Features
+
+* **agent:** make gpt-6 luna the default chat model ([#539](https://github.com/ChidiRnweke/FollowThrough.ai/issues/539)) ([8db1dbb](https://github.com/ChidiRnweke/FollowThrough.ai/commit/8db1dbb1fbca99f8b8a1c8e7ece31b1848f660da))
+
+
+### Bug Fixes
+
+* **evals:** record each eval section in its own phoenix dataset ([#535](https://github.com/ChidiRnweke/FollowThrough.ai/issues/535)) ([5245dff](https://github.com/ChidiRnweke/FollowThrough.ai/commit/5245dff4536f91467487376b3380d1024eecba56))
+* **telemetry:** root each phoenix unit in its own trace and price its model calls ([#537](https://github.com/ChidiRnweke/FollowThrough.ai/issues/537)) ([2617159](https://github.com/ChidiRnweke/FollowThrough.ai/commit/2617159f35e166d0ba7f2fd3af6809a8c0b58cbb))
+
 ## [6.10.1](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.10.0...v6.10.1) (2026-12-10)
 
 
