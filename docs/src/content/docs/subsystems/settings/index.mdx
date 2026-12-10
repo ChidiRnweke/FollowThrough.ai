@@ -47,7 +47,8 @@ Validation happens once, in the controller:
 
 When a run needs a value, resolution layers conversation override over user preference over environment:
 
-- Chat and vision model: conversation override → user preference → `OPENROUTER_DEFAULT_MODEL` (default `openai/gpt-5.6`): `resolveAgentModel` / `resolveVisionModel` in `preferences.ts:154`–`172`.
+- Chat model: conversation override → user preference → `OPENROUTER_DEFAULT_MODEL` (default `openai/gpt-6-luna`): `resolveAgentModel` in `src/lib/services/agent/model-selection.ts`.
+- Vision model: conversation override → user preference → `OPENROUTER_ATTACHMENT_VISION_MODEL` → `OPENROUTER_DEFAULT_MODEL` (`resolveVisionModel`; the deployment value is chosen in `src/lib/server/application.ts`). A run uses it only when the chat model cannot read images; a chat model with image input, such as the default, reads them itself (`freezeImageReader` in `src/lib/server/services/agent/runs/images.ts`).
 - Turn limit: user preference → `DEFAULT_AGENT_MAX_TURNS`.
 - Web search: the user's engine and caps layer over the environment's `OPENROUTER_WEB_SEARCH_*` options, so a user who sets only a result cap still gets the deployment's engine (`resolveWebSearchOptions`, `preferences.ts:185`). With nothing set anywhere, chat searches fall back to `CHAT_WEB_SEARCH_DEFAULTS`.
 - Inline completion walks a longer chain: the user's inline model → `OPENROUTER_INLINE_COMPLETION_MODEL` → `OPENROUTER_INLINE_MODEL` → `DEFAULT_GENERATION_MODEL` (`src/lib/server/services/inline-suggestions/inline-completion.ts:217`–`221`).
