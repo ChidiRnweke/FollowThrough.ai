@@ -48,13 +48,16 @@ const views = () => {
 };
 
 const literal = (text: string) => ({ text, regex: false, caseSensitive: false });
+const hitsOf = (result: ReturnType<ReturnType<typeof views>['findWidgets']>) =>
+	result.kind === 'hits' ? result.hits : [];
 
 describe('finding widgets on this device', () => {
 	it('names the project of each same-named widget', () => {
 		expect(
-			views()
-				.findWidgets(literal('checklist'))
-				.map((hit) => [hit.widget.id, hit.projectName])
+			hitsOf(views().findWidgets(literal('checklist'))).map((hit) => [
+				hit.widget.id,
+				hit.projectName
+			])
 		).toEqual([
 			[testWidgetId(1), 'Household finances'],
 			[testWidgetId(2), 'Acme rebrand']
@@ -62,9 +65,7 @@ describe('finding widgets on this device', () => {
 	});
 	it('finds a widget by what it shows and says which line matched', () => {
 		expect(
-			views()
-				.findWidgets(literal('at risk'))
-				.map((hit) => [hit.widget.title, hit.match])
+			hitsOf(views().findWidgets(literal('at risk'))).map((hit) => [hit.widget.title, hit.match])
 		).toEqual([['Launch status', { kind: 'content', line: 'At risk' }]]);
 	});
 	it('searches a project gallery by content as well as by name', () => {
@@ -73,5 +74,17 @@ describe('finding widgets on this device', () => {
 				.widgets(household.id, 'second step')
 				.map((widget) => widget.id)
 		).toEqual([testWidgetId(1)]);
+	});
+	it('reads a regular expression as note search does, escapes and all', () => {
+		expect(
+			hitsOf(views().findWidgets({ text: 'second\\ step', regex: true, caseSensitive: false })).map(
+				(hit) => hit.widget.id
+			)
+		).toEqual([testWidgetId(1), testWidgetId(2)]);
+	});
+	it('reports a pattern that does not compile instead of finding nothing', () => {
+		expect(views().findWidgets({ text: 'step(', regex: true, caseSensitive: false }).kind).toBe(
+			'failure'
+		);
 	});
 });

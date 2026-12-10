@@ -1645,6 +1645,11 @@ export interface WidgetSearchHit extends WidgetEntry {
 	readonly match: Extract<WidgetSearchMatch, { kind: 'name' | 'content' }>;
 }
 
+/** What a search of the widgets found, or why the pattern could not be searched. */
+export type WidgetSearchResult =
+	| { readonly kind: 'hits'; readonly hits: readonly WidgetSearchHit[] }
+	| { readonly kind: 'failure'; readonly message: string };
+
 /** A live note that embeds a widget. */
 export interface WidgetPlacement {
 	readonly noteId: NoteId;

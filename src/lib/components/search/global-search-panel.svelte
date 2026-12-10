@@ -67,9 +67,9 @@
 	const hits = $derived(globalSearch.hits(notes));
 	// Widgets are found by name and by what they show, with the same pattern and options. They
 	// are matched as typed, not after the debounce: the search is local and has no replace.
-	const widgetHits = $derived(
+	const widgetSearch = $derived(
 		globalSearch.query.trim() === ''
-			? []
+			? ({ kind: 'hits', hits: [] } as const)
 			: graph.views.findWidgets(
 					{
 						text: globalSearch.query,
@@ -78,6 +78,11 @@
 					},
 					globalSearch.projectId
 				)
+	);
+	const widgetHits = $derived(widgetSearch.kind === 'hits' ? widgetSearch.hits : []);
+	// A pattern that does not compile is said once: note search says it the same way.
+	const widgetSearchError = $derived(
+		widgetSearch.kind === 'failure' && !globalSearch.searchError ? widgetSearch.message : undefined
 	);
 	const totalMatches = $derived(
 		hits.reduce((count, hit) => count + hit.titleMatches.length + hit.matches.length, 0)
@@ -244,8 +249,10 @@
 				Search includes only notes saved on this device. Some workspace content is unavailable.
 			</p>
 		{/if}
-		{#if globalSearch.searchError}
-			<p class="text-xs text-destructive" role="alert">{globalSearch.searchError}</p>
+		{#if globalSearch.searchError ?? widgetSearchError}
+			<p class="text-xs text-destructive" role="alert">
+				{globalSearch.searchError ?? widgetSearchError}
+			</p>
 		{:else if globalSearch.lastReplace}
 			<p class="text-xs text-muted-foreground" role="status">
 				Replaced {globalSearch.lastReplace.replacedMatches}
@@ -271,7 +278,7 @@
 			<div class="flex items-center gap-2 text-xs text-muted-foreground">
 				<Spinner class="size-3.5" /> Searching…
 			</div>
-		{:else if hits.length === 0 && widgetHits.length === 0 && !globalSearch.searchError}
+		{:else if hits.length === 0 && widgetHits.length === 0 && !globalSearch.searchError && !widgetSearchError}
 			<EmptyState
 				scene={Scene.Search}
 				title="No results for “{globalSearch.query}”."

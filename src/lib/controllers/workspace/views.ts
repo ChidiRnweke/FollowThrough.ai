@@ -7,6 +7,7 @@ import type {
 	WidgetPlacements,
 	WidgetSearchHit,
 	WidgetSearchPattern,
+	WidgetSearchResult,
 	WidgetSources
 } from '$lib/models/widgets';
 import type { SkillPortability } from '$lib/services/skills/manifest';
@@ -119,8 +120,11 @@ export interface WorkspaceViewsController {
 	widgets(projectId: ProjectId, query?: string): readonly Widget[];
 	/** Every live widget in an active project with its project's name, newest change first. */
 	widgetEntries(): readonly WidgetEntry[];
-	/** Live widgets whose name or content matches, in one project or across active projects. */
-	findWidgets(pattern: WidgetSearchPattern, projectId?: ProjectId): readonly WidgetSearchHit[];
+	/**
+	 * Live widgets whose name or content matches, in one project or across active projects. A
+	 * pattern that does not compile is a failure, never an empty list.
+	 */
+	findWidgets(pattern: WidgetSearchPattern, projectId?: ProjectId): WidgetSearchResult;
 	/** The live notes that embed each widget, once every note is on this device. */
 	widgetPlacements(): WidgetPlacements;
 	trashedWidgets(projectId?: ProjectId): readonly Widget[];
@@ -475,9 +479,10 @@ export class WorkspaceViews implements WorkspaceViewsController {
 		return widget;
 	}
 	widgets(projectId: ProjectId, query = ''): readonly Widget[] {
-		return this.findWidgets({ text: query, regex: false, caseSensitive: false }, projectId).map(
-			(hit) => hit.widget
-		);
+		const found = this.findWidgets({ text: query, regex: false, caseSensitive: false }, projectId);
+		// A literal is escaped before it compiles, so it cannot fail; if it ever does, say so.
+		if (found.kind === 'failure') throw new Error(found.message);
+		return found.hits.map((hit) => hit.widget);
 	}
 	widgetEntries(): readonly WidgetEntry[] {
 		const projects = new Map(
@@ -494,12 +499,15 @@ export class WorkspaceViews implements WorkspaceViewsController {
 					a.widget.id.localeCompare(b.widget.id)
 			);
 	}
-	findWidgets(pattern: WidgetSearchPattern, projectId?: ProjectId): readonly WidgetSearchHit[] {
-		return this.widgetEntries().flatMap((entry) => {
-			if (projectId && entry.widget.projectId !== projectId) return [];
+	findWidgets(pattern: WidgetSearchPattern, projectId?: ProjectId): WidgetSearchResult {
+		const hits: WidgetSearchHit[] = [];
+		for (const entry of this.widgetEntries()) {
+			if (projectId && entry.widget.projectId !== projectId) continue;
 			const match = this.widgetSearch.match(entry.widget, pattern);
-			return match.kind === 'name' || match.kind === 'content' ? [{ ...entry, match }] : [];
-		});
+			if (match.kind === 'failure') return match;
+			if (match.kind === 'name' || match.kind === 'content') hits.push({ ...entry, match });
+		}
+		return { kind: 'hits', hits };
 	}
 	widgetPlacements(): WidgetPlacements {
 		if (this.session.current?.resources.availability !== 'complete') return { kind: 'unknown' };

@@ -74,7 +74,9 @@ const matchWidget = (widget: Widget, pattern: WidgetSearchPattern): WidgetSearch
 	try {
 		expression = new RegExp(
 			pattern.regex ? pattern.text : escapeRegex(pattern.text.trim()),
-			pattern.caseSensitive ? 'u' : 'iu'
+			// The flags note search uses, less `g`, which would make `test` remember where it stopped:
+			// a pattern that finds a note finds a widget, and one that fails fails for both.
+			pattern.caseSensitive ? '' : 'i'
 		);
 	} catch (error) {
 		if (!(error instanceof SyntaxError)) throw error;
