@@ -38,20 +38,11 @@ const saved = (draft: WidgetDraft) =>
 	).kind;
 
 describe('widget integrity on widgets that work', () => {
-	// A rule that fires on a correct widget would fail every live run that built one.
-	it.each(Object.entries(widgetTemplates))(
-		'finds nothing wrong with the %s template',
-		(_name, draft) => {
-			const widget = widgetBuilder({ ...draft });
-			const rows = sourceRows.rows(widget.layout.sources ?? {}, {
-				projectId: testProjectId(),
-				today,
-				todos: [],
-				notes: []
-			});
-			expect(widgetIntegrity(widget, widget.data, rows).map(describeFinding)).toEqual([]);
-		}
-	);
+	// A rule that refused a template would refuse every widget made from it. A template in an
+	// empty project may still show a chart with no rows, which is true, and refuses nothing.
+	it.each(Object.entries(widgetTemplates))('saves the %s template', (_name, draft) => {
+		expect(saved({ ...draft })).toBe('applied');
+	});
 
 	it.each(WIDGET_SCENARIOS.map((scenario) => [scenario.id, scenario] as const))(
 		'finds nothing wrong with the %s reference',
@@ -91,7 +82,6 @@ describe('widget integrity on guides a person sees broken', () => {
 
 	it.each([
 		['member syntax in a pointer', memberSyntaxGuide],
-		['years kept as numbers', numericKeyGuide],
 		['no topic chosen', unchosenGuide],
 		['a renamed row key', renamedKeyGuide],
 		['an unclosed template', unclosedTemplateGuide]
@@ -101,6 +91,7 @@ describe('widget integrity on guides a person sees broken', () => {
 
 	it.each([
 		['a choice that drives nothing', fixedTopicGuide],
+		['years kept as numbers, whose filter finds no record', numericKeyGuide],
 		['Markdown in plain text', markdownLabelGuide]
 	])('is saved with %s, which is reported and not refused', (_name, draft) => {
 		expect(saved(draft)).toBe('applied');
@@ -112,7 +103,6 @@ describe('widget integrity on guides a person sees broken', () => {
 			['member-syntax', 'purpose'],
 			['member-syntax', 'steps'],
 			['member-syntax', 'boundaryText'],
-			['blank', 'boundary'],
 			['dead-control', 'picker']
 		]);
 	});
@@ -135,8 +125,7 @@ describe('widget integrity on guides a person sees broken', () => {
 			['unresolved', 'purpose'],
 			['unresolved', 'steps'],
 			['unresolved', 'boundaryText'],
-			['off-options', 'picker'],
-			['blank', 'boundary']
+			['off-options', 'picker']
 		]);
 	});
 

@@ -1395,12 +1395,16 @@ export type WidgetReadFound =
 	{ readonly kind: 'nothing' } | { readonly kind: 'null'; readonly at: string };
 
 /**
- * A fault a person would see in a widget, whatever it was built for (ADR 0043). `element` is the
- * layout key, `at` the prop (or `repeat` and `visible`) that reads. Which kinds refuse a layout
- * write is the inspection service's rule; the others are reported with what the widget shows.
+ * What a person would see wrong in a widget, whatever it was built for (ADR 0043). `element` is
+ * the layout key, `at` the prop (or `repeat` and `visible`) that reads.
+ *
+ * Two classes, which the inspection service acts on differently. A structural fault is one the
+ * layout can never show, whatever its data: `member-syntax`, `undeclared-root`, `unwritable` and
+ * `unclosed-template`. Every other kind describes a value that is nothing, empty or unused right
+ * now, which can be right, and is reported with what the widget shows.
  */
 export type WidgetFinding =
-	/** A read that finds nothing on the data, its formulas and its sources. */
+	/** A read that shows nothing on the current data: a value not there yet, or a `null`. */
 	| {
 			readonly kind: 'unresolved';
 			readonly element: string;
@@ -1416,6 +1420,23 @@ export type WidgetFinding =
 			readonly pointer: string;
 			readonly intended: string;
 	  }
+	/** A read of `/derived/<name>` or `/sources/<name>` that the layout does not declare. */
+	| {
+			readonly kind: 'undeclared-root';
+			readonly element: string;
+			readonly at: string;
+			readonly pointer: string;
+			readonly root: 'derived' | 'sources';
+			readonly declared: readonly string[];
+	  }
+	/** A read of a data key the data lacks and that no input or action in the layout writes. */
+	| {
+			readonly kind: 'unwritable';
+			readonly element: string;
+			readonly at: string;
+			readonly pointer: string;
+			readonly key: string;
+	  }
 	/** A formula that fails on the data. */
 	| { readonly kind: 'formula'; readonly name: string; readonly message: string }
 	/** A choice whose value is none of its options, so it shows no choice. */
@@ -1429,6 +1450,8 @@ export type WidgetFinding =
 	| {
 			readonly kind: 'missing-key';
 			readonly element: string;
+			/** A read-only table or chart can never show the column; an editable one is filled in. */
+			readonly table: 'read-only' | 'editable';
 			readonly part: 'column' | 'series' | 'x';
 			readonly key: string;
 			readonly label: string;
@@ -1480,6 +1503,14 @@ export interface WidgetShows {
 	readonly elements: readonly WidgetShownElement[];
 	readonly findings: readonly WidgetReportedFinding[];
 }
+
+/**
+ * What a widget shows, as a tool reports it after a write it cannot undo: the report, or why it
+ * could not be read. The widget is saved either way.
+ */
+export type WidgetReport =
+	| { readonly kind: 'shows'; readonly shows: WidgetShows }
+	| { readonly kind: 'failure'; readonly reason: string };
 
 /** A finding with the words that tell an author what to do about it. */
 export interface WidgetReportedFinding {

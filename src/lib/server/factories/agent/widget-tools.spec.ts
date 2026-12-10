@@ -20,6 +20,7 @@ import { testTokenizer } from '$lib/testing/tokenization/fixtures/tokenizer';
 import { InMemoryWidgetRepository } from '$lib/testing/widgets/fakes/in-memory-widget-repository';
 import { testWidgetId, widgetBuilder } from '$lib/testing/widgets/fixtures/widgets';
 import { memberSyntaxGuide, topicGuide } from '$lib/testing/widgets/fixtures/guides';
+import { WidgetSourceService } from '$lib/services/widgets/sources';
 import { capabilityDependencies } from '$lib/testing/workspace/fakes/dependency-builder';
 import { InMemoryTransactionRunner } from '$lib/testing/workspace/fakes/in-memory-transaction';
 import {
@@ -60,6 +61,14 @@ const setup = () => {
 			widgetLister: library,
 			widgetWriter: library,
 			widgetIndexer: index,
+			widgetSources: new WidgetSourceService(),
+			// Reached only for a widget that reads the project's work; unreachable here.
+			todoLister: {
+				list: async () => {
+					throw new Error('The todo store did not answer');
+				}
+			},
+			noteLister: { list: async () => [] },
 			transactionRunner: new InMemoryTransactionRunner([repository])
 		})
 	);
@@ -186,7 +195,7 @@ describe('agent widget tools', () => {
 				})
 				.execute(new AbortController().signal)
 		).rejects.toThrow(
-			'/layout/elements/steps/props/rows: `/derived/topic.rows` finds nothing; `$state` takes a JSON pointer: `/derived/topic/rows`'
+			'`/derived/topic.rows` finds nothing; `$state` takes a JSON pointer: `/derived/topic/rows` (at /layout/elements/steps/props/rows)'
 		);
 	});
 	// Seen live: `"children":[]}}},"derived"`, one brace too many, reported only as a position.
@@ -241,6 +250,30 @@ describe('agent widget tools', () => {
 			'`/derived/topic.purpose` finds nothing; `$state` takes a JSON pointer: `/derived/topic/purpose`',
 			'`/derived/topic.rows` finds nothing; `$state` takes a JSON pointer: `/derived/topic/rows`'
 		]);
+	});
+	// The report is read after the widget is saved. A tool that failed there would tell the agent
+	// to try again, and the retry would make a second widget.
+	it('return the saved widget when what it shows cannot be read, and make no second one', async () => {
+		const { repository, tool } = setup();
+		const output = await tool('create_widget')
+			.prepare({
+				title: 'Dashboard',
+				projectId: testProjectId(),
+				layout: JSON.stringify(widgetTemplates.dashboard.layout),
+				data: JSON.stringify(widgetTemplates.dashboard.data)
+			})
+			.execute(new AbortController().signal);
+		const read = JSON.parse(JSON.stringify(output));
+		expect({
+			saved: repository.widgets.filter((widget) => widget.title === 'Dashboard').length,
+			widgetId: typeof read.widgetId,
+			report: read.report
+		}).toEqual({
+			saved: 1,
+			widgetId: 'string',
+			report:
+				'The widget is saved, but what it shows could not be read: The todo store did not answer. Do not create it again; read it with read_widget.'
+		});
 	});
 	it('give the agent the catalog it must write to', async () => {
 		const { tool } = setup();

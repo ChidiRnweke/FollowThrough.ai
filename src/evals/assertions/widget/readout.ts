@@ -189,10 +189,10 @@ const withRowLabels = (lines: readonly ReadoutLine[]): readonly ReadoutLine[] =>
 	});
 
 /**
- * The faults of a widget on `data` that a person would see, from the inspection the write path,
- * the view and the agent tools use (`services/widgets/inspection.ts`), every control moved. A
- * table with no rows is left out: "no overdue todos" is a true answer, and whether rows were
- * supplied is the scenario's to say.
+ * The faults of a widget on `data` that a person would see, every control moved: exactly the
+ * `problems` the agent tools report (`server/controllers/widgets/report.ts`). The evals grade
+ * first paint strictly, so a value that is nothing right now fails a case here though it refuses
+ * no write.
  */
 export const widgetIntegrity = (
 	widget: Widget,
@@ -210,8 +210,7 @@ export const widgetIntegrity = (
 				states: probe.moved.map((moved) => widgetEvaluation.resolve(layout, moved, sources).state)
 			}))
 		})
-		.findings.map(({ finding }) => finding)
-		.filter((finding) => finding.kind !== 'no-rows');
+		.findings.map(({ finding }) => finding);
 };
 
 /** A finding in the words the agent tools use. */

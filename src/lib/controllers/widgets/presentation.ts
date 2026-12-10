@@ -2,7 +2,6 @@ import {
 	WIDGET_PROBLEM_TYPE,
 	type JsonPatch,
 	type WidgetData,
-	type WidgetFinding,
 	type WidgetLayout,
 	type WidgetSourceRows,
 	type WidgetSourcesKnown,
@@ -13,23 +12,24 @@ import type { IWidgetPatchService } from '$lib/services/widgets/patches';
 import type { IWidgetActionService } from '$lib/services/widgets/actions';
 import type { IWidgetInspectionService } from '$lib/services/widgets/inspection';
 
-/**
- * Faults that leave a part blank, which it states in place. A choice on none of its options
- * stays a choice a person can set, and a column no row holds stays beside the columns that show.
- */
-const IN_PLACE: ReadonlySet<WidgetFinding['kind']> = new Set([
-	'unresolved',
-	'member-syntax',
-	'unclosed-template'
-]);
+/** What the renderer is given, and the faults the widget states once under itself. */
+export interface WidgetPresentationView {
+	readonly layout: WidgetLayout;
+	readonly problems: readonly string[];
+}
 
 export interface WidgetPresentationController {
 	render(layout: WidgetLayout, data: WidgetData, sources: WidgetSourceRows): WidgetState;
 	/**
-	 * The layout the renderer is given: its actions read what the layout means, and each part
-	 * whose reads find nothing on `state` is put in place as a problem that says so.
+	 * What the renderer is given (ADR 0043): the layout, whose actions read what the layout
+	 * means, with a structural fault stated in place of a plain leaf, and every other structural
+	 * fault listed once. A value that is nothing on `state` changes nothing here.
 	 */
-	spec(layout: WidgetLayout, state: WidgetState, sources: WidgetSourcesKnown): WidgetLayout;
+	view(
+		layout: WidgetLayout,
+		state: WidgetState,
+		sources: WidgetSourcesKnown
+	): WidgetPresentationView;
 	changes(before: WidgetData, after: WidgetData): JsonPatch;
 }
 
@@ -40,33 +40,44 @@ export class WidgetPresentation implements WidgetPresentationController {
 		private readonly actions: IWidgetActionService,
 		private readonly inspection: IWidgetInspectionService
 	) {}
-	spec(layout: WidgetLayout, state: WidgetState, sources: WidgetSourcesKnown): WidgetLayout {
+	view(
+		layout: WidgetLayout,
+		state: WidgetState,
+		sources: WidgetSourcesKnown
+	): WidgetPresentationView {
 		const rendered = this.actions.rendered(layout);
-		const reasons = new Map<string, string[]>();
-		for (const finding of this.inspection.findings(layout, state, sources))
-			if (IN_PLACE.has(finding.kind) && 'element' in finding)
-				reasons.set(finding.element, [
-					...(reasons.get(finding.element) ?? []),
-					this.inspection.describe(finding)
-				]);
-		if (reasons.size === 0) return rendered;
+		const inPlace = new Map<string, string[]>();
+		const problems: string[] = [];
+		for (const finding of this.inspection.findings(layout, state, sources)) {
+			const placement = this.inspection.placement(layout, finding);
+			if (placement === 'none' || !('element' in finding)) continue;
+			const said = this.inspection.describe(finding);
+			if (placement === 'listed') problems.push(said);
+			else inPlace.set(finding.element, [...(inPlace.get(finding.element) ?? []), said]);
+		}
 		return {
-			...rendered,
-			elements: Object.fromEntries(
-				Object.entries(rendered.elements).map(([key, element]) => {
-					const said = reasons.get(key);
-					return [
-						key,
-						said
-							? {
-									type: WIDGET_PROBLEM_TYPE,
-									props: { title: 'This part of the widget shows nothing.', reasons: said },
-									children: []
-								}
-							: element
-					];
-				})
-			)
+			problems,
+			layout:
+				inPlace.size === 0
+					? rendered
+					: {
+							...rendered,
+							elements: Object.fromEntries(
+								Object.entries(rendered.elements).map(([key, element]) => {
+									const said = inPlace.get(key);
+									return [
+										key,
+										said
+											? {
+													...element,
+													type: WIDGET_PROBLEM_TYPE,
+													props: { title: 'This part of the widget shows nothing.', reasons: said }
+												}
+											: element
+									];
+								})
+							)
+						}
 		};
 	}
 	render(layout: WidgetLayout, data: WidgetData, sources: WidgetSourceRows): WidgetState {

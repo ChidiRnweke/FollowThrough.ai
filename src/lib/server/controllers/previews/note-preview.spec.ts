@@ -80,6 +80,7 @@ const setup = (body: string, diagrams: readonly Diagram[], widgets: readonly Wid
 		noteReader: reader([note]),
 		diagramReader,
 		widgetReader: reader(widgets),
+		now: () => testNow,
 		widgetEvaluation: new WidgetEvaluationService(),
 		widgetInspection: new WidgetInspectionService(),
 		widgetSources: new WidgetSourceService(),
@@ -140,7 +141,11 @@ describe('Previewing a note', () => {
 					{
 						kind: 'widget',
 						widgetId: testWidgetId(1),
-						outcome: { kind: 'resolved', title: 'Launch checklist', shows: CHECKLIST_SHOWS }
+						outcome: {
+							kind: 'resolved',
+							title: 'Launch checklist',
+							report: { kind: 'shows', shows: CHECKLIST_SHOWS }
+						}
 					},
 					{ kind: 'widget', widgetId: testWidgetId(2), outcome: { kind: 'unavailable' } },
 					{ kind: 'drawio_code_block', language: 'drawio' }
@@ -158,8 +163,10 @@ describe('Previewing a note with a widget whose reads find nothing', () => {
 		const { controller, note } = setup(`:::widgetNode {widgetId='${guide.id}'} :::`, [], [guide]);
 		const [entry] = (await controller.previewNote({ noteId: note.id }, signal)).entries;
 		expect(
-			entry?.kind === 'widget' && entry.outcome.kind === 'resolved'
-				? entry.outcome.shows.findings.map(({ says }) => says)
+			entry?.kind === 'widget' &&
+				entry.outcome.kind === 'resolved' &&
+				entry.outcome.report.kind === 'shows'
+				? entry.outcome.report.shows.findings.map(({ says }) => says)
 				: entry
 		).toEqual([
 			'`/derived/topic.purpose` finds nothing; `$state` takes a JSON pointer: `/derived/topic/purpose`',

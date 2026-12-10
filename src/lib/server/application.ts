@@ -434,6 +434,7 @@ export function createApplication(
 			noteReader: notes.library,
 			diagramReader: diagrams,
 			widgetReader: widgets.reader,
+			now,
 			widgetEvaluation: widgets.widgetEvaluation,
 			widgetInspection: widgets.widgetInspection,
 			widgetSources: deliverables.widgetSources,

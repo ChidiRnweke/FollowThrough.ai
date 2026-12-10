@@ -754,12 +754,12 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 			async (input) => {
 				const creation = readWidgetCreation(input);
 				if (creation.draft.kind === 'failure') throw creation.draft.error;
-				const { widget, shows } = await controllers.widgets().create({
+				const { widget, report } = await controllers.widgets().create({
 					id: crypto.randomUUID() as WidgetId,
 					...(creation.projectId ? { projectId: creation.projectId } : {}),
 					draft: creation.draft.draft
 				});
-				return { ...createdWidget(widget, creation.noteId), ...widgetShows(shows) };
+				return { ...createdWidget(widget, creation.noteId), ...widgetShows(report) };
 			}
 		),
 		list_widgets: defineTool(
@@ -779,8 +779,8 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 			'read',
 			agentToolInputSchemas.read_widget,
 			async (input) => {
-				const { widget, shows } = await controllers.widgets().get(input);
-				return { widget, ...widgetShows(shows) };
+				const { widget, report } = await controllers.widgets().get(input);
+				return { widget, ...widgetShows(report) };
 			}
 		),
 		edit_widget_data: defineTool(
@@ -789,11 +789,11 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 			agentToolInputSchemas.edit_widget_data,
 			async (input) => {
 				const edit = readWidgetDataEdit(input);
-				const { widget, shows } = await controllers.widgets().edit({
+				const { widget, report } = await controllers.widgets().edit({
 					widgetId: edit.widgetId,
 					edit: { kind: 'data', expectedDataRevision: edit.expectedDataRevision, patch: edit.patch }
 				});
-				return { widget, ...widgetShows(shows) };
+				return { widget, ...widgetShows(report) };
 			}
 		),
 		edit_widget_layout: defineTool(
@@ -802,7 +802,7 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 			agentToolInputSchemas.edit_widget_layout,
 			async (input) => {
 				const edit = readWidgetLayoutEdit(input);
-				const { widget, shows } = await controllers.widgets().edit({
+				const { widget, report } = await controllers.widgets().edit({
 					widgetId: edit.widgetId,
 					edit: {
 						kind: 'layout',
@@ -810,7 +810,7 @@ const sharedToolDefinitions = (controllers: ControllerFactory, provenanceId: Pro
 						patch: edit.patch
 					}
 				});
-				return { widget, ...widgetShows(shows) };
+				return { widget, ...widgetShows(report) };
 			}
 		)
 	});

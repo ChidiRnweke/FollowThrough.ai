@@ -66,6 +66,7 @@ const readEmbed = async (diagram: Diagram) => {
 		diagramReader: holding(diagram),
 		// The note embeds no widget, so nothing reads one.
 		widgetReader: capabilityDependencies<PreviewsDependencies['widgetReader']>({}),
+		now: () => testNow,
 		widgetEvaluation: capabilityDependencies<PreviewsDependencies['widgetEvaluation']>({}),
 		widgetInspection: capabilityDependencies<PreviewsDependencies['widgetInspection']>({}),
 		widgetSources: capabilityDependencies<PreviewsDependencies['widgetSources']>({}),

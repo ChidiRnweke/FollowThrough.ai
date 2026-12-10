@@ -12,7 +12,8 @@ import type {
 	WidgetEditResult,
 	WidgetCandidateReader,
 	WidgetCandidate,
-	WidgetContent
+	WidgetContent,
+	WidgetLayout
 } from '$lib/models/widgets';
 import type { IWidgetEditingService, IWidgetEvaluationService } from '$lib/services/widgets/edits';
 import type { IWidgetInspectionService } from '$lib/services/widgets/inspection';
@@ -84,26 +85,28 @@ export class WidgetEdits implements WidgetEditingController {
 	}
 
 	/**
-	 * A layout write is refused when the widget it leaves has a fault a person would see: a read
-	 * that finds nothing, a failing formula, a choice on none of its options, a column no row
-	 * holds, an open template (ADR 0043). The sources' rows are not known here, so what reads them
-	 * is not judged. A data write is not inspected: a person ticking a box in a stored widget
-	 * with one of these faults must still be able to save, and only writing the layout again
-	 * could fix it.
+	 * Write-time inspection (ADR 0043). A create is refused for a structural fault, a choice on
+	 * none of its options, or a key no row of a read-only table or chart holds. A layout write to
+	 * a stored widget is refused only for such findings it introduces, judged against the stored
+	 * layout on the same data, so a fault the write does not touch never blocks it and a value
+	 * that is nothing right now never refuses anything. The sources' rows are not known here.
 	 */
-	private inspected(result: WidgetEditResult): WidgetEditResult {
+	private inspected(result: WidgetEditResult, stored?: Widget): WidgetEditResult {
 		if (result.kind !== 'applied') return result;
 		const { layout, data } = result.widget;
-		const unknownRows = Object.fromEntries(
-			Object.keys(layout.sources ?? {}).map((name) => [name, []])
-		);
-		const issues = this.inspection.rejections(
+		const findings = (on: WidgetLayout) =>
 			this.inspection.findings(
-				layout,
-				this.evaluation.resolve(layout, data, unknownRows),
+				on,
+				this.evaluation.resolve(
+					on,
+					data,
+					Object.fromEntries(Object.keys(on.sources ?? {}).map((name) => [name, []]))
+				),
 				'unknown'
-			)
-		);
+			);
+		const issues = stored
+			? this.inspection.introduced(findings(stored.layout), findings(layout))
+			: this.inspection.rejections(findings(layout));
 		return issues.length > 0 ? { kind: 'invalid', issues } : result;
 	}
 
@@ -137,7 +140,7 @@ export class WidgetEdits implements WidgetEditingController {
 		// Renaming has never revalidated an unchanged stored layout or data.
 		if (proposal.change === 'rename') return { kind: 'applied', widget: proposal.widget };
 		const validated = this.validate(proposal.widget, catalog);
-		return proposal.change === 'layout' ? this.inspected(validated) : validated;
+		return proposal.change === 'layout' ? this.inspected(validated, widget) : validated;
 	}
 
 	applyWidgetEdit(

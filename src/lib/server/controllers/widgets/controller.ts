@@ -15,12 +15,14 @@ import type {
 	WidgetEdit
 } from '$lib/models/widgets';
 import type { IWidgetCatalogService } from '$lib/services/widgets/catalog-prompt';
-import type { IWidgetEditingService, IWidgetEvaluationService } from '$lib/services/widgets/edits';
+import type { IWidgetEditingService } from '$lib/services/widgets/edits';
+import type { IWidgetEvaluationService } from '$lib/services/widgets/edits';
 import type { IWidgetInspectionService } from '$lib/services/widgets/inspection';
 import type { IWidgetSourceService } from '$lib/services/widgets/sources';
 import type { Todo, TodoListFilter } from '$lib/models/todos';
 import type { NoteSummary } from '$lib/models/notes';
 import type { LocalDate } from '$lib/models/workspace';
+import type { WidgetSourceRows } from '$lib/models/widgets';
 import type { IWidgetPatchService } from '$lib/services/widgets/patches';
 import type { IWidgetSearchService } from '$lib/services/widgets/search-text';
 import type { IWidgetLifecycleService } from '$lib/services/widgets/trash';
@@ -34,8 +36,8 @@ import {
 	type Widget,
 	type WidgetEditResult,
 	type WidgetId,
-	type WidgetShows,
-	type WidgetSourceRows
+	type WidgetLayout,
+	type WidgetReport
 } from '$lib/models/widgets';
 import type { DateTime, AtomicOperation as TransactionRunner } from '$lib/models/workspace';
 import type {
@@ -79,13 +81,26 @@ export interface WidgetsController {
 	delete(input: { readonly widgetId: WidgetId }): Promise<void>;
 }
 
-/** A saved widget and what a person sees in it on its current data (ADR 0043). */
+/**
+ * A saved widget and what a person sees in it on its current data (ADR 0043), or why that could
+ * not be read: the widget is saved either way.
+ */
 export interface ShownWidget {
 	readonly widget: Widget;
-	readonly shows: WidgetShows;
+	readonly report: WidgetReport;
 }
 
 export interface WidgetsDependencies {
+	/** Works out a widget's formulas, for inspection and for what it shows. */
+	readonly widgetEvaluation: IWidgetEvaluationService;
+	/** Finds what a person would see wrong; some findings refuse a write (ADR 0043). */
+	readonly widgetInspection: IWidgetInspectionService;
+	/** Turns the project's todos and notes into the rows a widget's sources read. */
+	readonly widgetSources: IWidgetSourceService;
+	/** The project's todos and notes, read only for a widget that shows them. */
+	readonly todoLister: { list(filter: TodoListFilter): Promise<readonly Todo[]> };
+	readonly noteLister: { list(projectId?: ProjectId): Promise<readonly NoteSummary[]> };
+
 	/** The process clock, shared by every capability that stamps time. */
 	readonly now: () => DateTime;
 	readonly projectChoice: ProjectChoiceRules;
@@ -93,15 +108,6 @@ export interface WidgetsDependencies {
 
 	catalogReader: WidgetCatalogReader;
 	widgetEditingRules: IWidgetEditingService;
-	/** Works out a widget's formulas, for inspection and for what it shows. */
-	widgetEvaluation: IWidgetEvaluationService;
-	/** Finds the faults a person would see; some refuse a layout write (ADR 0043). */
-	widgetInspection: IWidgetInspectionService;
-	/** Turns the project's todos and notes into the rows a widget's sources read. */
-	widgetSources: IWidgetSourceService;
-	/** The project's todos and notes, read only for a widget that shows them. */
-	todoLister: { list(filter: TodoListFilter): Promise<readonly Todo[]> };
-	noteLister: { list(projectId?: ProjectId): Promise<readonly NoteSummary[]> };
 	widgetPatches: IWidgetPatchService;
 	widgetCandidateReader: WidgetCandidateReader;
 	lifecycle: IWidgetLifecycleService;
@@ -126,9 +132,13 @@ const decided = (result: WidgetEditResult): Widget => {
 			throw new StaleRevisionError(
 				`The widget ${result.part} is at revision ${result.currentRevision}. Read it again and retry.`
 			);
+		// A person reads this when a synced edit is refused (the sync review shows the message),
+		// and an agent reads it from a tool: the words first, the place each one is about after.
 		case 'invalid':
 			throw new ValidationError(
-				result.issues.map((issue) => `${issue.path}: ${issue.message}`).join('\n')
+				`The widget was not saved. ${result.issues
+					.map((issue) => `${issue.message} (at ${issue.path})`)
+					.join(' ')}`
 			);
 	}
 };
@@ -290,16 +300,30 @@ export class Widgets implements WidgetsController {
 		});
 	}
 
+	private async shown(widget: Widget): Promise<ShownWidget> {
+		return { widget, report: await this.report(widget) };
+	}
+
 	/**
 	 * What a person sees in the widget on its data now, every control moved once to find one that
-	 * changes nothing. The preview of a note works the same out for each widget it embeds.
+	 * changes nothing (ADR 0043). The widgets controller and the note preview each compose this
+	 * from the same services: controllers do not share operations (ADR 0007).
+	 *
+	 * The widget is already saved when a tool asks. Reading its sources can still fail, and a tool
+	 * that failed there would tell the agent to try again, which would make a second widget; so a
+	 * failure is a value the caller reports beside the saved widget.
 	 */
-	private async shown(widget: Widget): Promise<ShownWidget> {
+	private async report(widget: Widget): Promise<WidgetReport> {
+		let rows: WidgetSourceRows;
+		try {
+			rows = await this.sourceRows(widget);
+		} catch (error) {
+			return { kind: 'failure', reason: error instanceof Error ? error.message : String(error) };
+		}
 		const { layout, data } = widget;
-		const rows = await this.sourceRows(widget);
 		const { widgetEvaluation: evaluation, widgetInspection: inspection } = this.dependencies;
 		return {
-			widget,
+			kind: 'shows',
 			shows: inspection.shows({
 				layout,
 				state: evaluation.resolve(layout, data, rows),
@@ -311,7 +335,7 @@ export class Widgets implements WidgetsController {
 		};
 	}
 
-	/** The rows a widget's sources show now. Today is the server's UTC date, as export reads it. */
+	/** The rows a widget's sources show now, with today the clock's UTC date, as export reads it. */
 	private async sourceRows(widget: Widget): Promise<WidgetSourceRows> {
 		if (!widget.layout.sources) return {};
 		const [todos, notes] = await Promise.all([
@@ -320,7 +344,7 @@ export class Widgets implements WidgetsController {
 		]);
 		return this.dependencies.widgetSources.rows(widget.layout.sources, {
 			projectId: widget.projectId,
-			today: new Date().toISOString().slice(0, 10) as LocalDate,
+			today: this.dependencies.now().slice(0, 10) as LocalDate,
 			todos,
 			notes
 		});
@@ -351,24 +375,27 @@ export class Widgets implements WidgetsController {
 	}
 
 	/**
-	 * A layout write is refused when the widget it leaves has a fault a person would see; a data
-	 * write is not, so a person can always save a tick in a stored widget (ADR 0043). The same
-	 * rule runs in the browser's `WidgetEdits`, so the optimistic result and the saved one agree.
+	 * Write-time inspection (ADR 0043), the rule `WidgetEdits` applies in the browser: a create
+	 * is refused for a refusing finding, a layout write only for one it introduces, judged
+	 * against the stored layout on the same data. A data write is never inspected.
 	 */
-	private inspected(result: WidgetEditResult): WidgetEditResult {
+	private inspected(result: WidgetEditResult, stored?: Widget): WidgetEditResult {
 		if (result.kind !== 'applied') return result;
 		const { layout, data } = result.widget;
-		const unknownRows = Object.fromEntries(
-			Object.keys(layout.sources ?? {}).map((name) => [name, []])
-		);
-		const inspection = this.dependencies.widgetInspection;
-		const issues = inspection.rejections(
+		const { widgetEvaluation: evaluation, widgetInspection: inspection } = this.dependencies;
+		const findings = (on: WidgetLayout) =>
 			inspection.findings(
-				layout,
-				this.dependencies.widgetEvaluation.resolve(layout, data, unknownRows),
+				on,
+				evaluation.resolve(
+					on,
+					data,
+					Object.fromEntries(Object.keys(on.sources ?? {}).map((name) => [name, []]))
+				),
 				'unknown'
-			)
-		);
+			);
+		const issues = stored
+			? inspection.introduced(findings(stored.layout), findings(layout))
+			: inspection.rejections(findings(layout));
 		return issues.length > 0 ? { kind: 'invalid', issues } : result;
 	}
 
@@ -402,7 +429,7 @@ export class Widgets implements WidgetsController {
 		// Renaming has never revalidated an unchanged stored layout or data.
 		if (proposal.change === 'rename') return { kind: 'applied', widget: proposal.widget };
 		const validated = this.validate(proposal.widget, catalog);
-		return proposal.change === 'layout' ? this.inspected(validated) : validated;
+		return proposal.change === 'layout' ? this.inspected(validated, widget) : validated;
 	}
 
 	private applyWidgetEdit(

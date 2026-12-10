@@ -17,6 +17,11 @@ import {
 	topicGuideLayout,
 	topicGuideTitle
 } from '$lib/testing/widgets/fixtures/topic-guide';
+import {
+	averageOfNothing,
+	nothingOverdue,
+	starredRows
+} from '$lib/testing/widgets/fixtures/ordinary-states';
 import { WidgetEvaluationService } from './edits';
 import { WidgetInspectionService } from './inspection';
 
@@ -260,16 +265,10 @@ describe('inspecting a widget as a layout write sees it', () => {
 		]);
 	});
 
-	it('finds a formula that fails on the data being saved', () => {
+	// The metric that reads the formula shows nothing because of it; the formula says why.
+	it('finds a formula that has no value on the data being saved', () => {
 		expect(atWrite(failingFormulaGuide)).toEqual([
-			{ kind: 'formula', name: 'count', message: 'count needs a list, not a string' },
-			{
-				kind: 'unresolved',
-				element: 'count',
-				at: 'value',
-				read: '$state /derived/count',
-				found: { kind: 'null', at: '/derived/count' }
-			}
+			{ kind: 'formula', name: 'count', message: 'count needs a list, not a string' }
 		]);
 	});
 
@@ -278,6 +277,7 @@ describe('inspecting a widget as a layout write sees it', () => {
 			{
 				kind: 'missing-key',
 				element: 'steps',
+				table: 'read-only',
 				part: 'column',
 				key: 'owner',
 				label: 'Owner',
@@ -340,12 +340,13 @@ describe('inspecting a widget as a layout write sees it', () => {
 });
 
 describe('refusing a layout write', () => {
-	it('refuses only the faults that are always broken, with words an author can act on', () => {
+	it('refuses structural faults and the choice rule, never a value that is nothing now', () => {
 		expect(
 			inspection.rejections([
 				...atWrite(memberSyntaxGuide),
 				...atWrite(markdownGuide),
-				...atWrite(unchosenGuide).slice(3),
+				...atWrite(unchosenGuide),
+				...atWrite(failingFormulaGuide),
 				...atWrite(unclosedTemplateGuide)
 			])
 		).toEqual([
@@ -362,7 +363,7 @@ describe('refusing a layout write', () => {
 			{
 				path: '/layout/elements/picker/props/value',
 				message:
-					'A choice starts on one of its options, and "" is not one of them. Start it on the first option, "returns".'
+					'A choice shows no option while its value is none of its options, and "" is not one of them. Name an option for that value, or start the choice on one of them, such as "returns".'
 			},
 			{
 				path: '/layout/elements/purpose/props/text',
@@ -398,5 +399,27 @@ describe('what a widget shows', () => {
 				says: 'Control "Topic" (picker) changes nothing else the widget shows when it moves.'
 			}
 		]);
+	});
+});
+
+describe('what a widget in an ordinary state reports', () => {
+	// One element repeated over many rows is one fault, not one per row.
+	it('reports Markdown in a repeated text once', () => {
+		expect(
+			shows(starredRows).findings.filter(({ finding }) => finding.kind === 'markdown')
+		).toHaveLength(1);
+	});
+
+	it('says nothing of a table that has its own empty message', () => {
+		expect(shows(nothingOverdue).findings).toEqual([]);
+	});
+
+	it('reports an average that has no value on this data, and refuses nothing for it', () => {
+		const state = evaluation.resolve(averageOfNothing.layout, averageOfNothing.data, {});
+		const findings = inspection.findings(averageOfNothing.layout, state, 'unknown');
+		expect({
+			reported: shows(averageOfNothing).findings.map(({ finding }) => finding.kind),
+			refused: inspection.rejections(findings)
+		}).toEqual({ reported: ['formula'], refused: [] });
 	});
 });

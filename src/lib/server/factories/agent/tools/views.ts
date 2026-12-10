@@ -1,5 +1,5 @@
 import { NotFoundError } from '$lib/errors';
-import type { WidgetShows } from '$lib/models/widgets';
+import type { WidgetReport } from '$lib/models/widgets';
 import type { MemoryEntry } from '$lib/models/memory';
 import type { NoteDocumentFile } from '$lib/server/controllers/notes/controller';
 import type { SkillInstructions } from '$lib/server/controllers/skills/controller';
@@ -330,12 +330,22 @@ export const exportSettings = <Input extends { readonly projectId: ProjectId }>(
 /**
  * What a widget shows, as an agent reads it after writing or reading one: a line per element a
  * person sees, and the faults a person would notice. An agent cannot open the widget, and a
- * widget whose reads find nothing looked "shown" to every check it could make before.
+ * widget whose reads find nothing looked "shown" to every check it could make before. When the
+ * report cannot be read, the widget is still saved, and the agent is told not to make it again.
  */
-export const widgetShows = (shows: WidgetShows) => ({
-	shows: shows.elements.map((entry) => `${entry.element} (${entry.type}): ${entry.shows}`),
-	...(shows.findings.length > 0 ? { problems: shows.findings.map((entry) => entry.says) } : {})
-});
+export const widgetShows = (report: WidgetReport): AgentPayloadObject =>
+	report.kind === 'failure'
+		? {
+				report: `The widget is saved, but what it shows could not be read: ${report.reason}. Do not create it again; read it with read_widget.`
+			}
+		: {
+				shows: report.shows.elements.map(
+					(entry) => `${entry.element} (${entry.type}): ${entry.shows}`
+				),
+				...(report.shows.findings.length > 0
+					? { problems: report.shows.findings.map((entry) => entry.says) }
+					: {})
+			};
 
 /** The line that shows a diagram in a note. Single quotes, for the reason `createdWidget` gives. */
 const drawioEmbed = (output: DiagramWriteOutput) =>
@@ -463,9 +473,13 @@ const noteEntry = (entry: NotePreviewEntry, images: PreviewImage[]): AgentPayloa
 						kind: 'widget',
 						widgetId: entry.widgetId,
 						// A widget shows even with faults; its problems say what a person sees wrong.
-						status: entry.outcome.shows.findings.length > 0 ? 'shown_with_problems' : 'shown',
+						status:
+							entry.outcome.report.kind === 'shows' &&
+							entry.outcome.report.shows.findings.length === 0
+								? 'shown'
+								: 'shown_with_problems',
 						title: entry.outcome.title,
-						...widgetShows(entry.outcome.shows)
+						...widgetShows(entry.outcome.report)
 					}
 				: {
 						kind: 'widget',

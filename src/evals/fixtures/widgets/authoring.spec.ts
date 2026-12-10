@@ -191,11 +191,8 @@ const firstFinding = (draft: WidgetDraft, steps: readonly ProbeStep[]) => findin
 describe('the guide probe on guides a person sees broken', () => {
 	// Stored before write-time inspection (ADR 0043), which now refuses them; the probe must
 	// still fail them, because stored widgets keep them.
-	it.each([
-		['the production defect', memberSyntaxGuide],
-		['years kept as numbers', numericKeyGuide]
-	])('refuses the guide with %s at write time', (_name, draft) => {
-		expect(saved(draft)).toBe('invalid');
+	it('refuses the guide with the production defect at write time', () => {
+		expect(saved(memberSyntaxGuide)).toBe('invalid');
 	});
 
 	it.each([
@@ -203,7 +200,8 @@ describe('the guide probe on guides a person sees broken', () => {
 		['a record removed under a kept option', staleOptionGuide],
 		['every topic at once', everyTopicGuide],
 		['every topic copied into the layout', literalTopicsGuide],
-		['options translated away from the note', translatedOptionsGuide]
+		['options translated away from the note', translatedOptionsGuide],
+		['years kept as numbers, whose filter finds no record', numericKeyGuide]
 	])('saves the guide with %s', (_name, draft) => {
 		expect(saved(draft)).toBe('applied');
 	});

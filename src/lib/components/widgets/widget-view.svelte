@@ -74,14 +74,10 @@
 	/** The state the parts were last inspected on: a part whose reads find nothing says so. */
 	let inspected = $state(initial);
 
-	const spec = $derived.by(() => {
-		const rendered = presentation.spec(
-			widget.layout,
-			inspected,
-			sources.kind === 'rows' ? 'known' : 'unknown'
-		);
-		return { root: rendered.root, elements: rendered.elements };
-	});
+	const view = $derived(
+		presentation.view(widget.layout, inspected, sources.kind === 'rows' ? 'known' : 'unknown')
+	);
+	const spec = $derived({ root: view.layout.root, elements: view.layout.elements });
 
 	// The store is the library's own model, outside Svelte's reactivity: each write bumps this
 	// count, so a read that depends on the store follows it.
@@ -240,6 +236,12 @@
 			<p role="status" class="text-label text-muted-foreground">
 				This widget shows workspace data, which is not loaded here.
 			</p>
+		{/if}
+		{#if view.problems.length > 0}
+			<WidgetProblem
+				title="Part of this widget reads nothing it can show."
+				reasons={view.problems}
+			/>
 		{/if}
 		{#if formulaIssues.length > 0}
 			<WidgetProblem
