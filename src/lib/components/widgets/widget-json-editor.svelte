@@ -160,7 +160,8 @@
 			</div>
 		</div>
 
-		<aside class="flex flex-col gap-row" aria-label="Problems">
+		<!-- Sticky beside a long document, so the problems stay in view while the text scrolls. -->
+		<aside class="flex flex-col gap-row lg:sticky lg:top-6" aria-label="Problems">
 			{#if problems.length > 0}
 				<p class="text-sm font-semibold text-foreground" role="status">
 					{problems.length}

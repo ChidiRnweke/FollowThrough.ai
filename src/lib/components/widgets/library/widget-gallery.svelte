@@ -201,7 +201,6 @@
 					<InputGroup.Addon><Icon.Search /></InputGroup.Addon>
 					<InputGroup.Input
 						id="widget-search"
-						type="search"
 						bind:value={query}
 						placeholder="Search widget names and contents"
 						onkeydown={(event) => {
@@ -221,7 +220,11 @@
 			{#if widgets.length === 0}
 				<div class="flex flex-col items-start gap-bind" role="status">
 					<p class="text-sm text-foreground">No widget matches “{query.trim()}”.</p>
-					<Button variant="link" class="h-auto p-0" onclick={() => (query = '')}>
+					<Button
+						variant="link"
+						class="h-auto p-0 text-foreground underline"
+						onclick={() => (query = '')}
+					>
 						Clear search
 					</Button>
 				</div>

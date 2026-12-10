@@ -304,7 +304,7 @@
 					class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-muted px-4 py-3 text-sm text-foreground"
 				>
 					<Icon.Trash class="size-4 shrink-0 text-muted-foreground" />
-					<p class="min-w-0 flex-1">
+					<p class="min-w-0 grow basis-56">
 						This widget is in the trash. It cannot be changed until you restore it.
 					</p>
 					<div class="flex items-center gap-1">
