@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { widgetCatalog, widgetTemplates, type WidgetEdit } from '$lib/models/widgets';
+import {
+	widgetCatalog,
+	widgetTemplates,
+	type JsonValue,
+	type Widget,
+	type WidgetEdit
+} from '$lib/models/widgets';
 import { createWidgetEditingController } from '$lib/factories/widgets/editing';
 const widgetEditing = createWidgetEditingController();
 import { WidgetPatchService } from '$lib/services/widgets/patches';
@@ -202,6 +208,47 @@ describe('renaming a widget', () => {
 		expect(renamed.kind === 'applied' && [renamed.widget.title, renamed.widget.data.title]).toEqual(
 			['Month-end checklist', 'Month-end checklist']
 		);
+	});
+	/** A checklist whose root Card reads its title from `pointer`, over `data`. */
+	const titledBy = (pointer: string, data: Record<string, JsonValue>) =>
+		widgetBuilder({
+			layout: {
+				...widgetTemplates.checklist.layout,
+				elements: {
+					...widgetTemplates.checklist.layout.elements,
+					card: {
+						...widgetTemplates.checklist.layout.elements.card,
+						props: { title: { $state: pointer } }
+					}
+				}
+			},
+			data: { ...widgetTemplates.checklist.data, ...data }
+		});
+	const renamedBy = (widget: Widget) => {
+		const changes = widgetEditing.renameChanges(widget, 'New');
+		const result = widgetEditing.applyWidgetChanges(widget, changes, widgetCatalog, later);
+		return { changes: changes.map((change) => change.kind), result };
+	};
+	it('replaces an array element the title reads in place, leaving the array its length', () => {
+		const { result } = renamedBy(titledBy('/titles/0', { titles: ['Old', 'Other'] }));
+		expect(result.kind === 'applied' && result.widget.data.titles).toEqual(['New', 'Other']);
+	});
+	it('renames the record alone, cleanly, when the title pointer runs through a missing parent', () => {
+		const { changes, result } = renamedBy(titledBy('/meta/title', {}));
+		expect({ changes, applied: result.kind }).toEqual({ changes: ['rename'], applied: 'applied' });
+	});
+	it('renames the record alone, cleanly, when the stored layout fails the catalog check', () => {
+		const stored = widgetBuilder({
+			layout: {
+				...widgetTemplates.checklist.layout,
+				elements: {
+					...widgetTemplates.checklist.layout.elements,
+					add: { type: 'Timeline', props: {}, children: [] }
+				}
+			}
+		});
+		const { changes, result } = renamedBy(stored);
+		expect({ changes, applied: result.kind }).toEqual({ changes: ['rename'], applied: 'applied' });
 	});
 	it('renames a stored widget with a structural fault: a rename is never inspected', () => {
 		const faulty = widgetBuilder({ ...memberSyntaxGuide });

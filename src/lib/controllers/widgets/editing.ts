@@ -69,8 +69,17 @@ export class WidgetEdits implements WidgetEditingController {
 		private readonly inspection: IWidgetInspectionService
 	) {}
 
+	/**
+	 * The rename and, when it would land, the data write that keeps the layout's title in step.
+	 * Both are tried together here, before anything is staged: a data write the widget's checks
+	 * would refuse (a stored layout the catalog no longer accepts, say) is left out, so the two
+	 * halves never land apart and the rename never reports a failure it cannot fix.
+	 */
 	renameChanges(widget: Widget, title: string): readonly WidgetChange[] {
-		return this.patches.renameChanges(widget, title);
+		const changes = this.patches.renameChanges(widget, title);
+		if (changes.length < 2) return changes;
+		const tried = this.applyWidgetChanges(widget, changes, widgetCatalog, widget.updatedAt);
+		return tried.kind === 'applied' ? changes : changes.slice(0, 1);
 	}
 
 	namedDraft(draft: WidgetDraft, title: string): WidgetDraft {

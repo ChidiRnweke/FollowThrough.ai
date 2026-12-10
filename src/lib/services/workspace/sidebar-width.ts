@@ -62,6 +62,22 @@ function panelFits(
 	return content >= contentFloorOf(constraints);
 }
 
+/**
+ * Whether the right panel docks. Beside a widget or a split that is on screen the budget decides
+ * (`panelFits`); everywhere else the panel docks on a wide viewport (96rem), as it always has.
+ * `splitActive` must mean a split shown now, not one the workbench remembers off its routes.
+ */
+function panelDocks(
+	preferred: number,
+	sidebarOpen: boolean,
+	constraints: Omit<SidebarConstraints, 'panelDocked'>,
+	wideViewport: boolean
+): boolean {
+	return constraints.widgetInFocus || constraints.splitActive
+		? panelFits(preferred, sidebarOpen, constraints)
+		: wideViewport;
+}
+
 export interface SidebarSizing {
 	clampPreferred(width: number): number;
 	effectiveSidebarWidth(preferred: number, constraints: SidebarConstraints): number;
@@ -69,6 +85,12 @@ export interface SidebarSizing {
 		preferred: number,
 		sidebarOpen: boolean,
 		constraints: Omit<SidebarConstraints, 'panelDocked'>
+	): boolean;
+	panelDocks(
+		preferred: number,
+		sidebarOpen: boolean,
+		constraints: Omit<SidebarConstraints, 'panelDocked'>,
+		wideViewport: boolean
 	): boolean;
 }
 export class SidebarSizingService implements SidebarSizing {
@@ -84,5 +106,13 @@ export class SidebarSizingService implements SidebarSizing {
 		constraints: Omit<SidebarConstraints, 'panelDocked'>
 	): boolean {
 		return panelFits(preferred, sidebarOpen, constraints);
+	}
+	panelDocks(
+		preferred: number,
+		sidebarOpen: boolean,
+		constraints: Omit<SidebarConstraints, 'panelDocked'>,
+		wideViewport: boolean
+	): boolean {
+		return panelDocks(preferred, sidebarOpen, constraints, wideViewport);
 	}
 }

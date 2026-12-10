@@ -30,7 +30,7 @@
 	// The app is composed here: chats are built by the factory, held by the registry.
 	chatRegistry.provide(createChat);
 	import { workspacePresentation } from '$lib/factories/workspace/presentation';
-	const { effectiveSidebarWidth, panelFits } = workspacePresentation;
+	const { effectiveSidebarWidth, panelDocks: panelDocksBeside } = workspacePresentation;
 
 	import { rightPanel } from '$lib/stores/shell/right-panel.svelte';
 	import { IsDockedPanel } from '$lib/hooks/is-docked-panel.svelte';
@@ -228,14 +228,16 @@
 	// the panel and the margins leaves the content its floor (a widget's 688px, a split's 768px).
 	// Everything else keeps today's rule, docked from 96rem. The answer follows navigation, the
 	// sidebar and the window; a panel that stops fitting turns into the sheet, as on a resize.
+	// Only a split on screen asks for the split floor: the workbench remembers its split off its
+	// own routes, where Today or Settings must keep the 96rem rule.
+	const splitOnScreen = $derived(hostsWorkbenchPanes && workbench.splitActive);
 	const panelDocks = $derived(
-		widgetInFocus || workbench.splitActive
-			? panelFits(preferredSidebarWidth, sidebarOpen, {
-					viewportWidth: innerWidth,
-					splitActive: workbench.splitActive,
-					widgetInFocus
-				})
-			: dockedPanel.current
+		panelDocksBeside(
+			preferredSidebarWidth,
+			sidebarOpen,
+			{ viewportWidth: innerWidth, splitActive: splitOnScreen, widgetInFocus },
+			dockedPanel.current
+		)
 	);
 	// Until the workspace has downloaded, the panel is not mounted, so an agent action goes to
 	// the chat page, which shows the download's progress, instead of waiting out of sight.

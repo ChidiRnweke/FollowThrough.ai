@@ -285,10 +285,13 @@ const titlePointer = (content: Pick<Widget, 'layout'>): string | undefined => {
 
 /**
  * The changes that rename a widget. The record's title is the widget's one name; the string its
- * root Card reads as a title is overwritten in the same step, so an export or a layout that
- * prints it never disagrees with the page, the gallery and the note band. The write is an `add`,
- * which creates the member or replaces it, so a replay onto a widget whose data lost the field
- * still lands with the rename rather than being refused beside it.
+ * root Card reads as a title is written in the same step, so an export or a layout that prints it
+ * never disagrees with the page, the gallery and the note band. The data write is chosen so it
+ * can only land with the rename: an `add` where the pointer's parent is an object (it creates the
+ * member or overwrites it, so a replay onto data that lost the field still lands), a `replace`
+ * where the parent is an array and the index exists (an `add` there would insert). Anywhere else
+ * (a missing parent, an index out of range, a value that is not a string) the record is renamed
+ * alone. Whether the data write would pass the widget's checks is the caller's to decide.
  */
 const widgetRenameChanges = (widget: Widget, title: string): readonly WidgetChange[] => {
 	const next = title.trim();
@@ -296,9 +299,16 @@ const widgetRenameChanges = (widget: Widget, title: string): readonly WidgetChan
 	const rename: WidgetChange = { kind: 'rename', title: next };
 	const pointer = titlePointer(widget);
 	if (!pointer) return [rename];
-	const current = read(widget.data, tokens(pointer));
+	const path = tokens(pointer);
+	const parent = read(widget.data, path.slice(0, -1));
+	const key = path.at(-1)!;
+	const current = read(widget.data, path);
 	if (current === next || (current !== undefined && typeof current !== 'string')) return [rename];
-	return [rename, { kind: 'data', patch: [{ op: 'add', path: pointer, value: next }] }];
+	if (isObject(parent ?? null))
+		return [rename, { kind: 'data', patch: [{ op: 'add', path: pointer, value: next }] }];
+	if (Array.isArray(parent) && arrayIndex(key, parent.length, false) !== undefined)
+		return [rename, { kind: 'data', patch: [{ op: 'replace', path: pointer, value: next }] }];
+	return [rename];
 };
 
 /** A draft under the name someone chose; the title its root Card reads takes the same name. */

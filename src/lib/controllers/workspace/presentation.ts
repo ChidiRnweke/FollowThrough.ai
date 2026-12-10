@@ -19,11 +19,12 @@ export interface WorkspacePresentationController {
 	initialsOf(displayName: string): string;
 	clampPreferred(width: number): number;
 	effectiveSidebarWidth(preferred: number, constraints: SidebarConstraints): number;
-	/** Whether the right panel fits docked beside the content (`SidebarSizing.panelFits`). */
-	panelFits(
+	/** Whether the right panel docks beside the content (`SidebarSizing.panelDocks`). */
+	panelDocks(
 		preferred: number,
 		sidebarOpen: boolean,
-		constraints: Omit<SidebarConstraints, 'panelDocked'>
+		constraints: Omit<SidebarConstraints, 'panelDocked'>,
+		wideViewport: boolean
 	): boolean;
 	syncIndicator(input: SyncIndicatorInput): {
 		kind: 'synced' | 'saving' | 'offline' | 'downloading' | 'attention';
@@ -50,11 +51,12 @@ export class WorkspacePresentation implements WorkspacePresentationController {
 	readonly clampPreferred = (width: number): number => this.sidebarSizing.clampPreferred(width);
 	readonly effectiveSidebarWidth = (preferred: number, constraints: SidebarConstraints): number =>
 		this.sidebarSizing.effectiveSidebarWidth(preferred, constraints);
-	readonly panelFits = (
+	readonly panelDocks = (
 		preferred: number,
 		sidebarOpen: boolean,
-		constraints: Omit<SidebarConstraints, 'panelDocked'>
-	): boolean => this.sidebarSizing.panelFits(preferred, sidebarOpen, constraints);
+		constraints: Omit<SidebarConstraints, 'panelDocked'>,
+		wideViewport: boolean
+	): boolean => this.sidebarSizing.panelDocks(preferred, sidebarOpen, constraints, wideViewport);
 	readonly syncIndicator = (
 		input: SyncIndicatorInput
 	): {

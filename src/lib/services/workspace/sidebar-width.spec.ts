@@ -5,7 +5,7 @@ import { SidebarSizingService } from '$lib/services/workspace/sidebar-width';
 // Today's geometry, in pixels: the sidebar may be 192 to 448 wide; the rail (56) and shell
 // chrome (32) are always on screen; the editor needs 480 (768 while split); a docked panel
 // takes 384.
-const { clampPreferred, effectiveSidebarWidth, panelFits } = new SidebarSizingService();
+const { clampPreferred, effectiveSidebarWidth, panelFits, panelDocks } = new SidebarSizingService();
 
 const roomy: SidebarConstraints = {
 	viewportWidth: 2560,
@@ -107,6 +107,28 @@ describe('panelFits beside a widget', () => {
 		expect(
 			[1431, 1432].map((viewportWidth) =>
 				panelFits(256, true, { viewportWidth, splitActive: true, widgetInFocus: true })
+			)
+		).toEqual([false, true]);
+	});
+});
+
+describe('panelDocks', () => {
+	const notes = { viewportWidth: 0, splitActive: false, widgetInFocus: false };
+	it('keeps the 96rem rule where no split is on screen, whatever the budget would allow', () => {
+		expect(
+			[
+				[1440, false],
+				[1535, false],
+				[1536, true]
+			].map(([viewportWidth, wide]) =>
+				panelDocks(256, true, { ...notes, viewportWidth: Number(viewportWidth) }, Boolean(wide))
+			)
+		).toEqual([false, false, true]);
+	});
+	it('uses the split floor only for a split on screen: 1431 px no, 1432 px yes', () => {
+		expect(
+			[1431, 1432].map((viewportWidth) =>
+				panelDocks(256, true, { ...notes, viewportWidth, splitActive: true }, false)
 			)
 		).toEqual([false, true]);
 	});
