@@ -155,6 +155,9 @@ export default defineConfig({
 						'src/lib/components/widgets/elements/widget-select.svelte.spec.ts',
 						'src/lib/components/widgets/elements/widget-data-table.svelte.spec.ts',
 						'src/lib/components/widgets/elements/widget-gaps.svelte.spec.ts',
+						'src/lib/components/widgets/elements/widget-fields.svelte.spec.ts',
+						// A field under 16px on a phone makes iOS Safari zoom the page on focus.
+						'src/lib/components/diagrams/mermaid-node.svelte.spec.ts',
 						'src/lib/components/widgets/widget-json-editor.svelte.spec.ts',
 						'src/lib/components/ui/ref-contracts.svelte.spec.ts',
 						// The icon motion contract lives in layout.css; only a real browser resolves it.
