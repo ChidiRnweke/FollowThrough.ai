@@ -22,6 +22,8 @@ import WidgetBarChart from './elements/widget-bar-chart.svelte';
 import WidgetDataTable from './elements/widget-data-table.svelte';
 import WidgetGrid from './elements/widget-grid.svelte';
 import WidgetSlider from './elements/widget-slider.svelte';
+import WidgetCallout from './elements/widget-callout.svelte';
+import WidgetSteps from './elements/widget-steps.svelte';
 
 /**
  * The renderer side of the catalog: one Svelte component per catalog entry, built on our own
@@ -48,6 +50,8 @@ const components = {
 	AreaChart: WidgetAreaChart,
 	BarChart: WidgetBarChart,
 	Divider: WidgetDivider,
+	Callout: WidgetCallout,
+	Steps: WidgetSteps,
 	Metric: WidgetMetric
 } satisfies Record<WidgetComponentName, Component<never>>;
 

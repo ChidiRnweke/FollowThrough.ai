@@ -44,6 +44,12 @@
 	--muted-foreground: oklch(0.54 0.031 107.3);
 	--accent: oklch(0.966 0.005 106.5);
 	--accent-foreground: oklch(0.228 0.013 107.4);
+	/* The filled header band of an embedded widget, the muted wash in both themes. A widget's
+	   frame fills with the note's own surface (`--card`: the paper in light, 0.228 in dark), so
+	   against it the band measures 1.08:1 in light, the deepest step that keeps muted-foreground
+	   text on it at 4.56:1, and 1.19:1 in dark, with that text at 6.14:1. The `--sidebar` step
+	   read as no fill: 1.04:1 in light, and in dark it is the note's surface itself. */
+	--widget-band: var(--muted);
 	--destructive: oklch(0.577 0.245 27.325);
 	--destructive-foreground: oklch(0.985 0 0);
 	--success: oklch(0.55 0.09 155);
@@ -758,6 +764,7 @@
 	--color-sidebar-primary: var(--sidebar-primary);
 	--color-sidebar-foreground: var(--sidebar-foreground);
 	--color-sidebar: var(--sidebar);
+	--color-widget-band: var(--widget-band);
 	--color-chart-5: var(--chart-5);
 	--color-chart-4: var(--chart-4);
 	--color-chart-3: var(--chart-3);
@@ -1223,6 +1230,33 @@
 
 @utility eyebrow {
 	@apply text-xs font-medium tracking-wide text-muted-foreground uppercase;
+}
+
+/* The rhythm inside a widget's body (docs/design/design-system.md, "Embedded interactive
+   objects"). A vertical flow separates its children by its rung, `--widget-gap`; a heading binds
+   what follows it at `item` (8px), and footnotes stand `bind` (4px) apart, whatever rung the
+   author chose for the flow. */
+@layer components {
+	[data-gap='sm'] {
+		--widget-gap: var(--spacing-item);
+	}
+	[data-gap='md'] {
+		--widget-gap: var(--spacing-row);
+	}
+	[data-gap='lg'] {
+		--widget-gap: var(--spacing-group);
+	}
+	[data-gap='xl'] {
+		--widget-gap: var(--spacing-section);
+	}
+
+	[data-flow='vertical'] > [data-slot='widget-heading'] + * {
+		margin-top: calc(var(--spacing-item) - var(--widget-gap));
+	}
+
+	[data-flow='vertical'] > [data-tone='caption'] + [data-tone='caption'] {
+		margin-top: calc(var(--spacing-bind) - var(--widget-gap));
+	}
 }
 
 /* Split-note geometry lives here so component markup remains declarative.
@@ -1698,16 +1732,19 @@
 		@apply text-brand-muted-foreground;
 	}
 
-	.prose :where(code):not(:where(pre *)) {
+	/* These extend Typography's own rules, so they stop where Typography stops: at a
+	   `not-prose` subtree, such as an embedded widget and its chrome. Inside `:where`, the
+	   exclusion adds no specificity. */
+	.prose :where(code):not(:where(pre *, .not-prose, .not-prose *)) {
 		@apply rounded-md bg-muted px-1.5 py-0.5 font-mono font-normal;
 	}
 
-	.prose :where(a) {
+	.prose :where(a):not(:where(.not-prose, .not-prose *)) {
 		@apply font-medium underline decoration-primary/40 underline-offset-4 transition-colors;
 		transition-duration: var(--duration-micro);
 	}
 
-	.prose :where(a:hover) {
+	.prose :where(a:hover):not(:where(.not-prose, .not-prose *)) {
 		@apply decoration-primary;
 	}
 

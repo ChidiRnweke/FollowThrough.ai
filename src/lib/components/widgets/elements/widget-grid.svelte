@@ -1,11 +1,13 @@
 <script lang="ts">
 	import type { BaseComponentProps } from '@json-render/svelte';
 	import { cn } from '$lib/utils.js';
+	import type { LayoutGap } from '../layout/layout-gap';
+	import { enclose } from '../layout/nesting';
 
-	let {
-		props,
-		children
-	}: BaseComponentProps<{ columns: 1 | 2 | 3 | 4; gap?: 'sm' | 'md' | 'lg' | null }> = $props();
+	let { props, children }: BaseComponentProps<{ columns: 1 | 2 | 3 | 4; gap?: LayoutGap | null }> =
+		$props();
+
+	enclose();
 
 	// Columns follow the widget's own width, not the window's: the same widget sits in a narrow
 	// note column and in a full-width tab. Each count steps up as the container makes room.
@@ -19,11 +21,8 @@
 
 <div
 	data-slot="widget-grid"
-	class={cn(
-		'grid',
-		COLUMNS[props.columns],
-		props.gap === 'lg' ? 'gap-row' : props.gap === 'sm' ? 'gap-bind' : 'gap-row'
-	)}
+	data-gap={props.gap ?? 'md'}
+	class={cn('grid items-start gap-(--widget-gap)', COLUMNS[props.columns])}
 >
 	{@render children?.()}
 </div>

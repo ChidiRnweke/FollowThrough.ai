@@ -284,6 +284,9 @@ export interface WidgetCatalog {
 
 const tone = z.enum(['default', 'muted']).nullish();
 
+/** The gaps a layout may name, each one rung of the design system's spacing ladder. */
+const gap = z.enum(['sm', 'md', 'lg', 'xl']).nullish();
+
 /**
  * What a chart plots: one row per point, `x` naming the field along the bottom and each series
  * naming a numeric field. Keys become CSS colour variables, so they stay plain identifiers.
@@ -327,13 +330,14 @@ export type WidgetDataTableColumn = z.infer<typeof dataTableColumnSchema>;
 
 /** The allow-list of components a layout may use. A layout naming anything else is invalid. */
 export const widgetCatalog = {
-	version: 3,
+	version: 4,
 	components: {
 		Stack: {
-			description: 'Lays out its children vertically or horizontally.',
+			description:
+				'Lays out its children vertically or horizontally. `gap`: `sm` between items of one group, `md` between fields or rows (the default), `lg` between blocks, `xl` from the controls to the result they explain.',
 			props: z.strictObject({
 				direction: z.enum(['vertical', 'horizontal']).nullish(),
-				gap: z.enum(['sm', 'md', 'lg']).nullish()
+				gap
 			}),
 			slots: ['default']
 		},
@@ -342,7 +346,7 @@ export const widgetCatalog = {
 				'Lays out its children in columns, such as a row of metric cards on a dashboard. Columns fall back to one as the widget narrows.',
 			props: z.strictObject({
 				columns: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
-				gap: z.enum(['sm', 'md', 'lg']).nullish()
+				gap
 			}),
 			slots: ['default']
 		},
@@ -363,13 +367,22 @@ export const widgetCatalog = {
 			slots: []
 		},
 		Text: {
-			description: 'A paragraph of text.',
-			props: z.strictObject({ text: dynamic(z.string()), tone }),
+			description:
+				'A paragraph of text. `tone: "muted"` for secondary text, `tone: "caption"` for small print such as sources and footnotes.',
+			props: z.strictObject({
+				text: dynamic(z.string()),
+				tone: z.enum(['default', 'muted', 'caption']).nullish()
+			}),
 			slots: []
 		},
 		Checkbox: {
-			description: 'A labelled checkbox. Bind `checked` to state to save the choice.',
-			props: z.strictObject({ label: dynamic(z.string()), checked: dynamic(z.boolean()) }),
+			description:
+				'A labelled checkbox. Bind `checked` to state to save the choice. A ticked `task` (the default) is struck through as done; use `role: "option"` for a setting that is on or off.',
+			props: z.strictObject({
+				label: dynamic(z.string()),
+				checked: dynamic(z.boolean()),
+				role: z.enum(['task', 'option']).nullish()
+			}),
 			slots: []
 		},
 		Progress: {
@@ -488,6 +501,26 @@ export const widgetCatalog = {
 		Divider: {
 			description: 'A horizontal rule between groups.',
 			props: z.strictObject({}),
+			slots: []
+		},
+		Callout: {
+			description:
+				'A short note set apart from the text around it, such as a limit or an important boundary. `tone: "warning"` for a risk.',
+			props: z.strictObject({
+				title: dynamic(z.string()).nullish(),
+				text: dynamic(z.string()),
+				tone: z.enum(['info', 'warning']).nullish()
+			}),
+			slots: []
+		},
+		Steps: {
+			description:
+				'Numbered steps in order, such as the path a request takes. Each item has a `title` and optional `text`; the widget numbers them, so leave numbers out of the titles.',
+			props: z.strictObject({
+				items: dynamic(
+					z.array(z.strictObject({ title: z.string().min(1), text: z.string().nullish() }))
+				)
+			}),
 			slots: []
 		},
 		Metric: {
@@ -650,9 +683,8 @@ export const widgetTemplates = {
 				row: {
 					type: 'Stack',
 					props: { direction: 'horizontal', gap: 'md' },
-					children: ['name', 'status', 'flag']
+					children: ['status', 'flag']
 				},
-				name: { type: 'Text', props: { text: { $item: 'name' } }, children: [] },
 				status: {
 					type: 'Select',
 					props: {

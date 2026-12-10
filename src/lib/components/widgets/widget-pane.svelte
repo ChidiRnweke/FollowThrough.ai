@@ -87,6 +87,7 @@
 				</Tabs.List>
 				<Tabs.Content value="widget" class="pt-6">
 					<WidgetView
+						surface="page"
 						{widget}
 						sources={widgetSources(widget)}
 						onChange={(change) => widgetEdits.stage(editor, widgetId, change)}
@@ -104,6 +105,7 @@
 			</Tabs.Root>
 		{:else if widget}
 			<WidgetView
+				surface="page"
 				{widget}
 				sources={widgetSources(widget)}
 				onChange={(change) => widgetEdits.stage(editor, widgetId, change)}

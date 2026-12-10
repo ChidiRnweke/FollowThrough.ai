@@ -546,6 +546,8 @@
 					<div
 						class={cn('flex-1 min-h-0 min-w-0 basis-0 relative', mode === 'both' ? 'border-r' : '')}
 					>
+						<!-- The label size from `md` up only: a phone keeps the field's 16px, below which iOS
+						     Safari zooms the page when the field takes focus. -->
 						<!-- chisel-ignore design-system:no-raw-font-family -- A Mermaid source editor; mono is the code face. -->
 						<Textarea
 							bind:value={editCode}
@@ -553,7 +555,7 @@
 							placeholder="graph TD&#10;  A[Start] --> B[End]"
 							spellcheck={false}
 							aria-label="Mermaid source"
-							class="mermaid-code-editor size-full field-sizing-fixed resize-none rounded-none border-none p-4 font-mono text-label leading-relaxed"
+							class="mermaid-code-editor size-full field-sizing-fixed resize-none rounded-none border-none p-4 font-mono leading-relaxed md:text-label"
 						/>
 						<!-- Keyboard hints -->
 						<div

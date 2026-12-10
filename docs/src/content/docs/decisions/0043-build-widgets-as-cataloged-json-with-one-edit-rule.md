@@ -141,7 +141,10 @@ revision, so a caller can read the widget again and retry.
 schemas, slots and descriptions. Version 3 has Stack, Grid, Card, Heading, Text, Checkbox,
 Progress, Metric, TextInput, NumberInput, Slider, Select, Table, DataTable, Badge, Button,
 LineChart, AreaChart, BarChart and Divider, and adds the layout's `derived` formulas and
-`sources`. A version only adds, so every older layout stays valid. A layout can use only these components. A prop is either a literal that matches the
+`sources`. Version 4 adds Callout and Steps, the `caption` tone of Text, the `option` role of
+Checkbox (a ticked task is struck through, a ticked option is not; `task` stays the default, so a
+stored checkbox keeps its meaning) and the `xl` gap of Stack and Grid. A version only adds, so
+every older layout stays valid. A layout can use only these components. A prop is either a literal that matches the
 component's schema or one of a fixed set of state expressions (`$state`, `$bindState`, `$item`,
 `$bindItem`, `$index`, `$template`). Element bindings may use only the json-render built-in state
 actions (`setState`, `pushState`, `removeState`, `validateForm`). `visible` takes exactly

@@ -1070,7 +1070,7 @@ describe('Agent tool coverage invariants', () => {
 		const factory = capabilityDependencies<ControllerFactory>({ widgets: () => controller });
 		expect(
 			await directToolFor('auto_accept', 'read_widget_catalog', { factory }).invoke({} as never, '')
-		).toMatchObject({ catalogVersion: 3, reference: expect.stringContaining('Text') });
+		).toMatchObject({ catalogVersion: 4, reference: expect.stringContaining('Text') });
 	});
 	it('still rejects malformed non-empty arguments', async () => {
 		const failure = await directToolFor('auto_accept', 'read_widget_catalog').invoke(
