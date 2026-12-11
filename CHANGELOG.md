@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.15.3](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.15.2...v6.15.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **shell:** keep row actions under their open menu and word labelled checkboxes and blank text ([#555](https://github.com/ChidiRnweke/FollowThrough.ai/issues/555)) ([983c4da](https://github.com/ChidiRnweke/FollowThrough.ai/commit/983c4daa89402cd75f521ec2d145c9ed4dec6e22))
+
 ## [6.15.2](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.15.1...v6.15.2) (2026-12-11)
 
 
