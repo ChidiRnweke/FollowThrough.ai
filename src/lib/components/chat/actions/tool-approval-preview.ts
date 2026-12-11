@@ -229,26 +229,29 @@ export type NoteChange =
 			readonly title: string;
 			readonly document: Note['document'];
 	  }
-	| NoteChangeFailure;
+	/**
+	 * A new note whose Markdown this device could not read into a note. The server reads it
+	 * again and decides; the browser only predicts, so the person can still approve. The card
+	 * says it cannot preview the note and shows the Markdown as it was sent.
+	 */
+	| {
+			readonly kind: 'unpreviewed';
+			readonly title: string;
+			readonly markdown: string;
+	  }
+	| { readonly kind: 'failure'; readonly problems: readonly string[] };
 
-type NoteChangeFailure = { readonly kind: 'failure'; readonly problems: readonly string[] };
-
-/**
- * A new note's body as the server will store it: the server reads the same Markdown with the
- * same codec, so a body that cannot be read here cannot be created there either.
- */
+/** A new note's body as this device reads it, with the codec the server uses. */
 const readNewBody = (
 	markdown: string
-): { readonly kind: 'read'; readonly document: Note['document'] } | NoteChangeFailure => {
+):
+	{ readonly kind: 'read'; readonly document: Note['document'] } | { readonly kind: 'failure' } => {
 	try {
 		return { kind: 'read', document: noteMarkdown.read(markdown).document };
 	} catch {
-		return {
-			kind: 'failure',
-			problems: [
-				'This note’s Markdown could not be read, so it cannot be created. Reject this call.'
-			]
-		};
+		// Not a refusal: the reader here can fail where the server's does not (a body nested
+		// past this browser's stack), and the server checks the write anyway.
+		return { kind: 'failure' };
 	}
 };
 
@@ -257,16 +260,19 @@ const createdNote = (args: AgentPayloadObject): ApprovalPreview => {
 	// A note without a body is its title and place, which the argument fields already say; a
 	// call without a project fails on the server, which lists the projects to choose from.
 	if (typeof markdown !== 'string' || typeof projectId !== 'string') return { kind: 'arguments' };
+	const named = typeof title === 'string' && title.trim() ? title : 'Untitled note';
 	const body = readNewBody(markdown);
-	if (body.kind === 'failure') return { kind: 'note', change: body };
 	return {
 		kind: 'note',
-		change: {
-			kind: 'created',
-			projectId: projectId as ProjectId,
-			title: typeof title === 'string' && title.trim() ? title : 'Untitled note',
-			document: body.document
-		}
+		change:
+			body.kind === 'read'
+				? {
+						kind: 'created',
+						projectId: projectId as ProjectId,
+						title: named,
+						document: body.document
+					}
+				: { kind: 'unpreviewed', title: named, markdown }
 	};
 };
 

@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { DrawioEmbedRuleService } from '$lib/services/diagrams/embeds';
+/** Embeds resolved by the one rule, as the app resolves them. */
+const embedRule = new DrawioEmbedRuleService();
 import { render } from 'vitest-browser-svelte';
 import {
 	drawioDiagramBuilder,
 	madeInStudio,
-	noteBuilder
+	noteBuilder,
+	testProjectId
 } from '$lib/testing/workspace/fixtures/domain-builders';
 import type { Note, ProseMirrorDocument } from '$lib/models/notes';
 import type { WriteConflictView } from '$lib/models/outbox';
@@ -96,7 +100,7 @@ describe('A conflict on a note that embeds a project diagram', () => {
 		const screen = await render(NoteConflictDialog, {
 			open: true,
 			record: record(),
-			resolveDrawio: () => ({ kind: 'resolved', diagram: studio }),
+			resolveDrawio: () => embedRule.resolve(testProjectId(), studio),
 			onUseRemote: async () => undefined,
 			onKeepLocal: async () => undefined
 		});

@@ -105,6 +105,27 @@ describe('diffNoteDocuments', () => {
 	});
 });
 
+// The editor inserts an empty paragraph between a heading and a diagram when it loads a note,
+// and its next save stores it. A note an agent wrote has none, so the person's first edit
+// added one they never typed or saw. A conflict review once washed it as a change.
+describe('an empty paragraph on one side only', () => {
+	const figure: ProseMirrorNode = { type: 'drawio', attrs: { diagramId: 'flow' } };
+	const empty: ProseMirrorParagraphNode = { type: 'paragraph' };
+
+	it('is not a change', () => {
+		const base = doc(heading('Request path'), figure, para('Each hop retries.'));
+		const candidate = doc(heading('Request path'), empty, figure, para('Each hop retries.'));
+		const result = comparison.compare(base, candidate, { focus: false });
+		expect({
+			counts: result.counts,
+			candidate: result.candidate.kinds.map((block) => block.kind)
+		}).toEqual({
+			counts: { added: 0, removed: 0 },
+			candidate: ['context', 'context', 'context', 'context']
+		});
+	});
+});
+
 describe('comparison summary', () => {
 	it('counts added and removed blocks', () => {
 		expect(

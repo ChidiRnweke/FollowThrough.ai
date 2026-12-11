@@ -23,7 +23,7 @@ import VideoExtendedComp from '../VideoExtended.svelte';
 import IFrameComp from '../IFrame.svelte';
 import DrawioComp from '../Drawio.svelte';
 import type { Component } from 'svelte';
-import { MermaidNode, type DrawioEmbedView } from './nodes.js';
+import { MermaidNode, type DrawioEmbedView, type DrawioOptions } from './nodes.js';
 import type { NoteLinkTarget } from './NoteLinkSuggestion.js';
 import CalloutComp from '../Callout.svelte';
 import TableOfContents, {
@@ -85,6 +85,8 @@ export interface EdraEditorProps {
 	onDismissDrawio?: (reference: string) => Promise<void>;
 	getDrawioDiagram?: (reference: string) => DrawioEmbedView;
 	resolveDrawioHref?: (reference: string) => string | undefined;
+	/** How a draw.io card fits its pane; `bounded` in a pane with a height cap. */
+	drawioFit?: DrawioOptions['fit'];
 	/**
 	 * Opens the project-diagram picker. The editor raises the request; the app
 	 * presents the list and inserts the reference the user chooses.
@@ -158,7 +160,8 @@ export const createEditor = (props?: EdraEditorProps, extraExtensions: Extension
 			}),
 			Drawio(DrawioComp).configure({
 				getDiagram: props?.getDrawioDiagram,
-				resolveHref: props?.resolveDrawioHref
+				resolveHref: props?.resolveDrawioHref,
+				fit: props?.drawioFit ?? 'full'
 			}),
 			DiagramDeletion,
 			SlashCommand.configure({ renderer: createSlashCommandRenderer }),

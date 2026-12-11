@@ -10,6 +10,7 @@
 	const diagramReviews = createDiagramReviews();
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
+	import * as Collapsible from '$lib/components/ui/collapsible';
 	import { Tip } from '$lib/components/ui/tooltip';
 	import * as Icon from '$lib/components/icons';
 	import NoteVersionDiff from '../../notes/note-version-diff.svelte';
@@ -224,7 +225,7 @@
 	 */
 	const expandable = $derived(
 		preview.kind === 'note'
-			? preview.change.kind !== 'failure'
+			? preview.change.kind === 'prepared' || preview.change.kind === 'created'
 			: preview.kind === 'arguments' && (fields.items?.length ?? 0) > COMPACT_ITEM_CAP
 	);
 	const consequence = $derived(approvalConsequence(tool));
@@ -322,6 +323,23 @@
 			<p class="text-sm text-muted-foreground">
 				Reviewed revision {preview.change.revision}. If the note changes, a new review is required.
 			</p>
+		{:else if preview.change.kind === 'unpreviewed'}
+			<!-- A prediction this device could not make is not a refusal: the server reads the
+			     Markdown again and decides, so Approve and Reject stay. -->
+			<p class="text-sm text-muted-foreground">This note cannot be previewed here.</p>
+			<Collapsible.Root>
+				<Collapsible.Trigger class="flex items-center gap-1 text-sm text-muted-foreground">
+					<Icon.ChevronDown class="size-3.5" />Markdown as sent
+				</Collapsible.Trigger>
+				<Collapsible.Content class="pt-2">
+					<pre
+						class="max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs break-all whitespace-pre-wrap">{preview
+							.change.markdown}</pre>
+				</Collapsible.Content>
+			</Collapsible.Root>
+			{#if fields.location}
+				<p class="provenance-caption pt-1">{fields.location}</p>
+			{/if}
 		{:else}
 			<!-- The whole new note, as it will read: there is nothing before it to compare with. -->
 			{@const projectId = preview.change.projectId}

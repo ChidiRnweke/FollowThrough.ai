@@ -278,6 +278,9 @@ type PairedKinds =
 	| { readonly kind: 'paired'; readonly base: DiffSideBlock; readonly candidate: DiffSideBlock }
 	| { readonly kind: 'unpaired' };
 
+const isEmptyParagraph = (block: ProseMirrorNode): boolean =>
+	block.type === 'paragraph' && (!('content' in block) || !block.content?.length);
+
 /**
  * How a replaced block reads against its replacement, when the two are versions of one
  * block rather than two different blocks: the same type, the same identity, and some text
@@ -346,13 +349,17 @@ const diffNoteDocuments = (base: ProseMirrorDocument, candidate: ProseMirrorDocu
 		const removed = change.removed ? change.value : [];
 		const added = change.removed && next?.added ? next.value : change.added ? change.value : [];
 		if (change.removed && next?.added) position += 1;
-		const removedKinds: DiffSideBlock[] = removed.map((_block, offset) => ({
+		// An empty paragraph says nothing a reader can weigh. The editor inserts one between a
+		// heading and a diagram when it loads a note, and its next save stores it, so a note an
+		// agent wrote gains one with the person's first edit. Marked, it was a change they never
+		// made; it reads as context on its side instead.
+		const removedKinds: DiffSideBlock[] = removed.map((block, offset) => ({
 			index: baseIndex + offset,
-			kind: 'removed'
+			kind: isEmptyParagraph(block) ? 'context' : 'removed'
 		}));
-		const addedKinds: DiffSideBlock[] = added.map((_block, offset) => ({
+		const addedKinds: DiffSideBlock[] = added.map((block, offset) => ({
 			index: candidateIndex + offset,
-			kind: 'added'
+			kind: isEmptyParagraph(block) ? 'context' : 'added'
 		}));
 		for (let offset = 0; offset < Math.min(removed.length, added.length); offset += 1) {
 			const pair = pairBlocks(
@@ -381,9 +388,6 @@ const countNoteDiff = (diff: NoteDiff): NoteDiffCounts => {
 	for (const block of diff.base) if (block.kind !== 'context') removed += 1;
 	return { added, removed };
 };
-
-const isEmptyParagraph = (block: ProseMirrorNode): boolean =>
-	block.type === 'paragraph' && (!('content' in block) || !block.content?.length);
 
 /** One rendered top-level block, as much of it as alignment needs. */
 
