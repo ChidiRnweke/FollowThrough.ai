@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ContextChip } from '$lib/models/chat';
 import { testWidgetId } from '$lib/testing/widgets/fixtures/widgets';
-import { openedToChange, widgetBeingChanged } from './widget-focus';
+import { testNoteId } from '$lib/testing/workspace/fixtures/domain-builders';
+import { openedToChange, promptWithoutChip, widgetBeingChanged } from './widget-focus';
 
 const savings = testWidgetId(1);
 const chip: ContextChip = { kind: 'widget', id: savings, name: 'Savings simulator' };
@@ -77,5 +78,24 @@ describe('whether a chat was opened to change a widget', () => {
 	});
 	it('is not so for a chat opened any other way, whatever tab is in focus', () => {
 		expect(openedToChange(undefined)).toBe(false);
+	});
+});
+
+describe('the prompt left when the widget chip is taken away', () => {
+	const handoff = { prompt: 'Change this widget so that', chips: [chip] };
+
+	it('goes with the chip while it stands as "Change with agent" wrote it', () => {
+		expect(promptWithoutChip(' Change this widget so that', chip, handoff, keyOf)).toBe('');
+	});
+	it('stays once the person has written their own words into it', () => {
+		expect(
+			promptWithoutChip('Change this widget so that the deposit is 400', chip, handoff, keyOf)
+		).toBe('Change this widget so that the deposit is 400');
+	});
+	it('stays when the chip taken away is not the one the prompt was written for', () => {
+		const other: ContextChip = { kind: 'note', id: testNoteId(1), name: 'Planning note' };
+		expect(promptWithoutChip('Change this widget so that', other, handoff, keyOf)).toBe(
+			'Change this widget so that'
+		);
 	});
 });

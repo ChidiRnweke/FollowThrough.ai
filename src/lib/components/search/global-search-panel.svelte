@@ -141,83 +141,84 @@
 		so (DESIGN_SYSTEM: 8px inside a group, 24px between groups). Replace stays visible —
 		one compact row is not worth hiding behind a toggle.
 	-->
-	<div class="flex items-center gap-1">
-		<div class="relative min-w-0 flex-1">
-			<Input
-				bind:ref={searchInput}
-				value={globalSearch.query}
-				placeholder="Search notes and widgets"
-				aria-label="Search notes and widgets"
-				class="h-11 pr-14 sm:h-8"
-				oninput={(event) => {
-					globalSearch.edit({ query: event.currentTarget.value });
-				}}
-				onkeydown={(event) => {
-					if (event.key === 'Enter') void globalSearch.search();
-				}}
-			/>
-			<div class="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5">
-				<!-- chisel-ignore design-system:no-raw-font-family -- The toggle label is the literal search symbol Aa. -->
-				<Toggle
-					size="sm"
-					class="h-6 min-w-6 rounded px-1 font-mono text-xs aria-pressed:bg-accent aria-pressed:text-primary"
-					pressed={globalSearch.caseSensitive}
-					onPressedChange={(pressed) => {
-						globalSearch.edit({ caseSensitive: pressed });
-					}}
-					aria-label="Match case"
-				>
-					Aa
-				</Toggle>
-				<!-- chisel-ignore design-system:no-raw-font-family -- The toggle label is the literal regex symbol .*. -->
-				<Toggle
-					size="sm"
-					class="h-6 min-w-6 rounded px-1 font-mono text-xs aria-pressed:bg-accent aria-pressed:text-primary"
-					pressed={globalSearch.regex}
-					onPressedChange={(pressed) => {
-						globalSearch.edit({ regex: pressed });
-					}}
-					aria-label="Use regular expression"
-				>
-					.*
-				</Toggle>
-			</div>
-		</div>
-		<Select.Root type="single" value={projectFilter} onValueChange={pickProject}>
-			<Select.Trigger
+	<!-- The field has its row to itself, so its placeholder says in full what it searches at the
+	     panel's 351px and the phone sheet's 260px. Beside the project filter it kept 65px and read
+	     "Search nc". How to match, and where, are the row under it. -->
+	<div class="flex flex-col gap-item">
+		<Input
+			bind:ref={searchInput}
+			value={globalSearch.query}
+			placeholder="Search notes and widgets"
+			aria-label="Search notes and widgets"
+			class="h-11 sm:h-8"
+			oninput={(event) => {
+				globalSearch.edit({ query: event.currentTarget.value });
+			}}
+			onkeydown={(event) => {
+				if (event.key === 'Enter') void globalSearch.search();
+			}}
+		/>
+		<div class="flex items-center gap-1">
+			<!-- chisel-ignore design-system:no-raw-font-family -- The toggle label is the literal search symbol Aa. -->
+			<Toggle
 				size="sm"
-				aria-label="Filter by project"
-				class="h-11 w-auto min-w-0 sm:h-8 sm:w-44"
+				class="h-11 min-w-11 rounded-md px-1 font-mono text-xs aria-pressed:bg-accent aria-pressed:text-primary sm:h-8 sm:min-w-8"
+				pressed={globalSearch.caseSensitive}
+				onPressedChange={(pressed) => {
+					globalSearch.edit({ caseSensitive: pressed });
+				}}
+				aria-label="Match case"
 			>
-				{projectFilter === 'all'
-					? 'All projects'
-					: (projects.find((project) => project.id === projectFilter)?.name ?? 'Project')}
-			</Select.Trigger>
-			<Select.Content>
-				<Select.Group>
-					<Select.Item value="all">All projects</Select.Item>
-					{#each projects as project (project.id)}
-						<Select.Item value={project.id}>{project.name}</Select.Item>
-					{/each}
-				</Select.Group>
-			</Select.Content>
-		</Select.Root>
-		{#if onMoveToCanvas}
-			<Tip text="Open in workbench">
-				{#snippet children({ props })}
-					<Button
-						{...props}
-						variant="ghost"
-						size="icon-sm"
-						class="shrink-0"
-						aria-label="Open search in workbench"
-						onclick={onMoveToCanvas}
-					>
-						<Icon.External data-icon />
-					</Button>
-				{/snippet}
-			</Tip>
-		{/if}
+				Aa
+			</Toggle>
+			<!-- chisel-ignore design-system:no-raw-font-family -- The toggle label is the literal regex symbol .*. -->
+			<Toggle
+				size="sm"
+				class="h-11 min-w-11 rounded-md px-1 font-mono text-xs aria-pressed:bg-accent aria-pressed:text-primary sm:h-8 sm:min-w-8"
+				pressed={globalSearch.regex}
+				onPressedChange={(pressed) => {
+					globalSearch.edit({ regex: pressed });
+				}}
+				aria-label="Use regular expression"
+			>
+				.*
+			</Toggle>
+			<Select.Root type="single" value={projectFilter} onValueChange={pickProject}>
+				<Select.Trigger
+					size="sm"
+					aria-label="Filter by project"
+					class="h-11 w-auto min-w-0 flex-1 sm:h-8"
+				>
+					{projectFilter === 'all'
+						? 'All projects'
+						: (projects.find((project) => project.id === projectFilter)?.name ?? 'Project')}
+				</Select.Trigger>
+				<Select.Content>
+					<Select.Group>
+						<Select.Item value="all">All projects</Select.Item>
+						{#each projects as project (project.id)}
+							<Select.Item value={project.id}>{project.name}</Select.Item>
+						{/each}
+					</Select.Group>
+				</Select.Content>
+			</Select.Root>
+			{#if onMoveToCanvas}
+				<Tip text="Open in workbench">
+					{#snippet children({ props })}
+						<Button
+							{...props}
+							variant="ghost"
+							size="icon-sm"
+							class="shrink-0"
+							aria-label="Open search in workbench"
+							onclick={onMoveToCanvas}
+						>
+							<Icon.External data-icon />
+						</Button>
+					{/snippet}
+				</Tip>
+			{/if}
+		</div>
 	</div>
 	<div class="flex flex-col gap-item">
 		<div class="flex items-center gap-1">

@@ -11,6 +11,7 @@
 	import { Textarea } from '$lib/components/ui/textarea';
 	import * as Icon from '$lib/components/icons';
 	import { plainProblem } from './widget-json-problems';
+	import IssueText from './issue-text.svelte';
 
 	/**
 	 * Edit a widget as one JSON document, `{ "layout": …, "data": … }` (design system, "Widget
@@ -200,7 +201,7 @@
 								<Icon.Warning class="size-4 shrink-0 text-destructive" />
 								{problem.line === undefined ? 'Whole document' : `Line ${problem.line}`}
 							</p>
-							<p class="text-sm text-foreground">{problem.message}</p>
+							<p class="text-sm text-foreground"><IssueText text={problem.message} /></p>
 							{#if problem.line !== undefined}
 								{@const line = problem.line}
 								<Button

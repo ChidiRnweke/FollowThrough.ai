@@ -26,6 +26,7 @@ it('uses the real textarea selection to remove the first of two identical mentio
 		placeholder: 'Ask the agent… (@ to add context)',
 		mentionCandidates: [],
 		mentionPlace: () => undefined,
+		chipPlace: () => undefined,
 		highlighted: 0,
 		selectedImages: [],
 		agentAvailable: true,

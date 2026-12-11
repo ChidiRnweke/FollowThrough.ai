@@ -14,7 +14,7 @@
 	import * as ToggleGroup from '$lib/components/ui/toggle-group';
 	import * as Icon from '$lib/components/icons';
 	import ErrorBoundary from '$lib/components/layout/error-boundary.svelte';
-	import { WidgetView } from '$lib/components/widgets';
+	import { IssueText, WidgetView } from '$lib/components/widgets';
 	import type { Widget, WidgetValueChange } from '$lib/models/widgets';
 	import { workspaceViews as sourceViews } from '$lib/factories/workspace/session';
 	import { todayLocalDate } from '$lib/client/todos/local-date';
@@ -172,7 +172,11 @@
 {#snippet description()}
 	<div class="flex min-w-0 flex-col gap-bind">
 		<p class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-sm">
-			<span class="font-medium text-brand">{verb}</span>
+			<!-- Teal marks the live thing (design system, "Accent discipline"); a refusal is not
+			     one, so its verb is neutral ink, as resting text is. -->
+			<span class="font-medium {change.kind === 'refused' ? 'text-muted-foreground' : 'text-brand'}"
+				>{verb}</span
+			>
 			{#if subject}
 				<span class="min-w-0 font-semibold text-foreground">{subject}</span>
 			{/if}
@@ -232,7 +236,7 @@
 		{/if}
 		{#if change.kind === 'refused'}
 			{@const refusal = change}
-			<p class="text-sm text-foreground">{refusal.reason}</p>
+			<p class="text-sm text-foreground"><IssueText text={refusal.reason} /></p>
 			{#if refusal.certainty === 'unsaved'}
 				<!-- Why this device cannot be sure: the newer copy is its own, and the server may
 				     still accept the edit, so Approve anyway stays. -->
@@ -253,7 +257,7 @@
 								class="flex flex-col gap-bind rounded-md bg-brand/10 px-2 py-1.5 font-mono {CHAT_TEXT_EVIDENCE} break-words text-foreground dark:bg-brand/15"
 							>
 								{#each refusal.problems as problem, index (index)}
-									<li>{problem}</li>
+									<li><IssueText text={problem} /></li>
 								{/each}
 							</ul>
 							{#if showFooter && refusal.certainty !== 'certain'}

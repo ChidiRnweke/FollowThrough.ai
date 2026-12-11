@@ -6,3 +6,4 @@ export { default as WidgetGallery } from './library/widget-gallery.svelte';
 export { default as WidgetChooser } from './widget-chooser.svelte';
 export type { WidgetPick, WidgetDestination } from './widget-chooser.svelte';
 export { widgetEdits, type WidgetEditOutcome } from './widget-edits';
+export { default as IssueText } from './issue-text.svelte';

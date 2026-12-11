@@ -4,8 +4,9 @@
 	import WidgetView from '../widget-view.svelte';
 
 	/**
-	 * A gallery tile's picture of a widget: the whole widget in its note frame, drawn at one scale
-	 * for every tile, read-only and out of the tab order (design system, "Widget gallery").
+	 * A gallery tile's picture of a widget: the whole widget body in its note frame, without the
+	 * band, drawn at one scale for every tile, read-only and out of the tab order (design system,
+	 * "Widget gallery"). The tile's caption is its one title, so the band would print it twice.
 	 *
 	 * The widget is laid out at the width it would have at full size and drawn at `scale`, so a
 	 * tile shows what a note shows, only smaller. A widget taller than `cap` stops at the last
@@ -131,7 +132,7 @@
 					style:width="{naturalWidth}px"
 					style:transform="scale({scale})"
 				>
-					<WidgetView surface="preview" {widget} {sources} />
+					<WidgetView surface="tile" {widget} {sources} />
 				</div>
 			</div>
 		{:else}

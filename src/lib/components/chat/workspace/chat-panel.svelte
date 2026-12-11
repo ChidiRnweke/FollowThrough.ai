@@ -53,7 +53,8 @@
 	import type { ComposerSelection, MentionHistory } from '$lib/models/chat';
 	import { readMentionInput } from '$lib/client/agent/mention-input';
 	import { MENTION_PATTERN } from '$lib/models/chat';
-	import { openedToChange, widgetBeingChanged } from './widget-focus';
+	import { openedToChange, promptWithoutChip, widgetBeingChanged } from './widget-focus';
+	import { namesakeProject } from './widget-namesakes';
 
 	const { chipKeyOf, contextResourceRefOf } = agentContext;
 
@@ -468,6 +469,10 @@
 		return shell?.projects.find((project) => project.id === projectId)?.name;
 	}
 
+	/** Every live widget with its project, to tell a chip from a widget of the same name. */
+	const widgetEntries = $derived(workspaceViews.widgetEntries());
+	const chipPlace = (chip: ContextChip): string | undefined => namesakeProject(chip, widgetEntries);
+
 	const mentionCandidates = $derived(
 		mentionQuery === undefined || !shell
 			? []
@@ -510,6 +515,11 @@
 			prompt = chat.mentionDraft.present.text;
 		}
 		chat.removeChip(chip);
+		// "Change this widget so that" was written for the chip; untouched, it goes with it.
+		if (handoff && chip.kind !== 'selection') {
+			const left = promptWithoutChip(prompt, chip, handoff, chipKeyOf);
+			if (left !== prompt) replacePrompt(left);
+		}
 		saveDraft();
 	}
 
@@ -914,6 +924,7 @@
 				chips={visibleChips}
 				{mentionCandidates}
 				{mentionPlace}
+				{chipPlace}
 				{highlighted}
 				{selectedImages}
 				agentAvailable={agentAvailable && chat.canExecute}

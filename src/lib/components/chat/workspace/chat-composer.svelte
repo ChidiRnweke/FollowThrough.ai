@@ -47,6 +47,7 @@
 		chips,
 		mentionCandidates,
 		mentionPlace,
+		chipPlace,
 		highlighted,
 		selectedImages,
 		agentAvailable,
@@ -85,6 +86,11 @@
 		mentionCandidates: readonly ResourceChip[];
 		/** The project a candidate lives in, shown beside it so same-named items differ. */
 		mentionPlace: (candidate: ResourceChip) => string | undefined;
+		/**
+		 * The project of a chip whose name another of the person's widgets shares, shown on the
+		 * chip as the @ menu showed it, so the two stay apart once one is picked.
+		 */
+		chipPlace: (chip: ContextChip) => string | undefined;
 		highlighted: number;
 		selectedImages: readonly ConversationImageInput[];
 		agentAvailable: boolean;
@@ -126,12 +132,13 @@
 	     highlighted, and is let go once the caret lands somewhere else. The dashed, unfilled
 	     badge says that; a pin, by contrast, stays where it was put. -->
 	{@const live = automatic && chip.kind === 'selection'}
+	{@const place = live ? undefined : chipPlace(chip)}
 	<!-- A pinned passage spends part of its width on the word count, so the title would be
 	     truncated past use inside a resource chip's budget. The extra room buys back the note
 	     name, which is the half that says where the passage came from. -->
 	<Badge
 		variant={live ? 'outline' : 'secondary'}
-		class="{chip.kind === 'selection' ? 'max-w-60' : 'max-w-44'} gap-1 pr-1 {live
+		class="{chip.kind === 'selection' || place ? 'max-w-60' : 'max-w-44'} gap-1 pr-1 {live
 			? 'border-dashed text-muted-foreground'
 			: ''}"
 	>
@@ -164,7 +171,10 @@
 		<!-- Naming the note would be a worse label here: the highlight is not the note, and it
 		     is about to be some other part of it. The title is on the hover card instead. -->
 		<span class="truncate">{live ? 'Current selection' : chip.name}</span>
-		{#if chip.kind === 'folder'}
+		{#if place}
+			<!-- The project, as the @ menu named it: two widgets can share a name. -->
+			<span class="min-w-0 truncate text-xs text-muted-foreground">{place}</span>
+		{:else if chip.kind === 'folder'}
 			<span class="shrink-0 text-xs text-muted-foreground">
 				{chip.noteCount === 1 ? '1 note' : `${chip.noteCount} notes`}
 			</span>
@@ -186,7 +196,9 @@
 				? 'Remove the current selection from context'
 				: chip.kind === 'selection'
 					? `Remove the passage pinned from ${chip.name} from context`
-					: `Remove ${chip.name} from context`}
+					: place
+						? `Remove ${chip.name} (${place}) from context`
+						: `Remove ${chip.name} from context`}
 			onclick={() => onremovechip(chip, automatic)}
 		>
 			<Icon.Close />

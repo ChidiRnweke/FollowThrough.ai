@@ -48,6 +48,18 @@
 		})
 	);
 
+	/**
+	 * Approve answers every call, and the server refuses what the check refuses, so the label
+	 * counts what will be made and says how many will not: "Approve 2 · 1 will be refused".
+	 */
+	const approveLabel = $derived(
+		refused.length === 0
+			? `Approve all (${tools.length})`
+			: refused.length === tools.length
+				? `Approve anyway · all ${tools.length} will be refused`
+				: `Approve ${tools.length - refused.length} · ${refused.length} will be refused`
+	);
+
 	// A single call keeps its own card exactly as before — the bundle is what changes, not
 	// the ordinary case.
 	const bundled = $derived(tools.length > 1);
@@ -86,9 +98,7 @@
 		{/each}
 		<!-- Wraps on a phone: a third action does not fit beside Approve all and Reject all at 390px. -->
 		<div class="flex flex-wrap gap-2">
-			<Button size="sm" disabled={busy || unavailable} onclick={onapprove}
-				>Approve all ({tools.length})</Button
-			>
+			<Button size="sm" disabled={busy || unavailable} onclick={onapprove}>{approveLabel}</Button>
 			<Button size="sm" variant="ghost" disabled={busy} onclick={onreject}>Reject all</Button>
 			{#if refused.length > 0}
 				<Button

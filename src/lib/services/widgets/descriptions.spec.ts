@@ -100,6 +100,13 @@ describe('a data change in the words the widget shows', () => {
 			{ kind: 'added', label: 'Item', value: 'Fourth step' }
 		]);
 	});
+	it('names an added row that has no name by its first values and their columns', () => {
+		const matrix = widgetTemplates.decision;
+		const options = [...matrix.data.options, { impact: 4, cost: 1, risk: 3 }];
+		expect(read(matrix.layout, matrix.data, { ...matrix.data, options })).toEqual([
+			{ kind: 'added', label: 'Row', value: 'Impact 4, Low cost 1, Low risk 3' }
+		]);
+	});
 	it('falls back to the path when nothing shows the value', () => {
 		expect(read(savings.layout, savings.data, { ...savings.data, note: 'Spring' })).toEqual([
 			{ kind: 'added', label: '/note', value: 'Spring' }
@@ -594,6 +601,50 @@ describe('a layout change in plain words', () => {
 			{ kind: 'added', label: 'Callout', value: 'Rates are yearly.' }
 		]);
 	});
+	it('shows the words a title takes where it read the widget data before', () => {
+		const loan = widgetTemplates.loan.layout;
+		const after: WidgetLayout = {
+			...loan,
+			elements: {
+				...loan.elements,
+				card: {
+					...loan.elements.card,
+					props: { ...loan.elements.card.props, title: 'Mortgage payoff' }
+				}
+			}
+		};
+		expect(describer.layoutChanges(loan, after)).toEqual([
+			{
+				kind: 'changed',
+				label: 'Card title',
+				from: 'the value of “title” in the data',
+				to: 'Mortgage payoff'
+			}
+		]);
+	});
+	it('says in words which formula a figure reads instead', () => {
+		const after: WidgetLayout = {
+			...savings.layout,
+			elements: {
+				...savings.layout.elements,
+				interest: {
+					...savings.layout.elements.interest,
+					props: {
+						...savings.layout.elements.interest.props,
+						value: { $state: '/derived/balanceText' }
+					}
+				}
+			}
+		};
+		expect(describer.layoutChanges(savings.layout, after)).toEqual([
+			{
+				kind: 'changed',
+				label: '“Interest earned” value',
+				from: 'the formula “interestText”',
+				to: 'the formula “balanceText”'
+			}
+		]);
+	});
 	it('says the parts were rearranged when only their order moves', () => {
 		const after: WidgetLayout = {
 			...savings.layout,
@@ -649,6 +700,42 @@ describe('why a proposal cannot be approved, in plain words', () => {
 				'create'
 			)
 		).toBe(said);
+	});
+	it('counts the problems the sentence does not name', () => {
+		expect(
+			describer.refusalReason(
+				[
+					{
+						path: '/layout/elements/a',
+						message: 'Element "a" references child "zz" which does not exist in the elements map.'
+					},
+					{ path: '/layout/elements/a/type', message: 'Chart3D is not in the widget catalog' }
+				],
+				'create'
+			)
+		).toBe(
+			"The agent's widget uses “Chart3D”, which widgets cannot show yet, and has 1 more problem, so it cannot be added as written."
+		);
+	});
+	it("counts the problems after the inspection's own sentence", () => {
+		const said =
+			'`/derived/topic.rows` finds nothing; `$state` takes a JSON pointer: `/derived/topic/rows`';
+		expect(
+			describer.refusalReason(
+				[
+					{ path: '/layout/elements/heading/props/text', message: said },
+					{
+						path: '/layout/elements/a',
+						message: 'Element "a" references child "b" which does not exist in the elements map.'
+					},
+					{
+						path: '/layout/elements/c',
+						message: 'Element "c" references child "d" which does not exist in the elements map.'
+					}
+				],
+				'edit'
+			)
+		).toBe(`${said}. The check found 2 more problems.`);
 	});
 	it('puts a schema finding in plain words', () => {
 		expect(

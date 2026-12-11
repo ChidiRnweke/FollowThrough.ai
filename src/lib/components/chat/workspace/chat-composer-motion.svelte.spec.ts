@@ -31,6 +31,7 @@ const base = {
 	chips: [],
 	mentionCandidates: [],
 	mentionPlace: () => undefined,
+	chipPlace: () => undefined,
 	highlighted: 0,
 	selectedImages: [],
 	agentAvailable: true,

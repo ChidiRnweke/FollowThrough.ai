@@ -1,6 +1,7 @@
 import '../../../routes/layout.css';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { page } from 'vitest/browser';
 import type { NoteSearchContentMatch, NoteSearchHit } from '$lib/models/notes';
 import { createGlobalSearch } from '$lib/factories/search/global-search';
 import type { GlobalSearchController } from '$lib/controllers/search/global-search';
@@ -39,6 +40,34 @@ describe('The toolbar defines the search in two rows', () => {
 	it('keeps the replace text field and project filter without a replace toggle', async () => {
 		const screen = await render(GlobalSearchPanel, { globalSearch, graph: fixture.graph });
 		await expect.element(screen.getByPlaceholder('Replace with...')).toBeVisible();
+	});
+});
+
+describe('The search field says what it searches', () => {
+	// "Search notes and widgets" was cut to "Search nc" by the Aa and .* toggles at the panel's
+	// real width: 351px of content in the 384px panel, 260px in the sheet on a 390px phone.
+	it.each([
+		[1440, 351],
+		[390, 260]
+	])('shows its whole placeholder at %ipx', async (viewport, width) => {
+		await page.viewport(viewport, 900);
+		const host = document.createElement('div');
+		host.style.width = `${width}px`;
+		document.body.append(host);
+		const screen = render(GlobalSearchPanel, {
+			globalSearch,
+			graph: fixture.graph,
+			onMoveToCanvas: () => undefined
+		});
+		host.append(screen.container);
+		const field = screen.getByPlaceholder('Search notes and widgets').element();
+		const style = getComputedStyle(field);
+		const context = document.createElement('canvas').getContext('2d')!;
+		context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+		const room = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+		const text = context.measureText('Search notes and widgets').width;
+		host.remove();
+		expect(room - text).toBeGreaterThanOrEqual(0);
 	});
 });
 

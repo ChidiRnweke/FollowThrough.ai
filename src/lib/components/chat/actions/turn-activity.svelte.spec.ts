@@ -1,8 +1,10 @@
+import '../../../../routes/layout.css';
 import { noteBuilder, shellContextBuilder } from '$lib/testing/workspace/fixtures/domain-builders';
 import type { NoteId } from '$lib/models/notes';
 import type { ProjectId } from '$lib/models/projects';
 import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { page } from 'vitest/browser';
 
 import type { ChatToolActivity } from '$lib/stores/agent/chat-tools';
 import { chatToolActivity, type ToolActivityOverrides } from '$lib/testing/agent/tool-activity';
@@ -126,6 +128,32 @@ describe('A widget the agent created or changed', () => {
 			.element(screen.getByRole('button', { name: 'Open Month-end checklist in a tab' }))
 			.toBeVisible();
 		expect(rowMark(screen, 'Month-end checklist')).toBe(widgetMark());
+	});
+
+	// Only a 24px icon at the far edge opened the widget; the row that names it did nothing.
+	it('makes the whole row the one way to open it, 44px tall on a phone', async () => {
+		await page.viewport(390, 844);
+		const screen = await renderTurn([
+			call({
+				name: 'create_widget',
+				arguments: { title: 'Month-end checklist', projectId: 'proj-1', noteId: NOTE_ID },
+				output: {
+					widgetId: WIDGET_ID,
+					title: 'Month-end checklist',
+					embed: `:::widgetNode {widgetId='${WIDGET_ID}'} :::`
+				}
+			})
+		]);
+		const open = screen.getByRole('button', { name: 'Open Month-end checklist in a tab' });
+		await expect.element(open).toBeVisible();
+		const stops = [...screen.container.querySelectorAll('a, button')].filter((element) =>
+			/Month-end/.test(`${element.textContent} ${element.getAttribute('aria-label')}`)
+		);
+		expect({
+			holdsTheName: open.element().textContent?.includes('Month-end checklist'),
+			stops: stops.length,
+			tall: open.element().getBoundingClientRect().height >= 44
+		}).toEqual({ holdsTheName: true, stops: 1, tall: true });
 	});
 
 	it('names and opens an edited widget by the widget the edit returned', async () => {

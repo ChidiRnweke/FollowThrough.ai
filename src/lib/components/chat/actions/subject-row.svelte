@@ -168,15 +168,34 @@
 			</div>
 		</Collapsible.Content>
 	</Collapsible.Root>
+{:else if openable}
+	<!-- Nothing behind it, so no chevron, and the row has one action: opening what it names. The
+	     whole row is that control — one tab stop named by where it goes, 44px tall on a phone —
+	     and the arrow at its end stays as the hint. A 24px arrow alone at the far edge was the
+	     only target, and the name beside it did nothing when clicked. -->
+	<div class="flex min-w-0 items-center" role={alert}>
+		<Button
+			variant="ghost"
+			size="sm"
+			class="{CHAT_ROW_STATEMENT} min-h-11 min-w-0 flex-1 shrink md:min-h-0"
+			aria-label={entityActionLabel(subject.entity)}
+			onclick={() => openEntity(subject.entity)}
+		>
+			<span class={CHAT_ROW_ICON} aria-hidden="true"></span>
+			{@render statement()}
+			<span class="flex-1" aria-hidden="true"></span>
+			<Icon.External class="{CHAT_ROW_ICON} text-muted-foreground" aria-hidden="true" />
+		</Button>
+	</div>
 {:else}
-	<!-- Nothing behind it, so no chevron. The row keeps the chevron's width as blank space so a
-	     mixed column still reads as one column rather than as two ragged ones. -->
+	<!-- Nothing behind it and nowhere to open, so no chevron and no arrow. The row keeps the
+	     chevron's width as blank space so a mixed column still reads as one column rather than
+	     as two ragged ones. -->
 	<div class="flex min-w-0 items-center gap-1" role={alert}>
 		<div class="{CHAT_ROW_STATEMENT} min-w-0 flex-1">
 			<span class={CHAT_ROW_ICON} aria-hidden="true"></span>
 			{@render statement()}
 		</div>
-		{@render openAction()}
 	</div>
 {/if}
 

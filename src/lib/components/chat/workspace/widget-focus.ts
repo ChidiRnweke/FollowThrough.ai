@@ -44,3 +44,19 @@ export const widgetBeingChanged = (
  */
 export const openedToChange = (handoff: ChatHandoff | undefined): boolean =>
 	handoff?.chips?.some((chip) => chip.kind === 'widget') ?? false;
+
+/**
+ * The composer's text once a chip is taken away. The sentence an invocation wrote for its chip
+ * ("Change this widget so that") means nothing without the chip, so while it stands as written
+ * it goes with the chip. Text the person typed or changed stays as it is.
+ */
+export const promptWithoutChip = (
+	remaining: string,
+	chip: Pick<ContextChip, 'kind' | 'id'>,
+	handoff: ChatHandoff,
+	keyOf: (chip: Pick<ContextChip, 'kind' | 'id'>) => string
+): string =>
+	handoff.chips?.some((pinned) => keyOf(pinned) === keyOf(chip)) &&
+	remaining.trim() === handoff.prompt.trim()
+		? ''
+		: remaining;

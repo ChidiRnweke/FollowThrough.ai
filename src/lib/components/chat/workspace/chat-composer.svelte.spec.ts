@@ -55,6 +55,7 @@ const base = {
 	chips: [],
 	mentionCandidates: [],
 	mentionPlace: () => undefined,
+	chipPlace: () => undefined,
 	highlighted: 0,
 	selectedImages: [],
 	agentAvailable: true,
@@ -348,6 +349,23 @@ describe('What the composer asks for, and how the @ menu names its candidates', 
 			option.textContent?.replace(/\s+/g, ' ').trim()
 		);
 		expect(options).toEqual(['Checklist Household finances', 'Checklist Acme rebrand']);
+	});
+
+	// After picking one of two same-named widgets, the chip read only "Checklist".
+	it('names the project on the chip of a widget whose name another widget shares', async () => {
+		const acme = { kind: 'widget' as const, id: testWidgetId(2), name: 'Checklist' };
+		const screen = await render(ChatComposer, {
+			...base,
+			chips: [acme],
+			chipPlace: (chip: ContextChip) => (chip.id === acme.id ? 'Acme rebrand' : undefined)
+		});
+		const remove = screen.getByRole('button', {
+			name: 'Remove Checklist (Acme rebrand) from context'
+		});
+		await expect.element(remove).toBeVisible();
+		expect(
+			remove.element().closest('[data-slot="badge"]')?.textContent?.replace(/\s+/g, ' ').trim()
+		).toBe('Checklist Acme rebrand');
 	});
 
 	it('asks for a change when the chat was opened on a widget', async () => {
