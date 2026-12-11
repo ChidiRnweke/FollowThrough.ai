@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.15.2](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.15.1...v6.15.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **shell:** quiet stray tooltips, clear sidebar names and word widget approvals plainly ([#552](https://github.com/ChidiRnweke/FollowThrough.ai/issues/552)) ([556d337](https://github.com/ChidiRnweke/FollowThrough.ai/commit/556d33776f32ee0817443b43c12a03a03c0ececa))
+
 ## [6.15.1](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.15.0...v6.15.1) (2026-12-11)
 
 
