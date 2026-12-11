@@ -84,7 +84,8 @@
 				onrefusal={(value) => (refusals[index] = value)}
 			/>
 		{/each}
-		<div class="flex gap-2">
+		<!-- Wraps on a phone: a third action does not fit beside Approve all and Reject all at 390px. -->
+		<div class="flex flex-wrap gap-2">
 			<Button size="sm" disabled={busy || unavailable} onclick={onapprove}
 				>Approve all ({tools.length})</Button
 			>
