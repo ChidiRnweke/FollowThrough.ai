@@ -72,6 +72,7 @@
 	const valued = (row: WidgetValueChange) =>
 		row.kind === 'changed' ||
 		row.kind === 'rewired' ||
+		row.kind === 'unwired' ||
 		row.kind === 'added' ||
 		row.kind === 'removed';
 
@@ -156,6 +157,10 @@
 						<span class="text-brand-muted-foreground">added</span>
 					{:else if row.kind === 'removed'}
 						<del class="text-brand-muted-foreground">{row.value}</del>
+						<span class="text-brand-muted-foreground">removed</span>
+					{:else if row.kind === 'unwired'}
+						<!-- What the setting read, in words: a description, so not struck through. -->
+						<span class="text-brand-muted-foreground">{row.from}</span>
 						<span class="text-brand-muted-foreground">removed</span>
 					{:else if row.kind === 'described'}
 						<span>{row.says}</span>

@@ -163,6 +163,59 @@ describe('a data change in the words the widget shows', () => {
 });
 
 /**
+ * The words of a row are what a person reads to decide. A value with nothing in it says so plainly,
+ * a checkbox says whether it is ticked, and blank text is blank whether it holds spaces or not.
+ */
+describe('a data change that holds blanks, in words a person can use', () => {
+	const matrix = widgetTemplates.decision;
+	it('calls an empty list and an empty record empty', () => {
+		const options = [...matrix.data.options, { tags: [], meta: {} }];
+		expect(read(matrix.layout, matrix.data, { ...matrix.data, options })).toEqual([
+			{ kind: 'added', label: 'Row', value: 'Tags an empty list, Meta an empty record' }
+		]);
+	});
+	it('says an added list holds no items', () => {
+		expect(read(savings.layout, savings.data, { ...savings.data, tags: [] })).toEqual([
+			{ kind: 'added', label: '/tags', value: 'no items' }
+		]);
+	});
+	it.each([
+		[true, 'a ticked item with no label'],
+		[false, 'an unticked item with no label']
+	])('names an added item with no label and done %s as %s', (done, value) => {
+		const items = [...checklist.data.items, step('fourth', '', done)];
+		expect(read(checklist.layout, checklist.data, { ...checklist.data, items })).toEqual([
+			{ kind: 'added', label: 'Item', value }
+		]);
+	});
+	it('names a removed item whose label is only spaces by what it holds', () => {
+		const stored = {
+			...checklist.data,
+			items: [...checklist.data.items, step('fourth', '   ', true)]
+		};
+		expect(read(checklist.layout, stored, checklist.data)).toEqual([
+			{ kind: 'removed', label: 'Item', value: 'a ticked item with no label' }
+		]);
+	});
+	it('leaves out a value of only spaces in a row without a name', () => {
+		const options = [...matrix.data.options, { name: '    ', impact: 2 }];
+		expect(read(matrix.layout, matrix.data, { ...matrix.data, options })).toEqual([
+			{ kind: 'added', label: 'Row', value: 'Impact 2' }
+		]);
+	});
+	// "empty" is the word for a blank value; a value that is the word itself is quoted, and the
+	// blank beside it says "no text", so the two sides never read alike.
+	it.each([
+		['empty', '', '“empty”', 'no text'],
+		['', 'empty', 'no text', '“empty”']
+	])('tells the text %j from the blank %j', (from, to, said, says) => {
+		expect(
+			read(checklist.layout, { ...checklist.data, title: from }, { ...checklist.data, title: to })
+		).toEqual([{ kind: 'changed', label: 'Card title', from: said, to: says }]);
+	});
+});
+
+/**
  * A row names the item it is about. A patch that shifts positions and changes an item once
  * named the item that now sits where the changed one used to: "Second step" for a tick on the
  * third.
@@ -698,6 +751,41 @@ describe('a layout change in plain words', () => {
 		});
 		expect(describer.layoutChanges(layout(''), layout('Budget'))).toEqual([
 			{ kind: 'changed', label: 'Card title', from: 'empty', to: 'Budget' }
+		]);
+	});
+	it('tells a title that is the word empty from a blank one', () => {
+		const layout = (title: string): WidgetLayout => ({
+			root: 'card',
+			elements: {
+				card: { type: 'Card', props: { title }, children: ['note'] },
+				note: { type: 'Text', props: { text: 'Hello' }, children: [] }
+			}
+		});
+		expect(describer.layoutChanges(layout('empty'), layout(''))).toEqual([
+			{ kind: 'changed', label: 'Card title', from: '“empty”', to: 'no text' }
+		]);
+	});
+	it('tells a number from the same digits as text', () => {
+		const layout = (max: string | number): WidgetLayout => ({
+			root: 'card',
+			elements: {
+				card: { type: 'Card', props: {}, children: ['years'] },
+				years: { type: 'Slider', props: { label: 'Years', max }, children: [] }
+			}
+		});
+		expect(describer.layoutChanges(layout('50'), layout(50))).toEqual([
+			{ kind: 'changed', label: '“Years” max', from: '“50”', to: '50' }
+		]);
+	});
+	it('says what a removed setting read in words, as a description rather than a value', () => {
+		const loan = widgetTemplates.loan.layout;
+		const { title: _title, ...props } = loan.elements.card.props;
+		const after: WidgetLayout = {
+			...loan,
+			elements: { ...loan.elements, card: { ...loan.elements.card, props } }
+		};
+		expect(describer.layoutChanges(loan, after)).toEqual([
+			{ kind: 'unwired', label: 'Card title', from: 'the value of “title” in the data' }
 		]);
 	});
 	it('says the parts were rearranged when only their order moves', () => {
