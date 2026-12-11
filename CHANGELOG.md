@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.15.1](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.15.0...v6.15.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **widgets:** mend where the gallery, chat approvals and search meet ([#550](https://github.com/ChidiRnweke/FollowThrough.ai/issues/550)) ([e8d0de6](https://github.com/ChidiRnweke/FollowThrough.ai/commit/e8d0de606650535d573ee11ac9de17e8485bf71e))
+
 ## [6.15.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.14.0...v6.15.0) (2026-12-11)
 
 
