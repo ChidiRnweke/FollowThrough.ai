@@ -188,6 +188,40 @@ describe('a data change that holds blanks, in words a person can use', () => {
 			{ kind: 'added', label: 'Item', value }
 		]);
 	});
+	// The tick is the one on the item's own checkbox, the control its label names; another
+	// checkbox in the item is one of its values.
+	it('takes the tick from the item’s own checkbox, not from another in the item', () => {
+		const layout: WidgetLayout = {
+			...checklist.layout,
+			elements: {
+				...checklist.layout.elements,
+				items: { ...checklist.layout.elements.items, children: ['urgent', 'item'] },
+				urgent: {
+					type: 'Checkbox',
+					props: { label: 'Urgent', checked: { $bindItem: 'urgent' } },
+					children: []
+				}
+			}
+		};
+		const items = [...checklist.data.items, { id: 'fourth', label: '', done: false, urgent: true }];
+		expect(read(layout, checklist.data, { ...checklist.data, items })).toEqual([
+			{ kind: 'added', label: 'Item', value: 'an unticked item with no label, Urgent Done' }
+		]);
+	});
+	it('says "no label" only of an item whose label is absent or blank', () => {
+		const items = [...checklist.data.items, { id: 'fourth', label: 5, done: true }];
+		expect(read(checklist.layout, checklist.data, { ...checklist.data, items })).toEqual([
+			{ kind: 'added', label: 'Item', value: 'a ticked item, Label 5' }
+		]);
+	});
+	it.each([
+		['a', '   ', 'a', 'only spaces'],
+		['   ', '', 'only spaces', 'empty']
+	])('says text of only spaces in words: %j → %j', (from, to, said, says) => {
+		expect(
+			read(checklist.layout, { ...checklist.data, title: from }, { ...checklist.data, title: to })
+		).toEqual([{ kind: 'changed', label: 'Card title', from: said, to: says }]);
+	});
 	it('names a removed item whose label is only spaces by what it holds', () => {
 		const stored = {
 			...checklist.data,
@@ -765,7 +799,12 @@ describe('a layout change in plain words', () => {
 			{ kind: 'changed', label: 'Card title', from: '“empty”', to: 'no text' }
 		]);
 	});
-	it('tells a number from the same digits as text', () => {
+	// A formula treats 50 and "50" differently, so a change of kind says so on both sides, as a
+	// data change does, whether or not the digits match.
+	it.each([
+		['50', 50, '“50” (text)', '50 (a number)'],
+		[50, '60', '50 (a number)', '“60” (text)']
+	])('tells the number from the text in %j → %j', (from, to, said, says) => {
 		const layout = (max: string | number): WidgetLayout => ({
 			root: 'card',
 			elements: {
@@ -773,8 +812,21 @@ describe('a layout change in plain words', () => {
 				years: { type: 'Slider', props: { label: 'Years', max }, children: [] }
 			}
 		});
-		expect(describer.layoutChanges(layout('50'), layout(50))).toEqual([
-			{ kind: 'changed', label: '“Years” max', from: '“50”', to: '50' }
+		expect(describer.layoutChanges(layout(from), layout(to))).toEqual([
+			{ kind: 'changed', label: '“Years” max', from: said, to: says }
+		]);
+	});
+	// Text of only spaces shows as nothing on screen, so it is said in words.
+	it('says a title of only spaces in words', () => {
+		const layout = (title: string): WidgetLayout => ({
+			root: 'card',
+			elements: {
+				card: { type: 'Card', props: { title }, children: ['note'] },
+				note: { type: 'Text', props: { text: 'Hello' }, children: [] }
+			}
+		});
+		expect(describer.layoutChanges(layout('a'), layout('   '))).toEqual([
+			{ kind: 'changed', label: 'Card title', from: 'a', to: 'only spaces' }
 		]);
 	});
 	it('says what a removed setting read in words, as a description rather than a value', () => {
