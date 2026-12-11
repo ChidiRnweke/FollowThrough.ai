@@ -4,6 +4,7 @@
 	import type { WorkspaceCommand } from '$lib/models/workspace-mutations';
 	import type { WorkspaceRecord } from '$lib/models/workspace-records';
 	import type { WorkspaceResourcesController } from '$lib/controllers/workspace/workspace';
+	import type { DrawioEmbedViews } from '$lib/controllers/workspace/views';
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import WorkspaceRecordPreview from './workspace-record-preview.svelte';
@@ -35,8 +36,14 @@
 	type Entry = OutboxEntry<WorkspaceCommand, WorkspaceRecord>;
 	let {
 		resources,
+		drawioEmbeds,
 		open = $bindable(false)
-	}: { resources: WorkspaceResourcesController; open?: boolean } = $props();
+	}: {
+		resources: WorkspaceResourcesController;
+		/** Which diagram each draw.io block of a reviewed note shows, as its editor decides it. */
+		drawioEmbeds: DrawioEmbedViews;
+		open?: boolean;
+	} = $props();
 	let reviewed = $state<readonly Entry[]>([]);
 	let busy = $state(false);
 	let confirmation = $state<'discard' | null>(null);
@@ -199,6 +206,7 @@
 								: ''}
 						>
 							<WorkspaceRecordPreview
+								{drawioEmbeds}
 								label="Yours"
 								showHeading={selected.delivery.kind === 'conflict'}
 								title={selected.delivery.kind === 'conflict' ? '' : title(selected)}
@@ -208,6 +216,7 @@
 							/>
 							{#if selected.delivery.kind === 'conflict'}
 								<WorkspaceRecordPreview
+									{drawioEmbeds}
 									label="Latest"
 									record={selected.delivery.remote.kind === 'found'
 										? selected.delivery.remote.snapshot.value
@@ -236,6 +245,7 @@
 										>
 										<Collapsible.Content class="pt-3"
 											><WorkspaceRecordPreview
+												{drawioEmbeds}
 												label="Original"
 												showHeading={false}
 												record={selected.intent.base.value}
@@ -249,6 +259,7 @@
 										>
 										<Collapsible.Content class={cn('flex flex-col pt-3', SYNC_GAP_ITEM)}>
 											{#each reviewed.slice(1) as entry (entry.intent.operationId)}<WorkspaceRecordPreview
+													{drawioEmbeds}
 													label={title(entry)}
 													record={entry.intent.local}
 												/>{/each}

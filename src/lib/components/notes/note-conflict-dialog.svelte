@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Note } from '$lib/models/notes';
+	import type { DrawioEmbedResolution } from '$lib/models/diagrams';
 	import type { WriteConflictView } from '$lib/models/outbox';
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
@@ -10,11 +11,14 @@
 	let {
 		open = $bindable(false),
 		record,
+		resolveDrawio,
 		onUseRemote,
 		onKeepLocal
 	}: {
 		open?: boolean;
 		record: WriteConflictView<Note>;
+		/** Which diagram each draw.io block shows, so both versions draw them as the note does. */
+		resolveDrawio: (reference: string) => DrawioEmbedResolution;
 		onUseRemote: () => Promise<void>;
 		onKeepLocal: () => Promise<void>;
 	} = $props();
@@ -59,6 +63,7 @@
 						candidate={record.local.document}
 						baseLabel="Shared base"
 						candidateLabel="Your changes"
+						{resolveDrawio}
 						titles={{ base: record.base?.title ?? 'New local note', candidate: record.local.title }}
 					/>
 				{:else}<p>Your local edit deletes this note.</p>{/if}
@@ -70,6 +75,7 @@
 						candidate={record.remote.value.document}
 						baseLabel="Shared base"
 						candidateLabel="Latest saved version"
+						{resolveDrawio}
 						titles={{
 							base: record.base?.title ?? 'New local note',
 							candidate: record.remote.value.title

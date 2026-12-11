@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ShellContext } from '$lib/models/workspace-views';
+	import type { DrawioEmbedViews } from '$lib/controllers/workspace/views';
 
 	import { workspaceSession } from '$lib/factories/workspace/session';
 	import type { AgentPreferenceValues } from '$lib/models/agent';
@@ -33,6 +34,7 @@
 	let {
 		tool,
 		shell,
+		drawioEmbeds,
 		preferences,
 		onapprove,
 		onreject,
@@ -44,6 +46,11 @@
 	}: {
 		tool: ChatToolActivity;
 		shell?: ShellContext;
+		/**
+		 * Which diagram each draw.io embed in a proposed note shows, by the rule the note's editor
+		 * uses, so the person sees the diagrams of the note they approve.
+		 */
+		drawioEmbeds: DrawioEmbedViews;
 		/** The settings in force, so a change to them can be shown as a change and not a value. */
 		preferences?: AgentPreferenceValues;
 		onapprove: () => void;
@@ -191,9 +198,9 @@
 	const fields = $derived(approvalFields(tool.arguments, shell));
 	const subject = $derived(
 		preview.kind === 'note'
-			? preview.change.kind === 'prepared'
-				? preview.change.title
-				: 'Note'
+			? preview.change.kind === 'failure'
+				? 'Note'
+				: preview.change.title
 			: preview.kind === 'diagram'
 				? preview.change.title
 				: preview.kind === 'widget' &&
@@ -217,7 +224,7 @@
 	 */
 	const expandable = $derived(
 		preview.kind === 'note'
-			? preview.change.kind === 'prepared'
+			? preview.change.kind !== 'failure'
 			: preview.kind === 'arguments' && (fields.items?.length ?? 0) > COMPACT_ITEM_CAP
 	);
 	const consequence = $derived(approvalConsequence(tool));
@@ -247,7 +254,7 @@
 
 	/** Long string payloads are prose the model wrote, so they read as prose. */
 	const proseFields = $derived(
-		isNoteBodyTool(tool.name)
+		isNoteBodyTool(tool.name) || preview.kind === 'note'
 			? []
 			: Object.entries(tool.arguments)
 					.filter(([, value]) => typeof value === 'string' && value.length > 120)
@@ -299,7 +306,8 @@
 			{#each preview.change.problems as problem (problem)}
 				<p class="text-sm text-destructive">{problem}</p>
 			{/each}
-		{:else}
+		{:else if preview.change.kind === 'prepared'}
+			{@const noteId = preview.change.noteId}
 			<NoteVersionDiff
 				base={preview.change.body.base}
 				candidate={preview.change.body.candidate}
@@ -309,10 +317,28 @@
 				frame={compact ? 'bare' : 'box'}
 				focus={compact}
 				{compact}
+				resolveDrawio={(reference) => drawioEmbeds.noteDrawioEmbed(noteId, reference)}
 			/>
 			<p class="text-sm text-muted-foreground">
 				Reviewed revision {preview.change.revision}. If the note changes, a new review is required.
 			</p>
+		{:else}
+			<!-- The whole new note, as it will read: there is nothing before it to compare with. -->
+			{@const projectId = preview.change.projectId}
+			<NoteVersionDiff
+				base={preview.change.document}
+				candidate={preview.change.document}
+				baseLabel="New note"
+				candidateLabel="New note"
+				layout="candidate"
+				frame={compact ? 'bare' : 'box'}
+				showCounts={false}
+				{compact}
+				resolveDrawio={(reference) => drawioEmbeds.drawioEmbed(projectId, reference)}
+			/>
+			{#if fields.location}
+				<p class="provenance-caption pt-1">{fields.location}</p>
+			{/if}
 		{/if}
 	{:else if preview.kind === 'settings'}
 		<!-- The same `from → to` renderer the settled row uses, so the question asked before the

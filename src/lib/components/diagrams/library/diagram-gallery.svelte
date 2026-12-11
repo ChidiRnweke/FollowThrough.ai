@@ -237,7 +237,12 @@
 								void openDiagram(diagram);
 							}}
 						>
-							<div class="h-40 w-full bg-background p-2">
+							<!-- A draw.io drawing keeps its white page in both themes ("Diagram paper"). -->
+							<div
+								class="h-40 w-full p-2 {diagram.kind === 'drawio'
+									? 'bg-diagram-paper'
+									: 'bg-background'}"
+							>
 								<DiagramPreview
 									kind={diagram.kind}
 									source={diagram.source}

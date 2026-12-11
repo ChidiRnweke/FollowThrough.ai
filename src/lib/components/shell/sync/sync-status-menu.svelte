@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as Icon from '$lib/components/icons';
-	import { workspaceSession } from '$lib/factories/workspace/session';
+	import { workspaceSession, workspaceViews } from '$lib/factories/workspace/session';
 	import { workspacePresentation } from '$lib/factories/workspace/presentation';
 	const { syncIndicator } = workspacePresentation;
 
@@ -90,4 +90,4 @@
 		{#if !resources.active}<WorkspaceRecoveryDownload />{/if}
 	</DropdownMenu.Content>
 </DropdownMenu.Root>
-<WorkspaceWriteReview {resources} bind:open={review} />
+<WorkspaceWriteReview {resources} drawioEmbeds={workspaceViews} bind:open={review} />

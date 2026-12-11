@@ -86,8 +86,26 @@ import type {
 import type { SchedulePresentation } from '$lib/services/schedules/presentation';
 import type { ScheduleRecurrence } from '$lib/services/schedules/rules';
 
+/**
+ * Which diagram a draw.io embed shows, by the one rule every reader of a note shares: the note
+ * editor, and each place that draws a note's content outside it (an approval, a sync conflict).
+ */
+export interface DrawioEmbedViews {
+	/**
+	 * Which diagram a draw.io embed with this id shows in a note of the project, as this device
+	 * knows it. An editor asks per embed, so a diagram inserted since the last save resolves too.
+	 */
+	drawioEmbed(projectId: ProjectId, diagramId: string): DrawioEmbedResolution;
+	/**
+	 * The same answer for an embed in the note with this id, for a reader that holds the note's
+	 * content but not the note. A note that is not on this device has no project to ask, so its
+	 * embeds are unavailable, which is what the card says of a diagram not on this device yet.
+	 */
+	noteDrawioEmbed(noteId: NoteId, diagramId: string): DrawioEmbedResolution;
+}
+
 /** Coordinates feature views from the normalized records, including local write overlays. */
-export interface WorkspaceViewsController {
+export interface WorkspaceViewsController extends DrawioEmbedViews {
 	all<K extends WorkspaceRecord['type']>(type: K): WorkspaceValues[K][];
 	get<K extends WorkspaceRecord['type']>(
 		type: K,
@@ -130,11 +148,6 @@ export interface WorkspaceViewsController {
 	trashedWidgets(projectId?: ProjectId): readonly Widget[];
 	diagram(diagramId: string): Diagram | null;
 	diagrams(projectId: ProjectId, query?: string): readonly Diagram[];
-	/**
-	 * Which diagram a draw.io embed with this id shows in a note of the project, as this device
-	 * knows it. An editor asks per embed, so a diagram inserted since the last save resolves too.
-	 */
-	drawioEmbed(projectId: ProjectId, diagramId: string): DrawioEmbedResolution;
 	artifacts(projectId: ProjectId, query?: string): readonly ArtifactView[];
 	capabilityCounts(
 		projectId?: ProjectId
@@ -548,6 +561,10 @@ export class WorkspaceViews implements WorkspaceViewsController {
 			projectId,
 			found && this.isActiveProject(found.projectId) ? found : undefined
 		);
+	}
+	noteDrawioEmbed(noteId: NoteId, diagramId: string): DrawioEmbedResolution {
+		const note = this.get('notes', noteId);
+		return note ? this.drawioEmbed(note.projectId, diagramId) : { kind: 'unavailable' };
 	}
 	diagrams(projectId: ProjectId, query = ''): readonly Diagram[] {
 		if (!this.isActiveProject(projectId)) return [];

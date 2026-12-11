@@ -1,3 +1,4 @@
+import type { DrawioEmbedResolution } from '$lib/models/diagrams';
 import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import NoteVersionDiff from './note-version-diff.svelte';
@@ -37,7 +38,8 @@ const base = {
 	base: doc(para('kept'), para('rewritten')),
 	candidate: doc(para('kept'), para('rewritten differently')),
 	baseLabel: 'Version 2',
-	candidateLabel: 'The note now'
+	candidateLabel: 'The note now',
+	resolveDrawio: (): DrawioEmbedResolution => ({ kind: 'unavailable' })
 };
 
 describe('NoteVersionDiff', () => {

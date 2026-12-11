@@ -2213,3 +2213,22 @@
 	line-height: 1.25rem;
 	font-weight: 600;
 }
+
+/* Diagram paper. A draw.io drawing is authored on a white page, and its stored preview either
+   paints that white or leaves it transparent for the page to show. Inverting it would change
+   what the author drew, so the drawing keeps its page in both themes: one white sheet with a
+   radius, a hairline and a little room, laid on the surface. In dark mode it reads as a sheet
+   placed there on purpose, not as a white hole in the note. */
+:root {
+	--diagram-paper: oklch(1 0 0);
+}
+@theme inline {
+	--color-diagram-paper: var(--diagram-paper);
+}
+@utility diagram-paper {
+	border-radius: var(--radius-md);
+	border: 1px solid var(--border);
+	background-color: var(--diagram-paper);
+	padding: --spacing(2);
+	color-scheme: light;
+}

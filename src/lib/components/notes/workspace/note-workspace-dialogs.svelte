@@ -46,7 +46,10 @@
 		perNote?: PerNoteEditorSlot;
 		/** The note's diagrams, whose published previews an export of the note embeds. */
 		diagrams?: readonly Diagram[];
-		/** Which diagram each draw.io block shows, so the history panes draw them as the note does. */
+		/**
+		 * Which diagram each draw.io block shows, so the history and conflict panes draw them as
+		 * the note does.
+		 */
 		resolveDrawio: (reference: string) => DrawioEmbedResolution;
 		onUseRemote: () => Promise<void>;
 		onKeepLocal: () => Promise<void>;
@@ -74,6 +77,7 @@
 	<NoteConflictDialog
 		bind:open={conflictOpen}
 		record={conflictRecord}
+		{resolveDrawio}
 		{onUseRemote}
 		{onKeepLocal}
 	/>

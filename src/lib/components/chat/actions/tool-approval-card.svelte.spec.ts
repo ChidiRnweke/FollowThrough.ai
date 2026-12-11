@@ -16,6 +16,10 @@ import { render } from 'vitest-browser-svelte';
 import type { ChatToolActivity } from '$lib/stores/agent/chat-tools';
 
 import ToolApprovalCard from './tool-approval-card.svelte';
+import { createWorkspaceViews } from '$lib/factories/workspace/views';
+
+/** No diagrams: these calls embed none. */
+const drawioEmbeds = createWorkspaceViews(new Map());
 
 const PROJECT_ID = 'e0d3f07c-460b-40c3-9b8c-a8dc00ddc565';
 const NOTE_ID = '9e8e1812-0a7c-474d-96e4-65c5b60b3f75';
@@ -45,6 +49,7 @@ const createTodos = (todos: readonly AgentPayloadObject[]): ChatToolActivity =>
 
 const renderCard = (tool: ChatToolActivity) =>
 	render(ToolApprovalCard, {
+		drawioEmbeds,
 		tool,
 		shell,
 		onapprove: () => {},
@@ -115,6 +120,7 @@ describe('The review card only offers the room a change actually needs', () => {
 
 	const renderSettings = () =>
 		render(ToolApprovalCard, {
+			drawioEmbeds,
 			tool: pendingCall('update_agent_preferences', {
 				defaultModel: 'anthropic/claude-sonnet-4.5'
 			}),
@@ -156,6 +162,7 @@ describe('Reviewed note approval controls', () => {
 	});
 	it('blocks bundle approval when a skill change has no saved review', async () => {
 		const screen = await render(ToolApprovalGroup, {
+			drawioEmbeds,
 			tools: [
 				pendingCall('save_skill', { noteId: NOTE_ID, markdown: 'Tuesday' }),
 				{ ...pendingCall('archive_note', { noteId: NOTE_ID }), callId: 'another-call' }
@@ -186,6 +193,7 @@ describe('Reviewed note approval controls', () => {
 	});
 	it('does not approve a bundle containing a missing note review', async () => {
 		const screen = await render(ToolApprovalGroup, {
+			drawioEmbeds,
 			tools: [
 				pendingCall('save_note', { noteId: NOTE_ID, markdown: 'Tuesday' }),
 				{ ...pendingCall('archive_note', { noteId: NOTE_ID }), callId: 'another-call' }
@@ -198,6 +206,7 @@ describe('Reviewed note approval controls', () => {
 	});
 	it('also blocks bundle approval from an expanded prepared review', async () => {
 		const screen = await render(ToolApprovalGroup, {
+			drawioEmbeds,
 			tools: [
 				pendingCall('save_note', { noteId: NOTE_ID, markdown: 'Tuesday' }),
 				{

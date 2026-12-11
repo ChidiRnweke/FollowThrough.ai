@@ -20,4 +20,14 @@ describe('Sanitized SVG preview rendering', () => {
 			.element(screen.getByRole('status'))
 			.toHaveTextContent('This preview could not be drawn.');
 	});
+
+	// A preview the page lays out before the image decodes, so the text under it never jumps.
+	it("holds the drawing's shape before the image is drawn", () => {
+		render(SafeSvgPreview, {
+			svg: '<svg xmlns="http://www.w3.org/2000/svg" width="240px" height="60px" viewBox="-8 -8 240 60"><text>Flow</text></svg>',
+			alt: 'Flow preview'
+		});
+		const box = document.querySelector('img[alt="Flow preview"]')?.getBoundingClientRect();
+		expect(box && { width: box.width, height: box.height }).toEqual({ width: 240, height: 60 });
+	});
 });

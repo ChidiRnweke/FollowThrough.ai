@@ -7,7 +7,10 @@
 	import SafeSvgPreview from '$lib/components/shared/safe-svg-preview.svelte';
 	import { NodeViewWrapper } from './index.js';
 
-	/** What this pane can say about the embed: the app's answer, or that it was not asked. */
+	/**
+	 * What this editor can say about the embed: the app's answer, or that it was not asked. Every
+	 * editor and pane that draws a note's content asks; only the skill editor does not.
+	 */
 	type DrawioCardState = DrawioEmbedView | { readonly kind: 'not_resolved_here' };
 
 	const { node, extension }: NodeViewProps = $props();
@@ -52,11 +55,14 @@
 	</div>
 	<div class="flex min-h-24 items-center justify-center overflow-x-auto bg-background p-4">
 		{#if embed.kind === 'resolved' && embed.diagram.renderedSvg}
-			<SafeSvgPreview
-				svg={embed.diagram.renderedSvg}
-				alt="Preview of {title}"
-				class="max-h-96 max-w-full"
-			/>
+			<!-- The drawing on its own white page in both themes: see "Diagram paper" in layout.css. -->
+			<div class="diagram-paper min-w-0">
+				<SafeSvgPreview
+					svg={embed.diagram.renderedSvg}
+					alt="Preview of {title}"
+					class="max-h-96 max-w-full object-contain"
+				/>
+			</div>
 		{:else if embed.kind === 'resolved'}
 			<EmptyState
 				icon={Icon.Diagram}
@@ -76,8 +82,8 @@
 				hint="It was deleted, belongs to another project, or is not on this device yet."
 			/>
 		{:else}
-			<!-- A review pane renders the document without its note's diagrams; nothing is on its
-			     way here, so it says where the diagram can be seen. -->
+			<!-- The skill editor is not given a project's diagrams; it says where the diagram can be
+			     seen. -->
 			<EmptyState icon={Icon.Diagram} title="Open the note to see this diagram." />
 		{/if}
 	</div>
