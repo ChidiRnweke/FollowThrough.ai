@@ -84,3 +84,25 @@ describe('One chooser for a new widget', () => {
 		expect(picks).toEqual([{ kind: 'existing', widgetId: existing.id }]);
 	});
 });
+
+describe('The chooser on a phone', () => {
+	// At 390px, picking a template focused the listbox, which scrolled the dialog's body to show
+	// as much of the list as fitted and took the description field's label out of view.
+	it('keeps the description label in view when a template is picked', async () => {
+		await page.viewport(390, 844);
+		choose('gallery');
+		const option = page.getByRole('option', { name: /^Savings simulator/ });
+		await expect.element(option).toBeVisible();
+		// Once the dialog has finished opening, so the click lands where a person's tap would.
+		await expect.poll(() => document.getAnimations().length).toBe(0);
+		await option.click();
+		await expect
+			.element(page.getByRole('option', { name: /^Savings simulator/, selected: true }))
+			.toBeVisible();
+		const label = page.getByText('Describe what you need', { exact: true }).element();
+		const body = label.closest('.overflow-y-auto')!;
+		expect(label.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			body.getBoundingClientRect().top
+		);
+	});
+});

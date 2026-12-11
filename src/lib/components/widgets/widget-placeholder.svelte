@@ -58,7 +58,7 @@
 
 <!-- Inside the widget's own frame, so a placeholder sits in the note exactly where the widget
      would, and says what happened and what can be done about it, never just "Loading". -->
-<WidgetFrame {title}>
+<WidgetFrame band={{ title }}>
 	<div data-slot="widget-placeholder" data-state={state.kind}>
 		{#if state.kind === 'trashed'}
 			<div class="flex flex-wrap items-center gap-row">

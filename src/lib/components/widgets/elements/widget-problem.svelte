@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as Icon from '$lib/components/icons';
 	import { fixOffered } from '../layout/nesting';
+	import IssueText from '../issue-text.svelte';
 
 	/**
 	 * A part of a widget that cannot be shown, in its place: what failed, why, and, where the
@@ -22,7 +23,7 @@
 		<div class="flex flex-col gap-bind">
 			<p class="font-semibold text-foreground">{title}</p>
 			{#each reasons as reason (reason)}
-				<p class="text-muted-foreground">{reason}</p>
+				<p class="text-muted-foreground"><IssueText text={reason} /></p>
 			{/each}
 		</div>
 		{@render fix?.()}

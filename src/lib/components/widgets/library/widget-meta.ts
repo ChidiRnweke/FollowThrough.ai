@@ -21,8 +21,15 @@ export const placementWords = (
 	return rest.length === 0 ? `In ${first.title}` : `In ${first.title} and ${rest.length} more`;
 };
 
-/** The gallery tile's meta line: where the widget is, then when it last changed. */
-export const tileMeta = (placements: WidgetPlacements, widget: Widget): string =>
+/** Where a widget is, then when it last changed: the chooser's line for a widget it offers. */
+export const placementMeta = (placements: WidgetPlacements, widget: Widget): string =>
 	[placementWords(placements, widget), `Updated ${shortDate(widget.updatedAt)}`]
 		.filter(Boolean)
 		.join(' · ');
+
+/**
+ * The gallery tile's meta line: what the widget holds ("4 inputs, a chart and a table"), then
+ * where it is and when it last changed. `contents` is the presentation's summary of its layout.
+ */
+export const tileMeta = (placements: WidgetPlacements, widget: Widget, contents: string): string =>
+	`${contents} · ${placementMeta(placements, widget)}`;

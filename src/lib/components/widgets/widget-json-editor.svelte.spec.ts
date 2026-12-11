@@ -57,7 +57,7 @@ describe('Widget JSON editor', () => {
 			.getByLabelText('Widget JSON')
 			.fill(text.replace('"/derived/draftEmpty"', '"/derived/draftEmpy"'));
 		await expect
-			.element(screen.getByText(/`\/derived\/draftEmpy` names no formula in this layout/))
+			.element(screen.getByText(/^\/derived\/draftEmpy names no formula in this layout/))
 			.toBeVisible();
 		// The inspection names the prop that reads, so the line is the prop's own.
 		const line = text.split('\n').findIndex((entry) => entry.includes('"disabled": {')) + 1;

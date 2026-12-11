@@ -2,7 +2,7 @@
 	import { tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
-	import type { Widget } from '$lib/models/widgets';
+	import type { Widget, WidgetId } from '$lib/models/widgets';
 	import type { ProjectId } from '$lib/models/projects';
 	import PageShell from '$lib/components/layout/page-shell.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -24,6 +24,7 @@
 	import WidgetChooser, { type WidgetPick } from '../widget-chooser.svelte';
 	import WidgetTile from './widget-tile.svelte';
 	import { tileMeta } from './widget-meta';
+	import { createWidgetPresentationController } from '$lib/factories/widgets/presentation';
 
 	/**
 	 * One project's widgets as tiles that show each whole widget (design system, "Widget
@@ -49,6 +50,7 @@
 
 	const views = $derived(graph.views);
 	const edits = $derived(widgetEditsOf(graph));
+	const presentation = createWidgetPresentationController();
 
 	let query = $state(untrack(() => initialQuery));
 	let contentWidth = $state(0);
@@ -96,15 +98,37 @@
 	): Promise<{ kind: 'created' } | { kind: 'failure'; message: string }> {
 		if (pick.kind !== 'template') return { kind: 'created' };
 		query = '';
+		let id: WidgetId;
 		try {
-			await edits.createFromTemplate({ template: pick.template, projectId, title: pick.title });
+			id = await edits.createFromTemplate({
+				template: pick.template,
+				projectId,
+				title: pick.title
+			});
 		} catch (failure) {
 			const message =
 				failure instanceof Error ? failure.message : 'The widget could not be created';
 			toast.error(message);
 			return { kind: 'failure', message };
 		}
-		toast(`Created “${pick.title}” in ${project?.name ?? 'this project'}.`);
+		// The gallery stays where it is: the new tile takes focus, and the toast offers the way in.
+		toast(`Created “${pick.title}” in ${project?.name ?? 'this project'}.`, {
+			action: {
+				label: 'Open',
+				onClick: () => {
+					const created = views.widget(id);
+					if (created && !created.archivedAt) onopen(created);
+					else toast.error(`“${pick.title}” is no longer in this project.`);
+				}
+			}
+		});
+		await tick();
+		// After the dialog has handed focus back to the button that opened it.
+		requestAnimationFrame(() =>
+			grid
+				?.querySelector<HTMLElement>(`[data-widget-tile="${id}"] [data-slot="widget-tile-link"]`)
+				?.focus()
+		);
 		return { kind: 'created' };
 	}
 
@@ -240,7 +264,7 @@
 						<WidgetTile
 							{widget}
 							sources={views.widgetSources(widget, today)}
-							meta={tileMeta(placements, widget)}
+							meta={tileMeta(placements, widget, presentation.summarizeContents(widget.layout))}
 							{scale}
 							{cap}
 							onopen={() => onopen(widget)}

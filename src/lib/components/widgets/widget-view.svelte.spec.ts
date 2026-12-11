@@ -171,10 +171,30 @@ describe('Widget view parts that read nothing', () => {
 		await expect
 			.element(
 				screen.getByText(
-					'`/derived/topic.rows` finds nothing; `$state` takes a JSON pointer: `/derived/topic/rows`'
+					'/derived/topic.rows finds nothing; $state takes a JSON pointer: /derived/topic/rows'
 				)
 			)
 			.toBeVisible();
+	});
+
+	// The check writes its findings for agents, with names in backticks. A person reads the
+	// names as code, not the backticks around them.
+	it('shows the names in a finding as code, without the backticks', async () => {
+		const screen = await render(WidgetView, {
+			sources: noSources,
+			widget: widgetBuilder({ ...memberSyntaxGuide })
+		});
+		const said = screen
+			.getByText(
+				'/derived/topic.rows finds nothing; $state takes a JSON pointer: /derived/topic/rows'
+			)
+			.first();
+		await expect.element(said).toBeVisible();
+		expect([...said.element().querySelectorAll('code')].map((code) => code.textContent)).toEqual([
+			'/derived/topic.rows',
+			'$state',
+			'/derived/topic/rows'
+		]);
 	});
 
 	it('keeps the parts that read their values', async () => {
@@ -380,5 +400,35 @@ describe('Widget view sources', () => {
 		await expect
 			.element(screen.getByText('This widget shows workspace data, which is not loaded here.'))
 			.toBeVisible();
+	});
+});
+
+describe('Widget view of a stored layout whose parts hold each other', () => {
+	// New writes refuse a loop, but a widget stored before the check can still hold one. The
+	// renderer must not be handed it: json-render recursed until the stack ran out and its error
+	// boundary replaced the group.
+	const looping = widgetBuilder({
+		layout: {
+			root: 'card',
+			elements: {
+				card: { type: 'Card', props: {}, children: ['intro', 'outer', 'after'] },
+				intro: { type: 'Text', props: { text: 'Above the group' }, children: [] },
+				outer: { type: 'Stack', props: {}, children: ['inner'] },
+				inner: { type: 'Stack', props: {}, children: ['outer'] },
+				after: { type: 'Text', props: { text: 'Below the group' }, children: [] }
+			}
+		},
+		data: {}
+	});
+
+	it('draws every part once, the looping one without its loop, and lists the loop', async () => {
+		const screen = await render(WidgetView, { sources: noSources, widget: looping });
+		await expect.element(screen.getByText(/outer holds itself/)).toBeVisible();
+		expect({
+			groups: screen.container.querySelectorAll('[data-slot="widget-stack"]').length,
+			text: ['Above the group', 'Below the group'].map(
+				(text) => screen.getByText(text).query() !== null
+			)
+		}).toEqual({ groups: 2, text: [true, true] });
 	});
 });

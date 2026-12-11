@@ -49,7 +49,7 @@
 	import { askAgent } from '$lib/client/shell/responsive-surfaces';
 	import { todayLocalDate } from '$lib/client/todos/local-date';
 	import WidgetView from './widget-view.svelte';
-	import { tileMeta } from './library/widget-meta';
+	import { placementMeta } from './library/widget-meta';
 
 	/**
 	 * The one way to start a widget, from the gallery and from a note (design system, "Widget
@@ -135,7 +135,7 @@
 			kind: 'existing' as const,
 			key: `existing:${widget.id}`,
 			name: widget.title,
-			line: tileMeta(placements, widget),
+			line: placementMeta(placements, widget),
 			widget
 		}));
 	});
@@ -226,7 +226,10 @@
 		class="flex cursor-pointer flex-col gap-0.5 rounded-lg px-3 py-2.5 aria-selected:bg-accent"
 		onclick={() => {
 			focusedKey = option.key;
-			list?.focus();
+			// The row clicked is already in view. Focusing the listbox would scroll the body to
+			// show as much of the list as fits, and on a phone that took the description field's
+			// label out of view above it.
+			list?.focus({ preventScroll: true });
 		}}
 	>
 		<span class="text-sm font-medium text-foreground">{option.name}</span>

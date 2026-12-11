@@ -65,6 +65,37 @@ const renderCard = (tool: ChatToolActivity, onaskagain = (_: string) => {}) =>
 
 const top = (element: Element) => element.getBoundingClientRect().top;
 
+/** A CSS colour as the browser paints it, [r, g, b, a] in 0–255 and 0–1. */
+const rgba = (color: string): string => {
+	const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+	context.fillStyle = color;
+	context.fillRect(0, 0, 1, 1);
+	return [...context.getImageData(0, 0, 1, 1).data].join(',');
+};
+
+/** WCAG contrast of an element's text against the first opaque background behind it. */
+const contrast = (element: Element): number => {
+	const channels = (color: string) => rgba(color).split(',').map(Number);
+	let background = [255, 255, 255, 255];
+	for (let at: Element | null = element; at; at = at.parentElement) {
+		const fill = channels(getComputedStyle(at).backgroundColor);
+		if (fill[3] === 255) {
+			background = fill;
+			break;
+		}
+	}
+	const luminance = ([r, g, b]: number[]) =>
+		[r!, g!, b!]
+			.map((value) => value / 255)
+			.map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+			.reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index]!, 0);
+	const [lighter, darker] = [
+		luminance(channels(getComputedStyle(element).color)),
+		luminance(background)
+	].sort((left, right) => right - left);
+	return (lighter! + 0.05) / (darker! + 0.05);
+};
+
 describe('A widget proposal in the chat', () => {
 	it('keeps Approve and Reject beside the name, with the widget behind a disclosure', async () => {
 		const screen = await renderCard(savingsProposal);
@@ -144,6 +175,22 @@ describe('A refused widget proposal', () => {
 			.not.toBeInTheDocument();
 	});
 
+	// A refusal is not the live thing: its verb is neutral ink, never the teal of a pending change,
+	// and it stays readable on the chat in both themes.
+	it.each(['light', 'dark'])('says Not created in neutral ink, not teal (%s)', async (theme) => {
+		document.documentElement.classList.toggle('dark', theme === 'dark');
+		const refusal = await renderCard(timelineProposal);
+		const proposal = await renderCard(savingsProposal);
+		const verb = refusal.getByText('Not created', { exact: true }).element();
+		const pending = proposal.getByText('Create widget', { exact: true }).element();
+		const result = {
+			sameAsPending: rgba(getComputedStyle(verb).color) === rgba(getComputedStyle(pending).color),
+			contrast: contrast(verb) >= 4.5
+		};
+		document.documentElement.classList.remove('dark');
+		expect(result).toEqual({ sameAsPending: false, contrast: true });
+	});
+
 	it("keeps the check's own words behind a disclosure", async () => {
 		const screen = await renderCard(timelineProposal);
 		const raw = '/layout/elements/a/type: Timeline is not in the widget catalog';
@@ -219,7 +266,28 @@ describe('A bundle that holds a refused widget proposal', () => {
 	it('still lets the person approve the rest of the bundle', async () => {
 		const screen = await bundle(() => {});
 		await expect.element(screen.getByText('Not created', { exact: true })).toBeVisible();
-		await expect.element(screen.getByRole('button', { name: 'Approve all (2)' })).toBeEnabled();
+		await expect
+			.element(screen.getByRole('button', { name: 'Approve all (2) · 1 did not pass the check' }))
+			.toBeEnabled();
+	});
+
+	// "Approve all (3)" said nothing of a card the check refuses. This tab only predicts the
+	// refusal, so the label says the card did not pass the check, not that the server will refuse it.
+	it('says on its Approve that a change did not pass the check here', async () => {
+		const screen = await render(ToolApprovalGroup, {
+			tools: [
+				todos,
+				{ ...savingsProposal, callId: 'savings-call' },
+				{ ...timelineProposal, callId: 'widget-call' }
+			],
+			shell,
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+		await expect
+			.element(screen.getByRole('button', { name: 'Approve all (3) · 1 did not pass the check' }))
+			.toBeVisible();
 	});
 
 	it('rejects all and asks again, naming the call the check refused', async () => {
@@ -235,6 +303,51 @@ describe('A bundle that holds a refused widget proposal', () => {
 				'The other calls were rejected only because they came in the same group.'
 			].join('\n')
 		]);
+	});
+});
+
+describe('A widget layout edit', () => {
+	const loan = widgetBuilder({
+		id: testWidgetId(),
+		title: 'Mortgage - 25 years',
+		layout: widgetTemplates.loan.layout,
+		data: widgetTemplates.loan.data
+	});
+	const render_ = (patch: readonly object[]) => {
+		const preview = approvalPreview(
+			'edit_widget_layout',
+			{ widgetId: loan.id, expectedLayoutRevision: 1, patch: JSON.stringify(patch) },
+			{ kind: 'widget', widget: loan, saved: loan }
+		);
+		if (preview.kind !== 'widget' || preview.change.kind !== 'edited')
+			throw new Error('The loan layout edit must apply');
+		return render(WidgetApproval, {
+			change: preview.change,
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+	};
+
+	// The old side of a title that read the data is a description of what it read, not a value
+	// that is replaced, so it is not struck through; a literal old value is.
+	it('strikes through a literal old value, and shows a worded one plain', async () => {
+		const worded = await render_([
+			{ op: 'replace', path: '/elements/card/props/title', value: 'Mortgage payoff' }
+		]);
+		const words = worded.getByText('the value of “title” in the data', { exact: true });
+		await expect.element(words).toBeVisible();
+		const struckWords = words.element().closest('del') !== null;
+		worded.unmount();
+		const literal = await render_([
+			{ op: 'replace', path: '/elements/amount/props/label', value: 'Amount borrowed' }
+		]);
+		const old = literal.getByText('Loan amount', { exact: true });
+		await expect.element(old).toBeVisible();
+		expect({ struckWords, struckLiteral: old.element().closest('del') !== null }).toEqual({
+			struckWords: false,
+			struckLiteral: true
+		});
 	});
 });
 

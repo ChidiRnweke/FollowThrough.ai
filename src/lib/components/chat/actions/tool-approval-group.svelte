@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		askAgainForBundle,
+		bundleApproveLabel,
 		isNoteBodyTool,
 		type BundleRefusal,
 		type WidgetRefusal
@@ -48,6 +49,13 @@
 		})
 	);
 
+	const approveLabel = $derived(
+		bundleApproveLabel(
+			tools.length,
+			refused.map(({ change }) => change)
+		)
+	);
+
 	// A single call keeps its own card exactly as before — the bundle is what changes, not
 	// the ordinary case.
 	const bundled = $derived(tools.length > 1);
@@ -86,9 +94,7 @@
 		{/each}
 		<!-- Wraps on a phone: a third action does not fit beside Approve all and Reject all at 390px. -->
 		<div class="flex flex-wrap gap-2">
-			<Button size="sm" disabled={busy || unavailable} onclick={onapprove}
-				>Approve all ({tools.length})</Button
-			>
+			<Button size="sm" disabled={busy || unavailable} onclick={onapprove}>{approveLabel}</Button>
 			<Button size="sm" variant="ghost" disabled={busy} onclick={onreject}>Reject all</Button>
 			{#if refused.length > 0}
 				<Button

@@ -1676,6 +1676,11 @@ export type WidgetPlacements =
  */
 export type WidgetValueChange =
 	| { readonly kind: 'changed'; readonly label: string; readonly from: string; readonly to: string }
+	/**
+	 * A part that read something worked out from the data, said in words ("the formula
+	 * “total”"), and now shows `to`. The old side is a description, not a value that is replaced.
+	 */
+	| { readonly kind: 'rewired'; readonly label: string; readonly from: string; readonly to: string }
 	| { readonly kind: 'added'; readonly label: string; readonly value: string }
 	| { readonly kind: 'removed'; readonly label: string; readonly value: string }
 	| { readonly kind: 'edited'; readonly label: string }

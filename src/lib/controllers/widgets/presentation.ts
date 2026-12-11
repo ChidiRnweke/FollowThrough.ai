@@ -69,13 +69,42 @@ export class WidgetPresentation implements WidgetPresentationController {
 		state: WidgetState,
 		sources: WidgetSourcesKnown
 	): WidgetPresentationView {
-		const rendered = this.actions.rendered(layout);
 		const inPlace = new Map<string, string[]>();
 		const problems: string[] = [];
+		/** Each part that closes a loop, by the part whose children it is listed in. */
+		const looping = new Map<string, Set<string>>();
 		for (const { finding, says, placement } of this.inspection.stated(layout, state, sources)) {
+			if (finding.kind === 'cycle') {
+				const holder = finding.loop.at(-2) ?? finding.element;
+				looping.set(holder, (looping.get(holder) ?? new Set()).add(finding.element));
+			}
 			if (placement === 'listed' || !('element' in finding)) problems.push(says);
 			else inPlace.set(finding.element, [...(inPlace.get(finding.element) ?? []), says]);
 		}
+		// A stored layout can still hold a loop (new writes refuse one). The renderer walks
+		// children without a guard and would recurse until the stack runs out, so the child that
+		// closes the loop is dropped here; the loop stays listed under the widget.
+		const unlooped: WidgetLayout =
+			looping.size === 0
+				? layout
+				: {
+						...layout,
+						elements: Object.fromEntries(
+							Object.entries(layout.elements).map(([key, element]) => {
+								const closing = looping.get(key);
+								return [
+									key,
+									closing
+										? {
+												...element,
+												children: element.children.filter((child) => !closing.has(child))
+											}
+										: element
+								];
+							})
+						)
+					};
+		const rendered = this.actions.rendered(unlooped);
 		return {
 			problems,
 			layout:

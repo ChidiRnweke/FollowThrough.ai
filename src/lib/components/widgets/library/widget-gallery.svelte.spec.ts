@@ -96,6 +96,8 @@ const gallery = () =>
 		onopen: () => undefined
 	});
 
+const box = (element: Element) => element.getBoundingClientRect();
+
 const tile = (widget: Widget) =>
 	document.querySelector<HTMLElement>(`[data-widget-tile="${widget.id}"]`)!;
 
@@ -108,7 +110,9 @@ describe('Gallery tiles show the whole widget', () => {
 		)!;
 		await expect
 			.poll(() => {
-				const frame = preview.querySelector('[data-slot="widget-frame"]')!.getBoundingClientRect();
+				const frame = preview
+					.querySelector('[data-slot="widget-tile-frame"]')!
+					.getBoundingClientRect();
 				const shown = preview.querySelector('.relative')!.getBoundingClientRect();
 				return Math.abs(frame.bottom - shown.bottom) < 1 && !preview.hasAttribute('data-cut');
 			})
@@ -135,12 +139,46 @@ describe('Gallery tiles show the whole widget', () => {
 	it('takes no focus inside a preview: the tile link and its actions are the only stops', async () => {
 		await gallery();
 		await expect
-			.poll(() => tile(savings).querySelectorAll('[data-slot="widget-frame"]').length)
+			.poll(() => tile(savings).querySelectorAll('[data-slot="widget-view"]').length)
 			.toBe(1);
 		const stops = [...tile(savings).querySelectorAll<HTMLElement>('a, button, input, [tabindex]')]
 			.filter((element) => !element.closest('[inert]'))
 			.map((element) => element.getAttribute('aria-label'));
 		expect(stops).toEqual(['Open Savings simulator', 'Actions for Savings simulator']);
+	});
+});
+
+describe('A tile names its widget once', () => {
+	// The band inside the preview printed the title a second time, above the caption that already
+	// named it. The preview is the widget's body; the caption under it is the one title.
+	it('shows the title once, under the preview, at the body size, and no band', async () => {
+		const screen = await gallery();
+		await expect
+			.poll(() => tile(savings).querySelectorAll('[data-slot="widget-view"]').length)
+			.toBe(1);
+		const named = [...tile(savings).querySelectorAll('*')].filter(
+			(element) =>
+				element.children.length === 0 && element.textContent?.trim() === 'Savings simulator'
+		);
+		const preview = tile(savings).querySelector('[data-slot="widget-preview"]')!;
+		expect({
+			bands: tile(savings).querySelectorAll('[data-slot="widget-band"]').length,
+			named: named.length,
+			below: box(named[0]!).top >= box(preview).bottom,
+			size: getComputedStyle(named[0]!).fontSize,
+			label: screen.getByRole('link', { name: 'Open Savings simulator' }).elements().length
+		}).toEqual({ bands: 0, named: 1, below: true, size: '14px', label: 1 });
+	});
+
+	it('says what the widget holds before where it is embedded', async () => {
+		const screen = await gallery();
+		await expect
+			.element(
+				screen.getByText(
+					'4 inputs, 2 figures, a chart and a table · In Planning note and 1 more · Updated 10 Dec'
+				)
+			)
+			.toBeVisible();
 	});
 });
 
@@ -171,14 +209,18 @@ describe('A tile of a widget with a structural fault', () => {
 describe('Each tile is told apart and acted on without hovering', () => {
 	it('says where each same-named widget is embedded and when it changed', async () => {
 		const screen = await gallery();
-		await expect.element(screen.getByText('In Planning note · Updated 8 Dec')).toBeVisible();
-		await expect.element(screen.getByText('Not in a note · Updated 2 Dec')).toBeVisible();
+		await expect
+			.element(screen.getByText('A list, an input and a button · In Planning note · Updated 8 Dec'))
+			.toBeVisible();
+		await expect
+			.element(screen.getByText('A list, an input and a button · Not in a note · Updated 2 Dec'))
+			.toBeVisible();
 	});
 
 	it('counts the other notes that embed a widget', async () => {
 		const screen = await gallery();
 		await expect
-			.element(screen.getByText('In Planning note and 1 more · Updated 10 Dec'))
+			.element(screen.getByText(/In Planning note and 1 more · Updated 10 Dec$/))
 			.toBeVisible();
 	});
 
@@ -241,5 +283,43 @@ describe('Moving to the trash', () => {
 		});
 		const screen = await gallery();
 		await expect.element(screen.getByRole('link', { name: 'Trash · 1 widget' })).toBeVisible();
+	});
+});
+
+describe('Creating from the chooser', () => {
+	// The toast said the widget was made and nothing else moved: the person had to find the new
+	// tile. The toast offers Open, focus lands on the new tile, and the page stays the gallery.
+	const createStatusBoard = async () => {
+		render(Toaster, {});
+		const opened: string[] = [];
+		const screen = await render(WidgetGallery, {
+			projectId: project.id,
+			graph: fixture.graph,
+			onopen: (widget: Widget) => void opened.push(widget.title)
+		});
+		await screen.getByRole('button', { name: 'New widget' }).first().click();
+		await page.getByRole('option', { name: /^Status board/ }).click();
+		await page
+			.getByRole('dialog', { name: 'New widget' })
+			.getByRole('textbox', { name: 'Name', exact: true })
+			.fill('Launch board');
+		await page.getByRole('button', { name: 'Create widget' }).click();
+		await expect
+			.element(page.getByText('Created “Launch board” in Household finances.'))
+			.toBeVisible();
+		return opened;
+	};
+
+	it('moves focus to the new tile', async () => {
+		await createStatusBoard();
+		await expect
+			.poll(() => document.activeElement?.getAttribute('aria-label'))
+			.toBe('Open Launch board');
+	});
+
+	it('offers Open in the toast, which opens the new widget', async () => {
+		const opened = await createStatusBoard();
+		await page.getByRole('button', { name: 'Open', exact: true }).click();
+		expect(opened).toEqual(['Launch board']);
 	});
 });

@@ -53,7 +53,9 @@
 				class="truncate text-sm font-medium text-foreground"
 				title={widget.title}>{widget.title}</span
 			>
-			<span data-slot="widget-tile-meta" class="truncate text-label text-muted-foreground"
+			<!-- Wraps rather than truncates: what the widget holds comes first, and a cut line
+			     would hide where it is embedded, which tells two same-named widgets apart. -->
+			<span data-slot="widget-tile-meta" class="text-label text-pretty text-muted-foreground"
 				>{meta}</span
 			>
 		</span>
