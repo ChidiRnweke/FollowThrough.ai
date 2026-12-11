@@ -611,7 +611,11 @@ the section's mark: `Scene.ReadAlone` (read with), `Scene.Unlinked` (linked), `S
   device). Every place that draws a note's content outside its editor — version history, a
   chat approval of a note change or a new note, the sync conflict review — draws the same
   card with the same states and words, resolved by the same rule; none shows a placeholder
-  in its place. The preview reserves the drawing's aspect ratio before it decodes. The
+  in its place. In a pane with a height cap (a compact approval half, a sync review side) the
+  card is its title row and the drawing scaled to at most 48px high, so it is seen whole and
+  never as a clipped slice; full size is for the note, "Review in full" and the conflict
+  dialog. The preview reserves the drawing's box before it decodes, from the size the stored
+  SVG states (a 2:1 box when it states none). The
   note-scoped draw.io editor is a focused editing mode — quiet back, explicit Save,
   accessible loading/saving/failure announcements, leave protection — reusing the document
   visual system, not a second workbench shell.

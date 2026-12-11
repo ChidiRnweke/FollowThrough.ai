@@ -80,6 +80,9 @@
 				onOpenNoteLink: () => true,
 				// Asked per embed when its card draws, so the answer follows the device's diagrams.
 				getDrawioDiagram: (reference) => resolveDrawio(reference),
+				// A compact pane has a height cap, so a diagram there is drawn whole at a small size
+				// rather than cut off; the full review and the note draw it at full size.
+				drawioFit: compact ? 'bounded' : 'full',
 				resolveDrawioHref: (reference) =>
 					noteId ? `/notes/${noteId}/diagrams/${reference}` : undefined
 			},
