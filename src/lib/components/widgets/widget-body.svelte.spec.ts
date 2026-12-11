@@ -163,6 +163,7 @@ describe('A status board', () => {
 		});
 		host.append(screen.container);
 		await expect.poll(() => host.querySelectorAll('[data-slot="widget-badge"]').length).toBe(1);
+		await Promise.all(document.getAnimations().map((animation) => animation.finished));
 		const pill = box(slot(host, 'widget-badge'));
 		const field = [...host.querySelectorAll('[data-slot="widget-select"]')].find(
 			(element) => element.firstElementChild?.textContent === 'Launch'
