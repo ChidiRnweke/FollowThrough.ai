@@ -12,17 +12,16 @@ import { expect, test, type Page } from '@playwright/test';
  */
 
 /**
- * A note of this test's own. These tests insert blocks, so sharing one note would
- * leave each run reading the previous one's leftovers — which is exactly how the
- * first version of this file passed once and then failed.
+ * A note of this test's own, made through the UI as a person would: the tab strip's "New note"
+ * on Today files it in the inbox. These tests insert blocks, so sharing one note would leave
+ * each run reading the previous one's leftovers — which is exactly how the first version of
+ * this file passed once and then failed. Nothing here assumes the user already has a note, so
+ * the tests run for a brand-new account as well as a seeded one.
  */
 async function openFreshNote(page: Page): Promise<void> {
 	await page.goto('/today');
-	const noteLink = page.locator('a[href^="/notes/"]').first();
-	await noteLink.waitFor({ state: 'attached' });
-	await page.goto((await noteLink.getAttribute('href'))!);
-	await page.locator('[data-note-pane]').waitFor();
 	await page.getByRole('button', { name: 'New note' }).click();
+	await expect(page).toHaveURL(/\/notes\//);
 	await expect(page.locator('[data-note-pane] .tiptap')).toBeVisible();
 }
 

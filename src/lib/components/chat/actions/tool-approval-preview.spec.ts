@@ -163,7 +163,13 @@ describe('the Approve label of a bundle with refused calls', () => {
 		[3, ['certain'], 'Approve 2 · 1 will be refused'],
 		[3, ['predicted'], 'Approve all (3) · 1 did not pass the check'],
 		[2, ['unsaved'], 'Approve all (2) · 1 did not pass the check'],
-		[4, ['certain', 'predicted'], 'Approve 3 · 1 will be refused · 1 did not pass the check'],
+		[4, ['certain', 'predicted'], 'Approve 3 (1 did not pass the check) · 1 will be refused'],
+		[5, ['certain', 'predicted'], 'Approve 4 (1 did not pass the check) · 1 will be refused'],
+		[
+			5,
+			['certain', 'certain', 'unsaved'],
+			'Approve 3 (1 did not pass the check) · 2 will be refused'
+		],
 		[2, ['certain', 'certain'], 'Approve anyway · all 2 will be refused']
 	] as const)('of %i calls with refusals %j reads "%s"', (calls, certainties, label) => {
 		expect(bundleApproveLabel(calls, certainties.map(refusal))).toBe(label);

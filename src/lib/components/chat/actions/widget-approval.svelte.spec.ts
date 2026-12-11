@@ -349,6 +349,12 @@ describe('A widget layout edit', () => {
 			struckLiteral: true
 		});
 	});
+	it('shows plain, not struck through, what a removed setting read', async () => {
+		const screen = await render_([{ op: 'remove', path: '/elements/card/props/title' }]);
+		const words = screen.getByText('the value of “title” in the data', { exact: true });
+		await expect.element(words).toBeVisible();
+		expect(words.element().closest('del')).toBeNull();
+	});
 });
 
 describe('A widget data edit', () => {

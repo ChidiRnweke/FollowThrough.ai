@@ -1683,6 +1683,11 @@ export type WidgetValueChange =
 	| { readonly kind: 'rewired'; readonly label: string; readonly from: string; readonly to: string }
 	| { readonly kind: 'added'; readonly label: string; readonly value: string }
 	| { readonly kind: 'removed'; readonly label: string; readonly value: string }
+	/**
+	 * A setting that read something worked out from the data, said in words, and is now gone.
+	 * Like `rewired`, its old side is a description, not a value that is removed.
+	 */
+	| { readonly kind: 'unwired'; readonly label: string; readonly from: string }
 	| { readonly kind: 'edited'; readonly label: string }
 	/** A part told as a whole, when its items cannot be told apart: "Rows  3 removed, 2 added". */
 	| { readonly kind: 'described'; readonly label: string; readonly says: string };

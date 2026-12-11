@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import '../../../routes/layout.css';
+import { widgetTemplates } from '$lib/models/widgets';
 import { widgetBuilder } from '$lib/testing/widgets/fixtures/widgets';
 import { topicGuideData, topicGuideLayout } from '$lib/testing/widgets/fixtures/topic-guide';
 import WidgetView from './widget-view.svelte';
@@ -140,5 +141,43 @@ describe('A widget body', () => {
 		const label = slot(host, 'widget-checkbox').querySelector('span:last-child')!;
 
 		expect(getComputedStyle(label).textDecorationLine).toBe('none');
+	});
+});
+
+/**
+ * The status board names each workstream once, on its choice, and a workstream that needs
+ * attention says so on the line of that choice: its pill stands beside the control, centred on
+ * it, as a button beside a field does, not up beside the name.
+ */
+describe('A status board', () => {
+	it('puts the pill beside the blocked workstream’s choice and names each workstream once', async () => {
+		const host = document.createElement('div');
+		host.style.width = '640px';
+		document.body.append(host);
+		const screen = render(WidgetView, {
+			sources: { kind: 'rows', rows: {} },
+			widget: widgetBuilder({
+				layout: widgetTemplates.status.layout,
+				data: widgetTemplates.status.data
+			})
+		});
+		host.append(screen.container);
+		await expect.poll(() => host.querySelectorAll('[data-slot="widget-badge"]').length).toBe(1);
+		await Promise.all(document.getAnimations().map((animation) => animation.finished));
+		const pill = box(slot(host, 'widget-badge'));
+		const field = [...host.querySelectorAll('[data-slot="widget-select"]')].find(
+			(element) => element.firstElementChild?.textContent === 'Launch'
+		)!;
+		const control = box(field.lastElementChild!);
+		const middle = (edge: DOMRect) => (edge.top + edge.bottom) / 2;
+		const names = [...host.querySelectorAll('*')].filter(
+			(element) => element.children.length === 0 && element.textContent === 'Launch'
+		);
+
+		expect({
+			offCentre: Math.round(Math.abs(middle(pill) - middle(control))),
+			beside: pill.left >= control.right,
+			names: names.length
+		}).toEqual({ offCentre: 0, beside: true, names: 1 });
 	});
 });

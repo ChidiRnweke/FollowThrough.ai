@@ -87,6 +87,34 @@ const expression = (value: JsonValue | undefined, key: string): string | undefin
 const literal = (value: JsonValue | undefined): string | undefined =>
 	typeof value === 'string' && value.trim() !== '' ? value : undefined;
 
+/** A value with nothing in it to read: null, or text that is empty or only spaces. */
+const blank = (value: JsonValue): boolean =>
+	value === null || (typeof value === 'string' && value.trim() === '');
+
+const listWords = (length: number): string =>
+	length === 0 ? 'an empty list' : length === 1 ? 'a list of 1 item' : `a list of ${length} items`;
+
+const recordWords = (size: number): string =>
+	size === 0
+		? 'an empty record'
+		: size === 1
+			? 'a record with 1 value'
+			: `a record with ${size} values`;
+
+/** Text of only spaces shows as nothing on screen, so it is said in words. */
+const ONLY_SPACES = 'only spaces';
+
+/**
+ * Text told apart from the words that stand for blanks, for the two sides of a change that would
+ * otherwise read alike: text in quotes, so the word "empty" is not the blank "empty" stands for;
+ * an empty text as "no text"; text of only spaces by how many, since both sides are such text.
+ */
+const spelled = (value: string): string => {
+	if (value === '') return 'no text';
+	if (value.trim() === '') return value.length === 1 ? '1 space' : `${value.length} spaces`;
+	return `“${value}”`;
+};
+
 /** The props that hold what a control shows, as opposed to how it is set up. */
 const VALUE_PROPS = ['value', 'checked'] as const;
 
@@ -129,6 +157,13 @@ const descendants = (layout: WidgetLayout, key: string): readonly WidgetElement[
 interface RowFields {
 	column(field: string): Binding;
 	readonly order: readonly string[];
+	/**
+	 * What one row is called, the field its control takes its label from, and the field that
+	 * control ticks when it is a checkbox: for a repeated block whose control is labelled with the
+	 * row's own words. A row whose label field is absent or blank is told by that, and by its
+	 * own tick: "a ticked item with no label".
+	 */
+	readonly labelledBy?: { readonly noun: string; readonly field: string; readonly tick?: string };
 }
 
 const UNSHOWN_ROW: RowFields = { column: (field) => ({ label: propWords(field) }), order: [] };
@@ -150,36 +185,44 @@ const formatted = (
 	}
 	if (typeof value === 'number') return String(value);
 	if (typeof value === 'string') {
+		if (value.trim() === '') return ONLY_SPACES;
 		const options = control?.props.options;
 		const option = Array.isArray(options)
 			? options.map(fieldsOf).find((entry) => entry?.value === value)
 			: undefined;
 		return literal(option?.label) ?? value;
 	}
-	if (Array.isArray(value)) return value.length === 1 ? '1 item' : `${value.length} items`;
+	if (Array.isArray(value))
+		return value.length === 0
+			? 'no items'
+			: value.length === 1
+				? '1 item'
+				: `${value.length} items`;
 	return rowName(value) ?? recordValues(value, fields);
 };
 
 /** A value inside a row, in words: a list or a record by its size, anything else as it reads. */
 const heldValue = (value: JsonValue, control: WidgetElement | undefined): string => {
-	if (Array.isArray(value))
-		return value.length === 1 ? 'a list of 1 item' : `a list of ${value.length} items`;
+	if (Array.isArray(value)) return listWords(value.length);
 	const record = fieldsOf(value);
-	if (record) {
-		const size = Object.keys(record).length;
-		return (
-			rowName(record) ?? (size === 1 ? 'a record with 1 value' : `a record with ${size} values`)
-		);
-	}
+	if (record) return rowName(record) ?? recordWords(Object.keys(record).length);
 	return formatted(value, control);
 };
+
+/** Whether a checkbox shows the value as a tick, rather than as an option switched on or off. */
+const ticks = (control: WidgetElement | undefined): boolean =>
+	control?.type === 'Checkbox' && control.props.role !== 'option';
 
 /**
  * A row without a name, told by its first ROW_VALUES values under their names, in the order its
  * part shows them: "Impact 4, Low cost 1, Low risk 3". The values are what a person entered, so
  * they are what tells it apart. Three, as a stretch names three rows (`STRETCH_NAMES`): enough to
  * tell one row from its neighbours on one line of an approval. Only a row whose every value is
- * blank is "empty"; a list or a record in it is something.
+ * blank, as `literal` counts blank, is "empty"; a list or a record in it is something.
+ *
+ * A row of a block that labels its control with the row's own words, and whose label is absent or
+ * blank, is told as an item with no label. Its tick, when that control is a checkbox, says
+ * whether it is ticked; a row with a label that is not text still says its tick that way.
  */
 const ROW_VALUES = 3;
 const recordValues = (row: Fields, fields: RowFields): string => {
@@ -188,18 +231,29 @@ const recordValues = (row: Fields, fields: RowFields): string => {
 		return at === -1 ? fields.order.length : at;
 	};
 	const values = Object.entries(row)
-		.filter(([key, value]) => key !== 'id' && value !== null && value !== '')
+		.filter(([key, value]) => key !== 'id' && !blank(value))
 		.map((entry, index) => ({ entry, index }))
 		.sort((left, right) => rank(left.entry[0]) - rank(right.entry[0]) || left.index - right.index)
-		.map(({ entry }) => entry);
+		.map(({ entry: [key, value] }) => ({ key, value, column: fields.column(key) }));
 	if (values.length === 0) return 'empty';
-	return values
-		.slice(0, ROW_VALUES)
-		.map(([key, value]) => {
-			const column = fields.column(key);
-			return `${capitalized(column.label)} ${heldValue(value, column.control)}`;
-		})
-		.join(', ');
+	const said = (shown: typeof values) =>
+		shown.map(
+			({ value, column }) => `${capitalized(column.label)} ${heldValue(value, column.control)}`
+		);
+	const plain = () => said(values.slice(0, ROW_VALUES)).join(', ');
+	const labelled = fields.labelledBy;
+	if (labelled === undefined) return plain();
+	const label = row[labelled.field];
+	const unlabelled = label === undefined || blank(label);
+	const tick = labelled.tick === undefined ? undefined : row[labelled.tick];
+	const ticked = typeof tick === 'boolean' ? tick : undefined;
+	if (!unlabelled && ticked === undefined) return plain();
+	const state = ticked === undefined ? '' : ticked ? 'ticked ' : 'unticked ';
+	const item = `${state}${labelled.noun}${unlabelled ? ` with no ${propWords(labelled.field)}` : ''}`;
+	const rest = values
+		.filter((entry) => ticked === undefined || entry.key !== labelled.tick)
+		.slice(0, ROW_VALUES - 1);
+	return [`${article(item)} ${item}`, ...said(rest)].join(', ');
 };
 
 /** What a row is called: its first words that are not an identifier. */
@@ -304,9 +358,18 @@ const dataLabels = (layout: WidgetLayout): DataLabels => {
 		if (repeated && !lists.has(repeated)) {
 			positions.set(repeated, position);
 			const inside = descendants(layout, key);
+			// The control the row's words label, and the field it ticks when it is a checkbox.
+			const labelling = inside.find((child) => itemOf(child.props.label) !== undefined);
+			const labelField = itemOf(labelling?.props.label);
+			const tick = ticks(labelling)
+				? VALUE_PROPS.map((prop) => itemOf(labelling?.props[prop])).find(Boolean)
+				: undefined;
 			lists.set(repeated, {
 				noun: 'Item',
 				fields: {
+					...(labelField
+						? { labelledBy: { noun: 'item', field: labelField, ...(tick ? { tick } : {}) } }
+						: {}),
 					column: (field) => {
 						const control = inside.find((child) =>
 							VALUE_PROPS.some((prop) => itemOf(child.props[prop]) === field)
@@ -727,8 +790,7 @@ const kindOf = (value: JsonValue): string =>
  * differently. Used only when a change turns one kind into another.
  */
 const typed = (value: JsonValue, control: WidgetElement | undefined): string => {
-	if (Array.isArray(value))
-		return value.length === 1 ? 'a list of 1 item' : `a list of ${value.length} items`;
+	if (Array.isArray(value)) return listWords(value.length);
 	if (typeof value === 'string') return `“${value}” (text)`;
 	if (typeof value === 'number') return `${value} (a number)`;
 	if (typeof value === 'boolean') return `${formatted(value, control)} (yes or no)`;
@@ -811,10 +873,21 @@ const expressionWords = (value: Fields): string | undefined => {
  * data rows say), an expression in words. Anything else (a list of columns, a set of options) is
  * not stated as a value.
  */
-type PropSide = { readonly kind: 'literal' | 'words'; readonly text: string };
+type PropSide =
+	| { readonly kind: 'literal'; readonly text: string; readonly value: string | number | boolean }
+	| { readonly kind: 'words'; readonly text: string };
 const scalarProp = (value: JsonValue | undefined): PropSide | undefined => {
 	if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
-		return { kind: 'literal', text: value === '' ? 'empty' : String(value) };
+		return {
+			kind: 'literal',
+			text:
+				value === ''
+					? 'empty'
+					: typeof value === 'string' && value.trim() === ''
+						? ONLY_SPACES
+						: String(value),
+			value
+		};
 	const fields = fieldsOf(value);
 	const words = fields ? expressionWords(fields) : undefined;
 	return words === undefined ? undefined : { kind: 'words', text: words };
@@ -849,8 +922,22 @@ const elementChanges = (
 			const from = scalarProp(before.props[prop]);
 			const to = scalarProp(after.props[prop]);
 			// Two expressions can differ where their words do not (two templates); that is a change
-			// no value states.
+			// no value states. A literal that changes kind says its kind on both sides, as a data
+			// change does; two texts that read alike ("empty" and a blank) are spelled out.
 			// A worded old side is a description of what the part read, not a value replaced.
+			if (from?.kind === 'literal' && to?.kind === 'literal') {
+				if (typeof from.value !== typeof to.value)
+					return [
+						{
+							kind: 'changed',
+							label,
+							from: typed(from.value, undefined),
+							to: typed(to.value, undefined)
+						}
+					];
+				if (from.text === to.text && typeof from.value === 'string' && typeof to.value === 'string')
+					return [{ kind: 'changed', label, from: spelled(from.value), to: spelled(to.value) }];
+			}
 			if (from !== undefined && to !== undefined)
 				return from.text === to.text
 					? [{ kind: 'edited', label }]
@@ -865,7 +952,9 @@ const elementChanges = (
 			if (from === undefined && to !== undefined && before.props[prop] === undefined)
 				return [{ kind: 'added', label, value: to.text }];
 			if (to === undefined && from !== undefined && after.props[prop] === undefined)
-				return [{ kind: 'removed', label, value: from.text }];
+				return from.kind === 'words'
+					? [{ kind: 'unwired', label, from: from.text }]
+					: [{ kind: 'removed', label, value: from.text }];
 			return [{ kind: 'edited', label }];
 		}
 	);
@@ -1061,11 +1150,16 @@ export class WidgetDescriptionService implements IWidgetDescriptionService {
 					case 'changed': {
 						const binding = bindingOf(labels, found.at, after);
 						const show = kindOf(found.from) === kindOf(found.to) ? formatted : typed;
+						const from = show(found.from, binding.control);
+						const to = show(found.to, binding.control);
+						// Two texts that read alike, such as the word "empty" and a blank, are spelled out.
+						const alike =
+							from === to && typeof found.from === 'string' && typeof found.to === 'string';
 						return {
 							kind: 'changed',
 							label: binding.label,
-							from: show(found.from, binding.control),
-							to: show(found.to, binding.control),
+							from: alike ? spelled(found.from) : from,
+							to: alike ? spelled(found.to) : to,
 							edits: [{ op: 'set', at: found.at, value: found.to }]
 						};
 					}

@@ -371,24 +371,18 @@ export const askAgainMessage = (change: WidgetRefusal) =>
  * The Approve label of a bundle of `calls` calls, `refusals` of which this device's check refuses.
  * Approve answers every call. The server decides and the browser only predicts, so only a
  * `certain` refusal "will be refused" and is left out of the count; a predicted or unsaved one
- * "did not pass the check", as its card says, and the server may still make it.
+ * "did not pass the check", as its card says, and the server may still make it. When both kinds
+ * are present the count includes the hedged calls, so the hedge sits inside the approve clause.
  */
 export const bundleApproveLabel = (calls: number, refusals: readonly WidgetRefusal[]): string => {
 	const certain = refusals.filter((refusal) => refusal.certainty === 'certain').length;
 	const hedged = refusals.length - certain;
-	const approve =
-		certain === 0
-			? `Approve all (${calls})`
-			: certain === calls
-				? 'Approve anyway'
-				: `Approve ${calls - certain}`;
-	return [
-		approve,
-		...(certain === 0
-			? []
-			: [certain === calls ? `all ${calls} will be refused` : `${certain} will be refused`]),
-		...(hedged === 0 ? [] : [`${hedged} did not pass the check`])
-	].join(' · ');
+	const failedCheck = `${hedged} did not pass the check`;
+	if (certain === 0)
+		return [`Approve all (${calls})`, ...(hedged === 0 ? [] : [failedCheck])].join(' · ');
+	if (certain === calls) return `Approve anyway · all ${calls} will be refused`;
+	const approve = `Approve ${calls - certain}${hedged === 0 ? '' : ` (${failedCheck})`}`;
+	return `${approve} · ${certain} will be refused`;
 };
 
 /** A refused call of a bundle, named so the agent knows which of its calls the words are about. */
