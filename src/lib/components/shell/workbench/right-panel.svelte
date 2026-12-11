@@ -23,7 +23,9 @@
 	import ErrorBoundary from '$lib/components/layout/error-boundary.svelte';
 	import { rightPanel } from '$lib/stores/shell/right-panel.svelte';
 	import ChatPanel from '../../chat/workspace/chat-panel.svelte';
-	import { widgetInFocus } from '../../chat/workspace/widget-focus';
+	import { widgetBeingChanged } from '../../chat/workspace/widget-focus';
+	import { agentContext } from '$lib/factories/agent/context';
+	import { workspaceViews } from '$lib/factories/workspace/session';
 	import MemoryPanel from '../../memory/workspace/memory-panel.svelte';
 	import SuggestionsPanel from '../../suggestions/workspace/suggestions-panel.svelte';
 	import TodoDetailPanel from '../../todos/workspace/todo-detail-panel.svelte';
@@ -70,13 +72,6 @@
 		closed: ''
 	} as const;
 
-	// Opened on a widget ("Change with agent"), the chat is about changing that widget.
-	const changing = $derived(widgetInFocus(openResource));
-	const headings = $derived({
-		...landmarkTitles,
-		chat: changing ? `Change ${changing.title}` : 'Let FollowThrough act'
-	});
-
 	// The `w-96` below is mirrored by `RIGHT_PANEL_WIDTH_PX` in `$lib/models/workspace`,
 	// which the shell reserves out of the sidebar's width budget. Change both together.
 	const open = $derived(rightPanel.mode !== 'closed');
@@ -87,6 +82,29 @@
 	// onto a fresh transcript. `resident` rather than `for`: the panel's hold is
 	// taken once, by the store itself, and must not be bumped per read.
 	const chatSession = $derived(chatRegistry.resident(rightPanel.chatSessionKey));
+	// While the chat's widget chip is in effect, the chat is about changing that widget; take the
+	// chip away and the heading goes with it.
+	const changing = $derived(
+		chatSession
+			? widgetBeingChanged(
+					{
+						chips: chatSession.chips,
+						dismissed: chatSession.autoChipDismissedFor,
+						openResource
+					},
+					(chip) => agentContext.chipKeyOf(chip),
+					(id) => {
+						const widget = workspaceViews.widget(id);
+						return widget && !widget.archivedAt ? widget.title : undefined;
+					}
+				)
+			: undefined
+	);
+	const headings = $derived({
+		...landmarkTitles,
+		chat: changing ? `Change ${changing.title}` : 'Let FollowThrough act'
+	});
+
 	// Keep the last visible mode rendered while the close animation runs.
 	let renderedMode = $state<Exclude<typeof rightPanel.mode, 'closed'>>('chat');
 	$effect(() => {

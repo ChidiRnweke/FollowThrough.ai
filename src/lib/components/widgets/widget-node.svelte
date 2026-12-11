@@ -4,13 +4,13 @@
 	import { toast } from 'svelte-sonner';
 	import { workbench } from '$lib/stores/workbench/workbench.svelte';
 	import { widgetTab } from '$lib/stores/workbench/tab-ref';
-	import type { WidgetId } from '$lib/models/widgets';
+	import type { WidgetChange, WidgetId } from '$lib/models/widgets';
 	import NodeViewWrapper from '$lib/components/edra/NodeViewWrapper.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import * as Icon from '$lib/components/icons';
 	import { workspaceSession } from '$lib/factories/workspace/session';
 	import { askAgent } from '$lib/client/shell/responsive-surfaces';
-	import { widgetEdits } from './widget-edits';
+	import { widgetEdits, type WidgetEditOutcome } from './widget-edits';
 	import { followNewer, widgetEmbedState, type WidgetEmbedState } from './widget-embed';
 	import WidgetView from './widget-view.svelte';
 	import WidgetPlaceholder, { type WidgetPlaceholderActions } from './widget-placeholder.svelte';
@@ -43,15 +43,28 @@
 		const access = draft?.state ?? view?.state;
 		if (!access || !resources) return { kind: 'loading' };
 		// A draft's own value carries the edits this view staged; its record may lag them.
+		const reach = !resources.active ? 'closed' : resources.online ? 'online' : 'offline';
 		if (access.kind === 'ready' && draft?.value)
-			return widgetEmbedState({ kind: 'ready', value: draft.value }, resources.online);
-		return widgetEmbedState(access, resources.online);
+			return widgetEmbedState({ kind: 'ready', value: draft.value }, reach);
+		return widgetEmbedState(access, reach);
 	});
+
+	/** This embed's own edits being written to the queue right now. */
+	let writing = $state(0);
+	const write = (
+		target: NonNullable<typeof draft>,
+		id: WidgetId,
+		change: WidgetChange
+	): Promise<WidgetEditOutcome> => {
+		writing += 1;
+		return widgetEdits.stage(target, id, change).finally(() => (writing -= 1));
+	};
 
 	// A version made elsewhere (the agent's edit, the widget's page) replaces the one this embed
 	// opened with as soon as it arrives, unless the embed holds an unsent edit of its own.
 	$effect(() => {
-		if (draft?.newer) untrack(() => followNewer(draft));
+		const waiting = writing > 0;
+		if (draft?.newer) untrack(() => followNewer(draft, waiting));
 	});
 
 	const actions: WidgetPlaceholderActions | undefined = editable
@@ -105,7 +118,7 @@
 			<WidgetView
 				{widget}
 				sources={widgetSources(widget)}
-				onChange={draft ? (change) => widgetEdits.stage(draft, widget.id, change) : undefined}
+				onChange={draft ? (change) => write(draft, widget.id, change) : undefined}
 			>
 				{#snippet action()}{@render open(widget.id)}{/snippet}
 			</WidgetView>

@@ -49,7 +49,7 @@ describe('A widget embedded in a note', () => {
 	it('shows the version the agent saved once it arrives', async () => {
 		const { draft, arrives } = await embedded();
 		await arrives();
-		followNewer(draft);
+		followNewer(draft, false);
 		expect(draft.value?.title).toBe('Month-end checklist');
 	});
 
@@ -57,8 +57,18 @@ describe('A widget embedded in a note', () => {
 		const { widget, draft, arrives } = await embedded();
 		await draft.stage({ kind: 'editWidget', widgetId: widget.id, change: tick });
 		await arrives();
-		followNewer(draft);
+		followNewer(draft, false);
 		const [first, ...rest] = widgetTemplates.checklist.data.items;
 		expect(draft.value?.data.items).toEqual([{ ...first, done: true }, ...rest]);
+	});
+
+	it('waits while an edit of its own is still being written', async () => {
+		const { widget, draft, arrives } = await embedded();
+		await arrives();
+		const writing = draft.stage({ kind: 'editWidget', widgetId: widget.id, change: tick });
+		followNewer(draft, true);
+		const title = draft.value?.title;
+		await writing;
+		expect(title).toBe(widget.title);
 	});
 });

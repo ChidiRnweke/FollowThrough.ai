@@ -48,6 +48,23 @@ describe('An embed whose widget cannot be shown', () => {
 		await expect.element(screen.getByText('Loading the widget…')).not.toBeInTheDocument();
 	});
 
+	it('offers no removal while the workspace is closed, since nobody could ask the server', async () => {
+		const screen = await render(WidgetPlaceholder, {
+			state: { kind: 'closed' },
+			actions: recorded().actions
+		});
+		await expect
+			.element(
+				screen.getByText(
+					'The workspace is not open on this device, so this widget cannot be shown yet.'
+				)
+			)
+			.toBeVisible();
+		await expect
+			.element(screen.getByRole('button', { name: 'Remove from note' }))
+			.not.toBeInTheDocument();
+	});
+
 	it('offers nothing to change in a read-only pane', async () => {
 		const screen = await render(WidgetPlaceholder, { state: { kind: 'deleted' } });
 		await expect

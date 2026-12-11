@@ -32,7 +32,7 @@
 			? state.widget.title
 			: state.kind === 'loading'
 				? 'Widget'
-				: state.kind === 'offline'
+				: state.kind === 'offline' || state.kind === 'closed'
 					? 'Widget not on this device'
 					: 'Widget not available'
 	);
@@ -50,7 +50,9 @@
 						? 'No widget with this link is in your workspace, so the note keeps this placeholder.'
 						: state.kind === 'offline'
 							? 'This widget is not on this device yet. Reconnect to download it.'
-							: `This widget could not be downloaded: ${state.message}`
+							: state.kind === 'closed'
+								? 'The workspace is not open on this device, so this widget cannot be shown yet.'
+								: `This widget could not be downloaded: ${state.message}`
 	);
 </script>
 

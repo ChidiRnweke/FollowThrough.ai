@@ -48,10 +48,8 @@ describe('widget approval preview', () => {
 			{ kind: 'widget', widget: savings() }
 		);
 		expect(
-			preview.kind === 'widget' &&
-				preview.change.kind === 'edited' &&
-				preview.change.changes.map(({ edits: _edits, ...row }) => row)
-		).toEqual([
+			preview.kind === 'widget' && preview.change.kind === 'edited' && preview.change.changes
+		).toMatchObject([
 			{ kind: 'changed', label: 'Monthly deposit', from: '250', to: '400' },
 			{ kind: 'changed', label: 'Years', from: '20', to: '15' }
 		]);

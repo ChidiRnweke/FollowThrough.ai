@@ -53,7 +53,7 @@
 	import type { ComposerSelection, MentionHistory } from '$lib/models/chat';
 	import { readMentionInput } from '$lib/client/agent/mention-input';
 	import { MENTION_PATTERN } from '$lib/models/chat';
-	import { widgetInFocus } from './widget-focus';
+	import { openedToChange, widgetBeingChanged } from './widget-focus';
 
 	const { chipKeyOf, contextResourceRefOf } = agentContext;
 
@@ -380,8 +380,17 @@
 		return note ? { kind: 'note', id: note.id, name: note.title } : undefined;
 	}
 
-	/** The widget the chat is changing, when it was opened on one. */
-	const changing = $derived(widgetInFocus(openResource));
+	/** The widget the chat is about changing, from the chip in effect. */
+	const changing = $derived(
+		widgetBeingChanged(
+			{ chips: chat.chips, dismissed: chat.autoChipDismissedFor, openResource },
+			chipKeyOf,
+			(id) => {
+				const widget = workspaceViews.widget(id);
+				return widget && !widget.archivedAt ? widget.title : undefined;
+			}
+		)
+	);
 
 	function openResourceChip(): ResourceChip | undefined {
 		if (!openResource) return undefined;
@@ -828,7 +837,7 @@
 	<div class="mx-auto flex w-full min-h-0 max-w-3xl flex-1 flex-col">
 		<ChatThread
 			{shell}
-			changing={changing?.title}
+			changing={openedToChange(handoff) ? changing?.title : undefined}
 			promptOrigin={scheduledOrigin}
 			preferences={agentPreferences}
 			{sessions}
