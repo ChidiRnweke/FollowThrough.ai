@@ -168,6 +168,8 @@ export default defineConfig({
 						'src/lib/components/widgets/follow-sync.svelte.spec.ts',
 						'src/lib/components/widgets/widget-chooser.svelte.spec.ts',
 						'src/lib/components/ui/ref-contracts.svelte.spec.ts',
+						// Whether a tooltip opens depends on how focus arrived, which only a browser tracks.
+						'src/lib/components/ui/tooltip/tooltip-tip.svelte.spec.ts',
 						// The icon motion contract lives in layout.css; only a real browser resolves it.
 						'src/lib/components/icons/icons.svelte.spec.ts',
 						'src/lib/components/shared/empty-state.svelte.spec.ts',
