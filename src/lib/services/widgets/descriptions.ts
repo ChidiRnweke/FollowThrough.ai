@@ -101,17 +101,26 @@ const recordWords = (size: number): string =>
 			? 'a record with 1 value'
 			: `a record with ${size} values`;
 
-/** Text of only spaces shows as nothing on screen, so it is said in words. */
-const ONLY_SPACES = 'only spaces';
+/** Whether text holds spaces (U+0020) and nothing else; a tab or a line break is not a space. */
+const onlySpaces = (value: string): boolean => /^ +$/.test(value);
+
+/**
+ * Text with nothing to read in it shows as nothing on screen, so it is said in words: "only
+ * spaces" when it is all spaces, "only blank characters" when it holds a tab, a line break or
+ * another blank character.
+ */
+const blankText = (value: string): string =>
+	onlySpaces(value) ? 'only spaces' : 'only blank characters';
 
 /**
  * Text told apart from the words that stand for blanks, for the two sides of a change that would
  * otherwise read alike: text in quotes, so the word "empty" is not the blank "empty" stands for;
- * an empty text as "no text"; text of only spaces by how many, since both sides are such text.
+ * an empty text as "no text"; text of spaces alone by how many, since both sides are such text.
  */
 const spelled = (value: string): string => {
 	if (value === '') return 'no text';
-	if (value.trim() === '') return value.length === 1 ? '1 space' : `${value.length} spaces`;
+	if (onlySpaces(value)) return value.length === 1 ? '1 space' : `${value.length} spaces`;
+	if (value.trim() === '') return blankText(value);
 	return `“${value}”`;
 };
 
@@ -179,13 +188,25 @@ const formatted = (
 ): string => {
 	if (value === undefined || value === null || value === '') return 'empty';
 	if (typeof value === 'boolean') {
+		// A checkbox with a label of its own says whether it is ticked ("Urgent ticked"); the one
+		// a row's own words label is that row's tick, and says whether the row is done.
 		if (control?.type === 'Checkbox')
-			return control.props.role === 'option' ? (value ? 'On' : 'Off') : value ? 'Done' : 'Not done';
+			return control.props.role === 'option'
+				? value
+					? 'On'
+					: 'Off'
+				: literal(control.props.label) !== undefined
+					? value
+						? 'ticked'
+						: 'not ticked'
+					: value
+						? 'Done'
+						: 'Not done';
 		return value ? 'Yes' : 'No';
 	}
 	if (typeof value === 'number') return String(value);
 	if (typeof value === 'string') {
-		if (value.trim() === '') return ONLY_SPACES;
+		if (value.trim() === '') return blankText(value);
 		const options = control?.props.options;
 		const option = Array.isArray(options)
 			? options.map(fieldsOf).find((entry) => entry?.value === value)
@@ -358,8 +379,10 @@ const dataLabels = (layout: WidgetLayout): DataLabels => {
 		if (repeated && !lists.has(repeated)) {
 			positions.set(repeated, position);
 			const inside = descendants(layout, key);
-			// The control the row's words label, and the field it ticks when it is a checkbox.
-			const labelling = inside.find((child) => itemOf(child.props.label) !== undefined);
+			// The control the row's words label, and the field it ticks when it is a checkbox. When
+			// two controls take the row's label, the checkbox is the one that says the row's tick.
+			const labelled = inside.filter((child) => itemOf(child.props.label) !== undefined);
+			const labelling = labelled.find(ticks) ?? labelled[0];
 			const labelField = itemOf(labelling?.props.label);
 			const tick = ticks(labelling)
 				? VALUE_PROPS.map((prop) => itemOf(labelling?.props[prop])).find(Boolean)
@@ -884,7 +907,7 @@ const scalarProp = (value: JsonValue | undefined): PropSide | undefined => {
 				value === ''
 					? 'empty'
 					: typeof value === 'string' && value.trim() === ''
-						? ONLY_SPACES
+						? blankText(value)
 						: String(value),
 			value
 		};

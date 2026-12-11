@@ -123,22 +123,24 @@
 	 * A tree row's actions show under the pointer, on focus within the row, or while one of their
 	 * own menus is open; the title gives way to them then: the 26px "…" 4px from the edge, and
 	 * 24px more for a folder's "+". A child row's open menu is not the row's own, so the open
-	 * state is read from the row's actions (`data-row-action`), not from anything inside the row.
+	 * state is read from the row's actions (`data-row-action`), not from anything inside the row,
+	 * and from `aria-expanded`, which only the menu sets: each action is also a tooltip trigger,
+	 * whose `data-state` is spread last and reads "closed" while the menu is open.
 	 * On a phone they would never show, so they are not there to take a tap meant for the row; a
 	 * long press opens the same menu.
 	 */
 	const ENTRY_CLEARS_NOTE_ACTIONS =
-		'md:group-focus-within/entry:pr-8 md:group-hover/entry:pr-8 md:group-has-[>[data-row-action][data-state=open]]/entry:pr-8';
+		'md:group-focus-within/entry:pr-8 md:group-hover/entry:pr-8 md:group-has-[>[data-row-action][aria-expanded=true]]/entry:pr-8';
 	const ENTRY_CLEARS_FOLDER_ACTIONS =
-		'md:group-focus-within/entry:pr-13 md:group-hover/entry:pr-13 md:group-has-[>[data-row-action][data-state=open]]/entry:pr-13';
+		'md:group-focus-within/entry:pr-13 md:group-hover/entry:pr-13 md:group-has-[>[data-row-action][aria-expanded=true]]/entry:pr-13';
 	/**
 	 * A pinned note keeps its pin at the row's end, where it rests; "…" then stands between the
 	 * title and the pin (right-7), and the title alone gives way: 24px past the pin's own gap.
 	 */
 	const PINNED_TITLE_CLEARS_ACTIONS =
-		'md:group-focus-within/entry:mr-6 md:group-hover/entry:mr-6 md:group-has-[>[data-row-action][data-state=open]]/entry:mr-6';
+		'md:group-focus-within/entry:mr-6 md:group-hover/entry:mr-6 md:group-has-[>[data-row-action][aria-expanded=true]]/entry:mr-6';
 	const ENTRY_ACTION_SHOWS =
-		'opacity-0 group-hover/entry:opacity-100 group-focus-within/entry:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100';
+		'opacity-0 group-hover/entry:opacity-100 group-focus-within/entry:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100';
 </script>
 
 <!-- The one place creation lives. Rendered by the hover `+` action, and reused at
@@ -587,7 +589,7 @@
 					<Sidebar.MenuButton
 						isActive={activePath === projectHref}
 						tooltipContent={project.name}
-						class="max-md:group-has-data-[sidebar=menu-action]/menu-item:pr-16 md:group-focus-within/menu-item:pr-19 md:group-hover/menu-item:pr-19 md:group-has-[>[data-sidebar=menu-action][data-state=open]]/menu-item:pr-19"
+						class="max-md:group-has-data-[sidebar=menu-action]/menu-item:pr-16 md:group-focus-within/menu-item:pr-19 md:group-hover/menu-item:pr-19 md:group-has-[>[data-sidebar=menu-action][aria-expanded=true]]/menu-item:pr-19"
 					>
 						{#snippet child({ props })}
 							<a href={projectHref} {...props}>

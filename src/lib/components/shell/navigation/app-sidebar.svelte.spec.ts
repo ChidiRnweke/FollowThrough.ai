@@ -321,4 +321,29 @@ describe('a row with a long name and its actions', () => {
 			dotsOverPin: intersects(box(dots!), pin())
 		}).toEqual({ pinMoved: 0, titleClear: true, dotsOverPin: false });
 	});
+
+	// A row's actions stay while their own menu is open and the pointer has gone into it: the
+	// menu belongs to them, and the title keeps clear of the one that opened it.
+	it.each([
+		['note', NOTE, 'link'],
+		['project', PROJECT, 'link']
+	] as const)(
+		'keeps a %s row’s "…" shown, and its name clear, while its menu is open',
+		async (_, name, role) => {
+			const screen = await renderNarrowest();
+			const row = screen.getByRole(role, { name, exact: true });
+			await expect.element(row).toBeVisible();
+			await row.hover();
+			const dots = screen.getByRole('button', { name: `Actions for ${name}`, exact: true });
+			await userEvent.click(dots);
+			const item = page.getByRole('menuitem').first();
+			await expect.element(item).toBeVisible();
+			await userEvent.hover(item);
+			await settled();
+			expect({
+				shown: shown(dots.element()),
+				nameClear: nameOf(row.element()).right <= box(dots.element()).left + 0.5
+			}).toEqual({ shown: true, nameClear: true });
+		}
+	);
 });
