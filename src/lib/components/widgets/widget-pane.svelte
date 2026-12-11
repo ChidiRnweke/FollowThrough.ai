@@ -59,7 +59,12 @@
 	// this page has nothing of its own waiting to send or being written, by the rule an embed
 	// follows too. The JSON editor keeps the version it opened on and says when the widget moved on.
 	const follower = new SyncFollower(() => editor);
-	let renaming = $state(false);
+	/**
+	 * The rename field, open with the title it opened on, or closed. The field reads its text once,
+	 * so a name given elsewhere while it is open does not reach it; Enter on that untouched text
+	 * must not rename the widget back.
+	 */
+	let renaming = $state<{ readonly from: string } | null>(null);
 
 	/** "In Planning note and Monthly budget review", or nothing while the notes are not all here. */
 	const placementLine = $derived.by(() => {
@@ -108,8 +113,9 @@
 		chips: [{ kind: 'widget' as const, id: current.id, name: current.title }]
 	});
 
-	async function rename(current: Widget, title: string): Promise<void> {
-		renaming = false;
+	async function rename(current: Widget, title: string, from: string): Promise<void> {
+		renaming = null;
+		if (title === from) return;
 		const outcome = await follower.write(() => edits.renameIn(editor, current, title));
 		if (outcome.kind === 'failure') toast.error(outcome.message);
 	}
@@ -240,11 +246,12 @@
 					{@render trail(current, 'widgets')}
 					<div class="group/title mt-1 flex min-h-9 min-w-0 items-center gap-1">
 						{#if renaming}
+							{@const from = renaming.from}
 							<InlineTitleInput
-								initialValue={current.title}
+								initialValue={from}
 								label="Widget name"
-								onsubmit={(title) => void rename(current, title)}
-								oncancel={() => (renaming = false)}
+								onsubmit={(title) => void rename(current, title, from)}
+								oncancel={() => (renaming = null)}
 							/>
 						{:else}
 							<h1 class="page-title min-w-0 break-words" data-slot="widget-page-title">
@@ -259,7 +266,7 @@
 											size="icon-sm"
 											class="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8"
 											aria-label="Rename widget"
-											onclick={() => (renaming = true)}
+											onclick={() => (renaming = { from: current.title })}
 										>
 											<Icon.Edit />
 										</Button>

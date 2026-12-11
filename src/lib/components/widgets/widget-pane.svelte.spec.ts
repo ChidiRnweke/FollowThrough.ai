@@ -79,6 +79,23 @@ describe('The header carries the one title', () => {
 			.toEqual(['Month-end checklist', 'Month-end checklist']);
 	});
 
+	it('keeps a name given elsewhere when Enter is pressed in the untouched rename field', async () => {
+		const screen = await open();
+		await screen.getByRole('button', { name: 'Rename widget' }).click();
+		await expect.element(screen.getByLabelText('Widget name')).toBeVisible();
+		await fixture.store(
+			{ type: 'widgets', value: { ...checklist, title: 'Renamed by the agent' } },
+			++version
+		);
+		await expect
+			.poll(() => fixture.graph.views.widget(checklist.id)?.title)
+			.toBe('Renamed by the agent');
+		await screen.getByLabelText('Widget name').click();
+		await userEvent.keyboard('{Enter}');
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(fixture.graph.views.widget(checklist.id)?.title).toBe('Renamed by the agent');
+	});
+
 	it('offers rename beside the title at rest; the button starts the edit and Escape cancels it', async () => {
 		const screen = await open();
 		const rename = screen.getByRole('button', { name: 'Rename widget' });

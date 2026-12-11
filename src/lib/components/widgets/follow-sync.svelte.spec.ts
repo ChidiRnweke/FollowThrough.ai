@@ -56,4 +56,36 @@ describe('The rule a widget page and an embed share', () => {
 		stop();
 		expect(title).toBe(widget.title);
 	});
+
+	it('keeps following after a write that throws before it returns', async () => {
+		const { draft, follower, stop, arrives } = await surface();
+		await Promise.resolve()
+			.then(() =>
+				follower.write((): Promise<void> => {
+					throw new Error('The write could not start');
+				})
+			)
+			.then(
+				() => 'written',
+				() => 'failed'
+			);
+		await arrives();
+		flushSync();
+		stop();
+		expect(draft.value?.title).toBe('Month-end checklist');
+	});
+
+	it('keeps following after a write that fails', async () => {
+		const { draft, follower, stop, arrives } = await surface();
+		await follower
+			.write(() => Promise.reject(new Error('The write failed')))
+			.then(
+				() => 'written',
+				() => 'failed'
+			);
+		await arrives();
+		flushSync();
+		stop();
+		expect(draft.value?.title).toBe('Month-end checklist');
+	});
 });

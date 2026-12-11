@@ -344,14 +344,14 @@ type Found =
 	  }
 	/**
 	 * A stretch of a list between two items that stayed, where some items went and a different
-	 * number came, so which became which cannot be told. It is told as one row with its own
-	 * counts, and stands for removing each item that went and inserting each one that came.
+	 * number came, and no name ties one that went to one that came. It is told as one row that
+	 * names what went and what came, and stands for removing each and inserting each.
 	 */
 	| {
 			readonly kind: 'stretch';
 			readonly list: string;
-			readonly removed: number;
-			readonly added: number;
+			readonly removed: readonly JsonValue[];
+			readonly added: readonly JsonValue[];
 			readonly edits: readonly WidgetDataEdit[];
 	  };
 
@@ -433,37 +433,48 @@ const listDifferences = (
 		{ kind: 'whole', list: at, removed, added, value: [...after] }
 	];
 	if (before.length * after.length > ALIGNMENT_LIMIT) return whole(0, 0);
-	// Without ids, items are told apart by what they hold: the equal ones line up, and what lies
-	// between two lined-up items was removed, added or, as many of each, changed in place.
-	const pairs = aligned(
+	// Without ids, items are told apart by what they hold: the equal ones line up. Of the rest, an
+	// item that went and one that came under the same name are one row, edited (an edited row no
+	// longer equals its old self) or moved. Between two lined-up items, what is left was removed,
+	// added or, as many of each, changed in place; more of one than the other is a stretch.
+	const anchors = aligned(
 		before.map((item) => JSON.stringify(item)),
 		after.map((item) => JSON.stringify(item))
 	);
 	const found: Found[] = [];
+	const paired: (readonly [number, number])[] = [...anchors];
+	const pair = (stored: number, proposed: number) => {
+		paired.push([stored, proposed]);
+		found.push(
+			...differences(before[stored], after[proposed], `${at}/${proposed}`, `${storedAt}/${stored}`)
+		);
+	};
+	const storedAnchors = new Set(anchors.map(([stored]) => stored));
+	const proposedAnchors = new Set(anchors.map(([, proposed]) => proposed));
+	const named = namedPairs(
+		range(0, before.length).flatMap((index) =>
+			storedAnchors.has(index) ? [] : [[index, before[index]] as const]
+		),
+		range(0, after.length).flatMap((index) =>
+			proposedAnchors.has(index) ? [] : [[index, after[index]] as const]
+		)
+	);
+	for (const [stored, proposed] of named) pair(stored, proposed);
+	const namedStored = new Set(named.map(([stored]) => stored));
+	const namedProposed = new Set(named.map(([, proposed]) => proposed));
 	let previous: readonly [number, number] = [-1, -1];
-	for (const pair of [...pairs, [before.length, after.length] as const]) {
-		const gone = range(previous[0] + 1, pair[0]);
-		const come = range(previous[1] + 1, pair[1]);
-		if (gone.length === come.length)
-			gone.forEach((index, offset) =>
-				found.push(
-					...differences(
-						before[index],
-						after[come[offset]!],
-						`${at}/${come[offset]}`,
-						`${storedAt}/${index}`
-					)
-				)
-			);
+	for (const anchor of [...anchors, [before.length, after.length] as const]) {
+		const gone = range(previous[0] + 1, anchor[0]).filter((index) => !namedStored.has(index));
+		const come = range(previous[1] + 1, anchor[1]).filter((index) => !namedProposed.has(index));
+		if (gone.length === come.length) gone.forEach((index, offset) => pair(index, come[offset]!));
 		else if (come.length === 0) found.push(...gone.map(removedAt));
 		else if (gone.length === 0) found.push(...come.map(addedAt));
-		// Only this stretch is uncertain; the stretches around it keep their own rows.
 		else
 			found.push({
 				kind: 'stretch',
 				list: at,
-				removed: gone.length,
-				added: come.length,
+				removed: gone.map((index) => before[index]!),
+				added: come.map((index) => after[index]!),
 				edits: [
 					...gone.map((index): WidgetDataEdit => ({ op: 'remove', list: at, index })),
 					...come.map((index): WidgetDataEdit => ({
@@ -474,9 +485,55 @@ const listDifferences = (
 					}))
 				]
 			});
-		previous = pair;
+		previous = anchor;
 	}
+	// A pair by name may cross another pair: the rows kept their names but changed places.
+	const kept = [...paired].sort((left, right) => left[1] - right[1]).map(([stored]) => stored);
+	if (kept.some((stored, index) => index > 0 && stored < kept[index - 1]!))
+		found.push({ kind: 'order', list: at, edit: { op: 'order', list: at, kept } });
 	return found;
+};
+
+/** What an item of a list is called: a plain value is its own name, a row its first words. */
+const itemName = (item: JsonValue | undefined): string | undefined =>
+	literal(item) ?? rowName(fieldsOf(item));
+
+/**
+ * Items that went and items that came, tied by a name that occurs once on each side. An item
+ * whose name repeats, or that has none, is tied to nothing: which one it was cannot be told.
+ */
+const namedPairs = (
+	gone: readonly (readonly [number, JsonValue | undefined])[],
+	come: readonly (readonly [number, JsonValue | undefined])[]
+): readonly (readonly [number, number])[] => {
+	const once = (items: typeof gone): Map<string, number> => {
+		const counts = new Map<string, number>();
+		for (const [, item] of items) {
+			const name = itemName(item);
+			if (name !== undefined) counts.set(name, (counts.get(name) ?? 0) + 1);
+		}
+		return new Map(
+			items.flatMap(([index, item]) => {
+				const name = itemName(item);
+				return name !== undefined && counts.get(name) === 1 ? [[name, index] as const] : [];
+			})
+		);
+	};
+	const stored = once(gone);
+	return [...once(come)].flatMap(([name, proposed]) => {
+		const was = stored.get(name);
+		return was === undefined ? [] : [[was, proposed] as const];
+	});
+};
+
+/** The STRETCH_NAMES first names of a stretch's items, then how many more there are. */
+const STRETCH_NAMES = 3;
+const namesOf = (items: readonly JsonValue[]): string => {
+	const names = items.map((item) => itemName(item));
+	const shown = names.slice(0, STRETCH_NAMES).filter((name): name is string => name !== undefined);
+	const more = items.length - shown.length;
+	if (shown.length === 0) return items.length === 1 ? '1 item' : `${items.length} items`;
+	return more === 0 ? listed(shown) : `${shown.join(', ')} and ${more} more`;
 };
 
 /**
@@ -819,6 +876,11 @@ export class WidgetDescriptionService implements IWidgetDescriptionService {
 	): readonly WidgetDataChange[] {
 		const labels = dataLabels(layout);
 		const listName = (list: string) => labels.listNoun(list);
+		/** A list's rows as a whole: "Rows", or in a nested list the rows it sits in. */
+		const listLabel = (list: string) => {
+			const noun = listName(list);
+			return noun ? `${noun}s` : (nestedLabel(list, after) ?? list);
+		};
 		const position = (found: Found) =>
 			labels.order(
 				found.kind === 'order' || found.kind === 'whole' || found.kind === 'stretch'
@@ -867,24 +929,21 @@ export class WidgetDescriptionService implements IWidgetDescriptionService {
 							edits: [found.edit]
 						};
 					}
-					case 'stretch': {
-						const noun = listName(found.list);
+					case 'stretch':
 						return {
 							kind: 'described',
-							label: noun ? `${noun}s` : found.list,
-							says: `${found.removed} removed, ${found.added} added`,
+							label: listLabel(found.list),
+							says: `Removed: ${namesOf(found.removed)} · Added: ${namesOf(found.added)}`,
 							edits: found.edits
 						};
-					}
 					case 'whole': {
-						const noun = listName(found.list);
 						const parts = [
 							...(found.removed > 0 ? [`${found.removed} removed`] : []),
 							...(found.added > 0 ? [`${found.added} added`] : [])
 						];
 						return {
 							kind: 'described',
-							label: noun ? `${noun}s` : found.list,
+							label: listLabel(found.list),
 							says: parts.length > 0 ? parts.join(', ') : 'changed throughout',
 							edits: [{ op: 'whole', at: found.list, value: found.value }]
 						};

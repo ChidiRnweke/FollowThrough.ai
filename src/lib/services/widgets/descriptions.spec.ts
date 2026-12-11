@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	widgetTemplates,
 	type WidgetData,
+	type WidgetDataChange,
 	type WidgetDataEdit,
 	type WidgetLayout
 } from '$lib/models/widgets';
@@ -182,7 +183,75 @@ describe('a change to a list that also moves its items', () => {
 		];
 		expect(read(expenses.layout, expenses.data, { ...expenses.data, expenses: rows })).toEqual([
 			{ kind: 'changed', label: 'Rent · Amount', from: '1200', to: '99999' },
-			{ kind: 'described', label: 'Rows', says: '1 removed, 2 added' }
+			{
+				kind: 'described',
+				label: 'Rows',
+				says: 'Removed: Train pass · Added: New A and New B'
+			}
+		]);
+	});
+});
+
+describe('a row edited beside rows that come or go', () => {
+	const row = (item: string, amount: number) => ({ item, category: 'Food', amount, paid: false });
+	const five = ['A', 'B', 'C', 'D', 'E'].map((item, index) => row(item, index + 1));
+	const stored = { ...expenses.data, expenses: five };
+	const proposed = (rows: readonly ReturnType<typeof row>[]) =>
+		read(expenses.layout, stored, { ...expenses.data, expenses: [...rows] });
+
+	it('shows the edit to the last row and the row added after it', () => {
+		expect(proposed([...five.slice(0, 4), row('E', 50), row('F', 6)])).toEqual([
+			{ kind: 'changed', label: 'E · Amount', from: '5', to: '50' },
+			{ kind: 'added', label: 'Row', value: 'F' }
+		]);
+	});
+	it('shows the edit to a row and the row inserted after it', () => {
+		expect(proposed([five[0]!, row('B', 20), row('F', 6), ...five.slice(2)])).toEqual([
+			{ kind: 'changed', label: 'B · Amount', from: '2', to: '20' },
+			{ kind: 'added', label: 'Row', value: 'F' }
+		]);
+	});
+	it('shows the edit to a row and names the rows that replace the next one', () => {
+		expect(proposed([row('A', 10), row('X', 7), row('Y', 8), ...five.slice(2)])).toEqual([
+			{ kind: 'changed', label: 'A · Amount', from: '1', to: '10' },
+			{ kind: 'described', label: 'Rows', says: 'Removed: B · Added: X and Y' }
+		]);
+	});
+	it('tells two unclear stretches of one list apart by the rows they name', () => {
+		expect(
+			proposed([row('P', 7), row('Q', 8), five[1]!, five[2]!, row('R', 9), row('S', 10), five[4]!])
+		).toEqual([
+			{ kind: 'described', label: 'Rows', says: 'Removed: A · Added: P and Q' },
+			{ kind: 'described', label: 'Rows', says: 'Removed: D · Added: R and S' }
+		]);
+	});
+	it('names at most three rows of a stretch and counts the rest', () => {
+		expect(
+			proposed([...['P', 'Q', 'R', 'S', 'T'].map((item) => row(item, 9)), ...five.slice(3)])
+		).toEqual([
+			{
+				kind: 'described',
+				label: 'Rows',
+				says: 'Removed: A, B and C · Added: P, Q, R and 2 more'
+			}
+		]);
+	});
+	it('names a stretch in a nested list by the row it sits in', () => {
+		const sub = (label: string) => ({ label, done: false });
+		const data = {
+			...checklist.data,
+			items: [
+				step('first', 'First step'),
+				{ ...step('second', 'Second step'), sub: [sub('Buy milk')] }
+			]
+		};
+		const items = [data.items[0], { ...data.items[1], sub: [sub('Eggs'), sub('Jam')] }];
+		expect(read(checklist.layout, data, { ...data, items })).toEqual([
+			{
+				kind: 'described',
+				label: 'Second step · sub',
+				says: 'Removed: Buy milk · Added: Eggs and Jam'
+			}
 		]);
 	});
 	it('names a change inside a nested list by its row and the row it sits in', () => {
@@ -211,13 +280,17 @@ describe('a change to a list that also moves its items', () => {
 			{ kind: 'changed', label: '/items', from: 'a list of 3 items', to: '3 (a number)' }
 		]);
 	});
-	it('describes a list as a whole when its rows cannot be told apart', () => {
+	it('names every row of a list none of whose rows stayed', () => {
 		const rows = [
 			{ item: 'Coffee', category: 'Food', amount: 4, paid: true },
 			{ item: 'Bus', category: 'Transport', amount: 3, paid: false }
 		];
 		expect(read(expenses.layout, expenses.data, { ...expenses.data, expenses: rows })).toEqual([
-			{ kind: 'described', label: 'Rows', says: '3 removed, 2 added' }
+			{
+				kind: 'described',
+				label: 'Rows',
+				says: 'Removed: Rent, Groceries and Train pass · Added: Coffee and Bus'
+			}
 		]);
 	});
 });
@@ -375,11 +448,90 @@ describe('every data change is accounted for', () => {
 				// row that stays has a row of its own, never one hidden in a list told as a whole.
 				if (rows.some((row) => row.edits.some((edit) => edit.op === 'whole')))
 					failures.push(`whole: ${JSON.stringify(after)}`);
+				failures.push(...pairedRowsShown(template.data, after, rows));
 			}
 			expect(failures).toEqual([]);
 		}
 	);
 });
+
+/** What a row of a list is called, as the approval names it; a plain value is its own name. */
+const nameOf = (item: Json | undefined): string | undefined => {
+	if (typeof item === 'string') return item.trim() === '' ? undefined : item;
+	if (typeof item !== 'object' || item === null || Array.isArray(item)) return undefined;
+	const found = Object.entries(item).find(
+		([key, value]) => key !== 'id' && typeof value === 'string' && value.trim() !== ''
+	);
+	return found?.[1] as string | undefined;
+};
+
+/** The names that occur once in a list, with their position. */
+const onceNamed = (list: readonly Json[]): Map<string, number> => {
+	const counts = new Map<string, number>();
+	for (const item of list) {
+		const name = nameOf(item);
+		if (name !== undefined) counts.set(name, (counts.get(name) ?? 0) + 1);
+	}
+	return new Map(
+		list.flatMap((item, index) => {
+			const name = nameOf(item);
+			return name !== undefined && counts.get(name) === 1 ? [[name, index] as const] : [];
+		})
+	);
+};
+
+/** Whether every item of a list has its own id, so ids, not names, say which item is which. */
+const keyedById = (list: readonly Json[]): boolean => {
+	const ids = list.map((item) =>
+		typeof item === 'object' && item !== null && !Array.isArray(item) ? item.id : undefined
+	);
+	return ids.every((id) => typeof id === 'string') && new Set(ids).size === ids.length;
+};
+
+/**
+ * In a list without ids, a row that stays under its own name, once in the list before and
+ * after, is never said to be removed, and each of its fields that changed has a row of its own.
+ */
+const pairedRowsShown = (
+	before: WidgetData,
+	after: WidgetData,
+	rows: readonly WidgetDataChange[]
+): string[] => {
+	const edits = rows.flatMap((row) => row.edits);
+	return Object.keys(after).flatMap((key) => {
+		const old = before[key];
+		const next = after[key];
+		if (!Array.isArray(old) || !Array.isArray(next)) return [];
+		if (keyedById(old) && keyedById(next)) return [];
+		const stored = onceNamed(old);
+		return [...onceNamed(next)].flatMap(([name, index]) => {
+			const was = stored.get(name);
+			if (was === undefined) return [];
+			const removed = edits.some(
+				(edit) => edit.op === 'remove' && edit.list === `/${key}` && edit.index === was
+			);
+			if (removed) return [`"${name}" said removed in ${JSON.stringify(next)}`];
+			const item = next[index];
+			const prior = old[was];
+			if (typeof item !== 'object' || item === null || Array.isArray(item)) return [];
+			if (typeof prior !== 'object' || prior === null || Array.isArray(prior)) return [];
+			return Object.keys(item)
+				.filter((field) => JSON.stringify(item[field]) !== JSON.stringify(prior[field]))
+				.filter(
+					(field) =>
+						!edits.some((edit) => {
+							const pointer = `/${key}/${index}/${escapeToken(field)}`;
+							const target =
+								edit.op === 'insert' || edit.op === 'remove' || edit.op === 'order'
+									? edit.list
+									: edit.at;
+							return target === pointer || target.startsWith(`${pointer}/`);
+						})
+				)
+				.map((field) => `"${name}" · ${field} not shown in ${JSON.stringify(next)}`);
+		});
+	});
+};
 
 /** JSON with object keys sorted, so two values compare by content rather than key order. */
 const sorted = (value: Json | undefined): Json | undefined => {

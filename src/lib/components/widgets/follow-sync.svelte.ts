@@ -22,6 +22,10 @@ export class SyncFollower {
 	/** Runs one of the surface's own writes, holding back newer versions until it settles. */
 	write<T>(work: () => Promise<T>): Promise<T> {
 		this.#writing += 1;
-		return work().finally(() => (this.#writing -= 1));
+		// Started inside a promise, so a write that throws before it returns one still settles,
+		// and the surface goes back to following sync.
+		return Promise.resolve()
+			.then(work)
+			.finally(() => (this.#writing -= 1));
 	}
 }
