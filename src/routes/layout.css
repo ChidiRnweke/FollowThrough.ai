@@ -1265,6 +1265,20 @@
 	[data-flow='vertical'] > [data-tone='caption'] + [data-tone='caption'] {
 		margin-top: calc(var(--spacing-bind) - var(--widget-gap));
 	}
+
+	/* A status label in a row beside a labelled field says something about the field's value, so
+	   it stands on the control's line, as a button beside a field does (`self-end`); at the row's
+	   top it sat beside the label instead. The control is 36px tall (h-9) and the badge 20px
+	   (h-5), so 8px under its foot centres it on the control. */
+	[data-slot='widget-stack']:not([data-flow]):has(
+			> [data-slot='widget-select'],
+			> [data-slot='widget-text-input'],
+			> [data-slot='widget-number-input']
+		)
+		> [data-slot='widget-badge'] {
+		align-self: flex-end;
+		margin-bottom: calc(var(--spacing) * 2);
+	}
 }
 
 /* Split-note geometry lives here so component markup remains declarative.
