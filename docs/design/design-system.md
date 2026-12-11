@@ -454,7 +454,8 @@ the section's mark: `Scene.ReadAlone` (read with), `Scene.Unlinked` (linked), `S
   the title (`text-sm` 500, one line) and a `text-label` muted meta line that says what the
   widget holds, then where it is and when it changed: "4 inputs, 2 figures, a chart and a table
   · In {note} · Updated {d Mon}", "… · In {note} and {n} more · …" or "… · Not in a note · …"
-  (the placement is left out while the device does not hold every note); no kind word. The whole tile is one link; the actions
+  (the placement is left out while the device does not hold every note); no kind word. The meta
+  line wraps rather than truncates, so the placement is never cut off. The whole tile is one link; the actions
   button (Open, Rename, Move to trash) is always visible and is the only other stop. Toolbar: a
   search that says what it searches ("Search widget names and contents") and does, then the
   project `Select`; both hide, all but the project chooser, while the project has no widget. A

@@ -162,7 +162,8 @@
 			<!-- chisel-ignore design-system:no-raw-font-family -- The toggle label is the literal search symbol Aa. -->
 			<Toggle
 				size="sm"
-				class="h-11 min-w-11 rounded-md px-1 font-mono text-xs aria-pressed:bg-accent aria-pressed:text-primary sm:h-8 sm:min-w-8"
+				variant="outline"
+				class="h-11 min-w-11 rounded-full px-2 font-mono text-xs aria-pressed:bg-accent aria-pressed:text-primary sm:h-8 sm:min-w-8"
 				pressed={globalSearch.caseSensitive}
 				onPressedChange={(pressed) => {
 					globalSearch.edit({ caseSensitive: pressed });
@@ -174,7 +175,8 @@
 			<!-- chisel-ignore design-system:no-raw-font-family -- The toggle label is the literal regex symbol .*. -->
 			<Toggle
 				size="sm"
-				class="h-11 min-w-11 rounded-md px-1 font-mono text-xs aria-pressed:bg-accent aria-pressed:text-primary sm:h-8 sm:min-w-8"
+				variant="outline"
+				class="h-11 min-w-11 rounded-full px-2 font-mono text-xs aria-pressed:bg-accent aria-pressed:text-primary sm:h-8 sm:min-w-8"
 				pressed={globalSearch.regex}
 				onPressedChange={(pressed) => {
 					globalSearch.edit({ regex: pressed });
