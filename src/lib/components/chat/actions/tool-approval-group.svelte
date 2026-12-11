@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		askAgainForBundle,
+		bundleApproveLabel,
 		isNoteBodyTool,
 		type BundleRefusal,
 		type WidgetRefusal
@@ -48,16 +49,11 @@
 		})
 	);
 
-	/**
-	 * Approve answers every call, and the server refuses what the check refuses, so the label
-	 * counts what will be made and says how many will not: "Approve 2 · 1 will be refused".
-	 */
 	const approveLabel = $derived(
-		refused.length === 0
-			? `Approve all (${tools.length})`
-			: refused.length === tools.length
-				? `Approve anyway · all ${tools.length} will be refused`
-				: `Approve ${tools.length - refused.length} · ${refused.length} will be refused`
+		bundleApproveLabel(
+			tools.length,
+			refused.map(({ change }) => change)
+		)
 	);
 
 	// A single call keeps its own card exactly as before — the bundle is what changes, not

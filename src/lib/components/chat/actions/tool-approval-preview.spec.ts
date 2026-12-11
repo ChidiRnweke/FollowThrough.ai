@@ -3,7 +3,7 @@ import { agentPreferencesBuilder } from '$lib/testing/workspace/fixtures/domain-
 import { noteBuilder } from '$lib/testing/workspace/fixtures/domain-builders';
 import type { AgentPayloadObject } from '$lib/models/agent/payload';
 import type { NoteChangeReview } from '$lib/models/notes';
-import { approvalPreview } from './tool-approval-preview';
+import { approvalPreview, bundleApproveLabel, type WidgetRefusal } from './tool-approval-preview';
 
 const note = noteBuilder({
 	title: 'Release',
@@ -140,5 +140,32 @@ describe('reviewing a change to the settings the agent runs under', () => {
 	it('states a value with no stored counterpart on its own', () => {
 		const preview = settings({ inlineModel: 'openai/gpt-5.6-mini' });
 		expect(preview.kind === 'settings' && preview.change.changes[0]?.from).toBeUndefined();
+	});
+});
+
+/**
+ * The server decides; the browser only predicts. Approve answers every call of a bundle, so its
+ * label says "will be refused" only of a refusal the server is bound to make, and of a predicted
+ * one only what the card says: it did not pass the check here.
+ */
+describe('the Approve label of a bundle with refused calls', () => {
+	const refusal = (certainty: WidgetRefusal['certainty']): WidgetRefusal => ({
+		kind: 'refused',
+		action: 'edit',
+		title: 'Savings simulator',
+		reason: 'The widget changed since the agent read it.',
+		problems: ['The data is at revision 3; the agent read revision 2.'],
+		certainty
+	});
+
+	it.each([
+		[3, [], 'Approve all (3)'],
+		[3, ['certain'], 'Approve 2 · 1 will be refused'],
+		[3, ['predicted'], 'Approve all (3) · 1 did not pass the check'],
+		[2, ['unsaved'], 'Approve all (2) · 1 did not pass the check'],
+		[4, ['certain', 'predicted'], 'Approve 3 · 1 will be refused · 1 did not pass the check'],
+		[2, ['certain', 'certain'], 'Approve anyway · all 2 will be refused']
+	] as const)('of %i calls with refusals %j reads "%s"', (calls, certainties, label) => {
+		expect(bundleApproveLabel(calls, certainties.map(refusal))).toBe(label);
 	});
 });

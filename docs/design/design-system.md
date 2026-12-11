@@ -445,7 +445,8 @@ the section's mark: `Scene.ReadAlone` (read with), `Scene.Unlinked` (linked), `S
   10.5px; in one column the scale is 1. The preview is the widget's body in the note's embed
   frame, **without the header band**, on a `--muted` mat (`rounded-xl`, 16px padding): the
   caption under it is the tile's one title, so a band would print the name twice and spend the
-  height cap on it. It is `inert` so nothing in it takes focus or a click, with controls at
+  height cap on it. The root Card's description, which the band carried, is not shown on a tile;
+  the widget page leads with it. It is `inert` so nothing in it takes focus or a click, with controls at
   their resting look, never the disabled one. The chooser's template preview keeps the band. Its height follows the widget up to 480px (420px in
   one column); a taller widget stops at the last boundary between two of its parts above the cap
   (a table row, a chart, a control, a block of text; a table's header stays with its first row),

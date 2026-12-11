@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	widgetTemplates,
+	type WidgetIssue,
 	type WidgetData,
 	type WidgetDataChange,
 	type WidgetDataEdit,
@@ -105,6 +106,27 @@ describe('a data change in the words the widget shows', () => {
 		const options = [...matrix.data.options, { impact: 4, cost: 1, risk: 3 }];
 		expect(read(matrix.layout, matrix.data, { ...matrix.data, options })).toEqual([
 			{ kind: 'added', label: 'Row', value: 'Impact 4, Low cost 1, Low risk 3' }
+		]);
+	});
+	it('tells an added row whose values are lists and records by what they hold, not as empty', () => {
+		const matrix = widgetTemplates.decision;
+		const options = [...matrix.data.options, { tags: ['a', 'b'], meta: { z: 1 } }];
+		expect(read(matrix.layout, matrix.data, { ...matrix.data, options })).toEqual([
+			{ kind: 'added', label: 'Row', value: 'Tags a list of 2 items, Meta a record with 1 value' }
+		]);
+	});
+	it('says empty only for an added row whose values are all blank', () => {
+		const matrix = widgetTemplates.decision;
+		const options = [...matrix.data.options, { name: '', impact: null }];
+		expect(read(matrix.layout, matrix.data, { ...matrix.data, options })).toEqual([
+			{ kind: 'added', label: 'Row', value: 'empty' }
+		]);
+	});
+	it('names an added row without a name in the order of its columns', () => {
+		const expenses = widgetTemplates.expenses;
+		const rows = [...expenses.data.expenses, { paid: true, amount: 40 }];
+		expect(read(expenses.layout, expenses.data, { ...expenses.data, expenses: rows })).toEqual([
+			{ kind: 'added', label: 'Row', value: 'Amount 40, Paid Yes' }
 		]);
 	});
 	it('falls back to the path when nothing shows the value', () => {
@@ -615,7 +637,7 @@ describe('a layout change in plain words', () => {
 		};
 		expect(describer.layoutChanges(loan, after)).toEqual([
 			{
-				kind: 'changed',
+				kind: 'rewired',
 				label: 'Card title',
 				from: 'the value of “title” in the data',
 				to: 'Mortgage payoff'
@@ -638,11 +660,44 @@ describe('a layout change in plain words', () => {
 		};
 		expect(describer.layoutChanges(savings.layout, after)).toEqual([
 			{
-				kind: 'changed',
+				kind: 'rewired',
 				label: '“Interest earned” value',
 				from: 'the formula “interestText”',
 				to: 'the formula “balanceText”'
 			}
+		]);
+	});
+	// A read into a formula's record is common; its last token is a member, never a formula.
+	it.each([
+		['/derived/topic', 'the formula “topic”'],
+		['/derived/topic/rows', '“rows” of the formula “topic”'],
+		['/derived/topic/rows/0/name', '“rows › item 1 › name” of the formula “topic”'],
+		['/sources/todos/0/title', '“item 1 › title” of the source “todos”'],
+		['/derived/a~1b/c~0d', '“c~d” of the formula “a/b”'],
+		['/settings/rate', 'the value of “settings › rate” in the data']
+	])('names the formula, source or value %s reads, and the member it reads', (pointer, words) => {
+		const layout = (read: string): WidgetLayout => ({
+			root: 'card',
+			elements: {
+				card: { type: 'Card', props: {}, children: ['score'] },
+				score: { type: 'Metric', props: { label: 'Score', value: { $state: read } }, children: [] }
+			},
+			derived: { topic: '{ rows: [] }', 'a/b': '{ "c~d": 1 }' }
+		});
+		expect(describer.layoutChanges(layout('/derived/other'), layout(pointer))).toEqual([
+			{ kind: 'rewired', label: '“Score” value', from: 'the formula “other”', to: words }
+		]);
+	});
+	it('says empty for an empty literal, as the data rows do', () => {
+		const layout = (title: string): WidgetLayout => ({
+			root: 'card',
+			elements: {
+				card: { type: 'Card', props: { title }, children: ['note'] },
+				note: { type: 'Text', props: { text: 'Hello' }, children: [] }
+			}
+		});
+		expect(describer.layoutChanges(layout(''), layout('Budget'))).toEqual([
+			{ kind: 'changed', label: 'Card title', from: 'empty', to: 'Budget' }
 		]);
 	});
 	it('says the parts were rearranged when only their order moves', () => {
@@ -736,6 +791,112 @@ describe('why a proposal cannot be approved, in plain words', () => {
 				'edit'
 			)
 		).toBe(`${said}. The check found 2 more problems.`);
+	});
+	it('names every part that cannot hold anything', () => {
+		expect(
+			describer.refusalReason(
+				[
+					{ path: '/layout/elements/a', message: 'Text cannot have children' },
+					{ path: '/layout/elements/b', message: 'Metric cannot have children' }
+				],
+				'create'
+			)
+		).toBe(
+			"The agent's widget puts parts inside a text and a figure, which cannot hold anything, so it cannot be added as written."
+		);
+	});
+	it('names both garbled parts', () => {
+		expect(
+			describer.refusalReason(
+				[
+					{ path: '/layout', message: "Expected ',' in JSON at position 3" },
+					{ path: '/data', message: 'Unexpected end of JSON input' }
+				],
+				'create'
+			)
+		).toBe(
+			"The agent's widget layout and data are cut off or garbled, so it cannot be added as written."
+		);
+	});
+	it('names both parts that are not in the shape widgets use', () => {
+		expect(
+			describer.refusalReason(
+				[
+					{ path: '/layout/root', message: 'Invalid input: expected string, received number' },
+					{ path: '/data/items', message: 'Invalid input: expected array, received string' }
+				],
+				'create'
+			)
+		).toBe(
+			"The agent's widget layout and data are not in the shape widgets use, so it cannot be added as written."
+		);
+	});
+
+	/**
+	 * Every combination of a set of findings, each with words only its own mention uses. The
+	 * findings the sentence names plus the "N more" it counts are every finding listed under
+	 * "What the check found", never fewer.
+	 */
+	it('accounts for every finding it is given, in any combination', () => {
+		const pool: readonly { issue: WidgetIssue; named: RegExp }[] = [
+			{
+				issue: { path: '/layout/elements/a/type', message: 'Chart3D is not in the widget catalog' },
+				named: /“Chart3D”/
+			},
+			{
+				issue: {
+					path: '/layout/elements/b/type',
+					message: 'Timeline is not in the widget catalog'
+				},
+				named: /“Timeline”/
+			},
+			{
+				issue: {
+					path: '/layout/elements/c',
+					message: 'Element "c" references child "zz" which does not exist in the elements map.'
+				},
+				named: /references child "zz"/
+			},
+			{
+				issue: { path: '/layout/elements/d', message: 'Text cannot have children' },
+				named: /inside .*\ba text\b/
+			},
+			{
+				issue: { path: '/layout/elements/e', message: 'Metric cannot have children' },
+				named: /inside .*\ba figure\b/
+			},
+			{
+				issue: { path: '/layout', message: "Expected ',' in JSON at position 3" },
+				named: /layout( and data)? (is|are) cut off/
+			},
+			{
+				issue: { path: '/data', message: 'Unexpected end of JSON input' },
+				named: /(layout and )?data (is|are) cut off/
+			},
+			{
+				issue: {
+					path: '/layout/elements/f/props/max',
+					message: 'Invalid input: expected number, received string'
+				},
+				named: /sets up (one of its parts|its parts)/
+			},
+			{
+				issue: { path: '/data/items', message: 'Invalid input: expected array, received string' },
+				named: /data (is|are) not in the shape/
+			}
+		];
+		const counted = (reason: string) => Number(/(\d+) more problems?/.exec(reason)?.[1] ?? 0);
+		const mismatches = Array.from({ length: 2 ** pool.length - 1 }, (_, index) =>
+			pool.filter((_, bit) => (index + 1) & (1 << bit))
+		).flatMap((chosen) => {
+			const reason = describer.refusalReason(
+				chosen.map(({ issue }) => issue),
+				'create'
+			);
+			const named = chosen.filter(({ named }) => named.test(reason)).length;
+			return named + counted(reason) === chosen.length ? [] : [{ reason, listed: chosen.length }];
+		});
+		expect(mismatches).toEqual([]);
 	});
 	it('puts a schema finding in plain words', () => {
 		expect(

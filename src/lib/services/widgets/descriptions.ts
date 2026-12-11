@@ -122,18 +122,25 @@ const descendants = (layout: WidgetLayout, key: string): readonly WidgetElement[
 	});
 };
 
-/** What a field of a row is called where it is shown: its column, else its key in words. */
-type FieldName = (field: string) => string;
+/**
+ * How the fields of a row are shown: each field's name and control where a part shows it, and the
+ * order the part shows them in. A row no part shows has its keys in words, in stored order.
+ */
+interface RowFields {
+	column(field: string): Binding;
+	readonly order: readonly string[];
+}
+
+const UNSHOWN_ROW: RowFields = { column: (field) => ({ label: propWords(field) }), order: [] };
 
 /**
  * How a value reads to a person, given the control that shows it when there is one. A row is
- * named by its first words; a row with none, by its first values under the names `fieldName`
- * gives their fields.
+ * named by its first words; a row with none, by its first values under the names `fields` gives.
  */
 const formatted = (
 	value: JsonValue | undefined,
 	control?: WidgetElement,
-	fieldName: FieldName = propWords
+	fields: RowFields = UNSHOWN_ROW
 ): string => {
 	if (value === undefined || value === null || value === '') return 'empty';
 	if (typeof value === 'boolean') {
@@ -150,26 +157,48 @@ const formatted = (
 		return literal(option?.label) ?? value;
 	}
 	if (Array.isArray(value)) return value.length === 1 ? '1 item' : `${value.length} items`;
-	return rowName(value) ?? recordValues(value, fieldName);
+	return rowName(value) ?? recordValues(value, fields);
+};
+
+/** A value inside a row, in words: a list or a record by its size, anything else as it reads. */
+const heldValue = (value: JsonValue, control: WidgetElement | undefined): string => {
+	if (Array.isArray(value))
+		return value.length === 1 ? 'a list of 1 item' : `a list of ${value.length} items`;
+	const record = fieldsOf(value);
+	if (record) {
+		const size = Object.keys(record).length;
+		return (
+			rowName(record) ?? (size === 1 ? 'a record with 1 value' : `a record with ${size} values`)
+		);
+	}
+	return formatted(value, control);
 };
 
 /**
- * A row without a name, told by its first ROW_VALUES values under their names, "Impact 4, Low
- * cost 1, Low risk 3": the values are what a person entered, so they are what tells it apart.
- * Three, as a stretch names three rows (`STRETCH_NAMES`): enough to tell one row from its
- * neighbours on one line of an approval.
+ * A row without a name, told by its first ROW_VALUES values under their names, in the order its
+ * part shows them: "Impact 4, Low cost 1, Low risk 3". The values are what a person entered, so
+ * they are what tells it apart. Three, as a stretch names three rows (`STRETCH_NAMES`): enough to
+ * tell one row from its neighbours on one line of an approval. Only a row whose every value is
+ * blank is "empty"; a list or a record in it is something.
  */
 const ROW_VALUES = 3;
-const recordValues = (row: Fields, fieldName: FieldName): string => {
-	const values = Object.entries(row).filter(
-		([key, value]) =>
-			key !== 'id' &&
-			(typeof value === 'number' || typeof value === 'boolean' || literal(value) !== undefined)
-	);
+const recordValues = (row: Fields, fields: RowFields): string => {
+	const rank = (key: string) => {
+		const at = fields.order.indexOf(key);
+		return at === -1 ? fields.order.length : at;
+	};
+	const values = Object.entries(row)
+		.filter(([key, value]) => key !== 'id' && value !== null && value !== '')
+		.map((entry, index) => ({ entry, index }))
+		.sort((left, right) => rank(left.entry[0]) - rank(right.entry[0]) || left.index - right.index)
+		.map(({ entry }) => entry);
 	if (values.length === 0) return 'empty';
 	return values
 		.slice(0, ROW_VALUES)
-		.map(([key, value]) => `${capitalized(fieldName(key))} ${formatted(value)}`)
+		.map(([key, value]) => {
+			const column = fields.column(key);
+			return `${capitalized(column.label)} ${heldValue(value, column.control)}`;
+		})
 		.join(', ');
 };
 
@@ -190,8 +219,8 @@ interface Binding {
 /** A state array a table or a repeated block shows, one row per item. */
 interface RowList {
 	readonly noun: string;
-	/** What field `field` of a row is called: its column's label, else its key in words. */
-	readonly fieldName: FieldName;
+	/** How the fields of one of its rows are shown, for a row without a name. */
+	readonly fields: RowFields;
 	/** The label of the field `field` in row `row`, and the control that shows it. */
 	readonly field: (field: string, row: Fields | undefined, index: number) => Binding;
 }
@@ -238,9 +267,23 @@ const dataLabels = (layout: WidgetLayout): DataLabels => {
 		if (rows && Array.isArray(columns) && !lists.has(rows))
 			lists.set(rows, {
 				noun: 'Row',
-				fieldName: (field) =>
-					literal(columns.map(fieldsOf).find((entry) => entry?.key === field)?.label) ??
-					propWords(field),
+				fields: {
+					column: (field) => {
+						const column = columns.map(fieldsOf).find((entry) => entry?.key === field);
+						return {
+							label: literal(column?.label) ?? propWords(field),
+							...(column?.options && column.kind !== 'checkbox'
+								? {
+										control: { type: 'Select', props: { options: column.options }, children: [] }
+									}
+								: {})
+						};
+					},
+					order: columns.flatMap((entry) => {
+						const key = fieldsOf(entry)?.key;
+						return typeof key === 'string' ? [key] : [];
+					})
+				},
 				field: (field, row, index) => {
 					const column = columns.map(fieldsOf).find((entry) => entry?.key === field);
 					const name = rowName(row) ?? `Row ${index + 1}`;
@@ -263,11 +306,18 @@ const dataLabels = (layout: WidgetLayout): DataLabels => {
 			const inside = descendants(layout, key);
 			lists.set(repeated, {
 				noun: 'Item',
-				fieldName: (field) =>
-					literal(
-						inside.find((child) => VALUE_PROPS.some((prop) => itemOf(child.props[prop]) === field))
-							?.props.label
-					) ?? propWords(field),
+				fields: {
+					column: (field) => {
+						const control = inside.find((child) =>
+							VALUE_PROPS.some((prop) => itemOf(child.props[prop]) === field)
+						);
+						const label = literal(control?.props.label) ?? propWords(field);
+						return control ? { label, control } : { label };
+					},
+					order: inside.flatMap((child) =>
+						VALUE_PROPS.flatMap((prop) => itemOf(child.props[prop]) ?? [])
+					)
+				},
 				field: (field, row, index) => {
 					const control = inside.find((child) =>
 						VALUE_PROPS.some((prop) => itemOf(child.props[prop]) === field)
@@ -712,9 +762,33 @@ const elementName = (element: WidgetElement): string => {
 	return UNTITLED;
 };
 
-/** The last token of a pointer, unescaped: `/derived/total` → `total`. */
-const lastToken = (pointer: string): string =>
-	(pointer.split('/').at(-1) ?? pointer).replaceAll('~1', '/').replaceAll('~0', '~');
+/** A pointer's tokens, unescaped: `/derived/a~1b` → `derived`, `a/b`. */
+const tokensOf = (pointer: string): readonly string[] =>
+	pointer
+		.split('/')
+		.slice(1)
+		.map((token) => token.replaceAll('~1', '/').replaceAll('~0', '~'));
+
+/** A path inside a value, in words: `rows/0/name` → "rows › item 1 › name". */
+const memberWords = (tokens: readonly string[]): string =>
+	tokens.map((token) => (/^\d+$/.test(token) ? `item ${Number(token) + 1}` : token)).join(' › ');
+
+/**
+ * The formula, source or data value a pointer reads, named by its own segment, and the member it
+ * reads inside it: `/derived/topic/rows` → "“rows” of the formula “topic”". The last token of a
+ * read into a formula's record is a member, never the formula.
+ */
+const readWords = (pointer: string): string => {
+	const [root = '', name = '', ...member] = tokensOf(pointer);
+	const owner =
+		root === 'derived'
+			? `the formula “${name}”`
+			: root === 'sources'
+				? `the source “${name}”`
+				: undefined;
+	if (owner === undefined) return `the value of “${memberWords(tokensOf(pointer))}” in the data`;
+	return member.length === 0 ? owner : `“${memberWords(member)}” of ${owner}`;
+};
 
 /**
  * What an expression prop shows, in words: the data value, formula or source it reads, a row's
@@ -723,12 +797,7 @@ const lastToken = (pointer: string): string =>
  */
 const expressionWords = (value: Fields): string | undefined => {
 	const pointer = stateOf(value);
-	if (pointer !== undefined) {
-		const name = lastToken(pointer);
-		if (pointer.startsWith('/derived/')) return `the formula “${name}”`;
-		if (pointer.startsWith('/sources/')) return `the source “${name}”`;
-		return `the value of “${name}” in the data`;
-	}
+	if (pointer !== undefined) return readWords(pointer);
 	const field = itemOf(value);
 	if (field !== undefined) return `each row's “${field}”`;
 	if (typeof value.$template === 'string') return 'a text built from the data';
@@ -738,14 +807,17 @@ const expressionWords = (value: Fields): string | undefined => {
 };
 
 /**
- * A prop's value as a person reads it: a literal as it stands, an expression in words. Anything
- * else (a list of columns, a set of options) is not stated as a value.
+ * A prop's value as a person reads it: a literal as it stands ("empty" for a blank one, as the
+ * data rows say), an expression in words. Anything else (a list of columns, a set of options) is
+ * not stated as a value.
  */
-const scalarProp = (value: JsonValue | undefined): string | undefined => {
+type PropSide = { readonly kind: 'literal' | 'words'; readonly text: string };
+const scalarProp = (value: JsonValue | undefined): PropSide | undefined => {
 	if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
-		return String(value);
+		return { kind: 'literal', text: value === '' ? 'empty' : String(value) };
 	const fields = fieldsOf(value);
-	return fields ? expressionWords(fields) : undefined;
+	const words = fields ? expressionWords(fields) : undefined;
+	return words === undefined ? undefined : { kind: 'words', text: words };
 };
 
 const elementChanges = (
@@ -778,12 +850,22 @@ const elementChanges = (
 			const to = scalarProp(after.props[prop]);
 			// Two expressions can differ where their words do not (two templates); that is a change
 			// no value states.
+			// A worded old side is a description of what the part read, not a value replaced.
 			if (from !== undefined && to !== undefined)
-				return from === to ? [{ kind: 'edited', label }] : [{ kind: 'changed', label, from, to }];
+				return from.text === to.text
+					? [{ kind: 'edited', label }]
+					: [
+							{
+								kind: from.kind === 'words' ? 'rewired' : 'changed',
+								label,
+								from: from.text,
+								to: to.text
+							}
+						];
 			if (from === undefined && to !== undefined && before.props[prop] === undefined)
-				return [{ kind: 'added', label, value: to }];
+				return [{ kind: 'added', label, value: to.text }];
 			if (to === undefined && from !== undefined && after.props[prop] === undefined)
-				return [{ kind: 'removed', label, value: from }];
+				return [{ kind: 'removed', label, value: from.text }];
 			return [{ kind: 'edited', label }];
 		}
 	);
@@ -827,52 +909,72 @@ const namedEntries = (
 
 /**
  * A finding of the widget check matched to the plain sentence that explains it: the issues the
- * rule `matches`, and what it `says` about them.
+ * rule `matches`, and what it `says` about them. A rule's sentence names every issue it matched,
+ * so the problems it does not match are the only ones left to count.
  */
 const refusals: readonly {
 	readonly matches: (issue: WidgetIssue) => boolean;
-	readonly says: (first: WidgetIssue, matched: readonly WidgetIssue[]) => string;
+	readonly says: (matched: readonly [WidgetIssue, ...WidgetIssue[]]) => string;
 }[] = [
 	{
 		matches: (issue) => CATALOG_MISSING.test(issue.message),
-		says: (_, matched) => {
-			const missing = [
-				...new Set(matched.flatMap((issue) => CATALOG_MISSING.exec(issue.message)?.[1] ?? []))
-			];
+		says: (matched) => {
+			const missing = distinct(
+				matched.map((issue) => CATALOG_MISSING.exec(issue.message)?.[1] ?? issue.message)
+			);
 			return `The agent's widget uses ${listed(missing.map((name) => `“${name}”`))}, which widgets cannot show yet`;
 		}
 	},
 	{
 		matches: (issue) =>
 			/^\/(layout|data|patch)$/.test(issue.path) && issue.message.includes('JSON'),
-		says: (first) =>
-			first.path === '/patch'
-				? "The agent's change is cut off or garbled"
-				: `The agent's widget ${first.path.slice(1)} is cut off or garbled`
+		says: (matched) => {
+			const parts = distinct(matched.map((issue) => issue.path.slice(1)));
+			if (parts.includes('patch')) return "The agent's change is cut off or garbled";
+			return `The agent's widget ${listed(parts)} ${parts.length === 1 ? 'is' : 'are'} cut off or garbled`;
+		}
 	},
 	{
 		matches: (issue) => /^Operation \d+: (Nothing at|Index .* is out of range)/.test(issue.message),
-		says: () => "The agent's change points at a part of the widget that is not there"
+		says: (matched) =>
+			matched.length === 1
+				? "The agent's change points at a part of the widget that is not there"
+				: `The agent's change points at ${matched.length} parts of the widget that are not there`
 	},
 	{
 		matches: (issue) => LEAF_WITH_CHILDREN.test(issue.message),
-		says: (first) => {
-			const leaf = nounOf(LEAF_WITH_CHILDREN.exec(first.message)?.[1] ?? '').one;
-			return `The agent's widget puts parts inside ${article(leaf)} ${leaf}, which cannot hold anything`;
+		says: (matched) => {
+			const leaves = new Map<string, number>();
+			for (const issue of matched) {
+				const type = LEAF_WITH_CHILDREN.exec(issue.message)?.[1] ?? issue.message;
+				leaves.set(type, (leaves.get(type) ?? 0) + 1);
+			}
+			const parts = [...leaves].map(([type, count]) => counted(nounOf(type), count));
+			return `The agent's widget puts parts inside ${listed(parts)}, which cannot hold anything`;
 		}
 	},
 	{
 		matches: (issue) =>
 			/^\/layout\/elements\/[^/]+\/props/.test(issue.path) && SCHEMA_MESSAGE.test(issue.message),
-		says: () => "The agent's widget sets up one of its parts in a way widgets do not support"
+		says: (matched) =>
+			matched.length === 1
+				? "The agent's widget sets up one of its parts in a way widgets do not support"
+				: `The agent's widget sets up its parts in ${matched.length} ways widgets do not support`
 	},
 	{
 		matches: (issue) =>
 			/^\/(layout|data)(\/|$)/.test(issue.path) && SCHEMA_MESSAGE.test(issue.message),
-		says: (first) =>
-			`The agent's widget ${first.path.startsWith('/data') ? 'data' : 'layout'} is not in the shape widgets use`
+		says: (matched) => {
+			const parts = distinct(
+				matched.map((issue) => (issue.path.startsWith('/data') ? 'data' : 'layout'))
+			);
+			const places = matched.length > parts.length ? ` in ${matched.length} places` : '';
+			return `The agent's widget ${listed(parts)} ${parts.length === 1 ? 'is' : 'are'} not in the shape widgets use${places}`;
+		}
 	}
 ];
+
+const distinct = (values: readonly string[]): readonly string[] => [...new Set(values)];
 
 const CATALOG_MISSING = /^(.+) is not in the widget catalog$/;
 const LEAF_WITH_CHILDREN = /^(.+) cannot have children$/;
@@ -937,9 +1039,9 @@ export class WidgetDescriptionService implements IWidgetDescriptionService {
 	): readonly WidgetDataChange[] {
 		const labels = dataLabels(layout);
 		const listName = (list: string) => labels.listNoun(list);
-		/** The names a row's fields have in the list that holds it, for a row without a name. */
-		const fieldNameAt = (pointer: string): FieldName =>
-			labels.list(pointer)?.list.fieldName ?? propWords;
+		/** How a row's fields are shown in the list that holds it, for a row without a name. */
+		const fieldsAt = (pointer: string): RowFields =>
+			labels.list(pointer)?.list.fields ?? UNSHOWN_ROW;
 		/** A list's rows as a whole: "Rows", or in a nested list the rows it sits in. */
 		const listLabel = (list: string) => {
 			const noun = listName(list);
@@ -972,7 +1074,7 @@ export class WidgetDescriptionService implements IWidgetDescriptionService {
 						return {
 							kind: 'added',
 							label: binding.label,
-							value: formatted(found.value, binding.control, fieldNameAt(found.at)),
+							value: formatted(found.value, binding.control, fieldsAt(found.at)),
 							edits: [found.edit]
 						};
 					}
@@ -981,7 +1083,7 @@ export class WidgetDescriptionService implements IWidgetDescriptionService {
 						return {
 							kind: 'removed',
 							label: binding.label,
-							value: formatted(found.value, binding.control, fieldNameAt(found.at)),
+							value: formatted(found.value, binding.control, fieldsAt(found.at)),
 							edits: [found.edit]
 						};
 					}
@@ -1049,16 +1151,16 @@ export class WidgetDescriptionService implements IWidgetDescriptionService {
 			action === 'create'
 				? 'so it cannot be added as written.'
 				: 'so it cannot be made as written.';
-		// The sentence names the first kind of problem and counts the rest, so a reader who sees
-		// two findings under "What the check found" is not told of one.
+		// The sentence names the first kind of problem, every finding of that kind, and counts the
+		// rest, so it accounts for every finding "What the check found" lists.
 		for (const rule of refusals) {
-			const matched = issues.filter(rule.matches);
-			const [first] = matched;
+			const [first, ...others] = issues.filter(rule.matches);
 			if (!first) continue;
-			const rest = issues.length - matched.length;
+			const said = rule.says([first, ...others]);
+			const rest = issues.length - 1 - others.length;
 			return rest === 0
-				? `${rule.says(first, matched)}, ${ending}`
-				: `${rule.says(first, matched)}, and has ${moreProblems(rest)}, ${ending}`;
+				? `${said}, ${ending}`
+				: `${said}, and has ${moreProblems(rest)}, ${ending}`;
 		}
 		// The widget inspection words each finding for a reader already (a read that finds
 		// nothing, a choice on none of its options), so its sentence is the reason as it stands.

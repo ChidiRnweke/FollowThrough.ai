@@ -102,3 +102,18 @@ export function entityActionLabel(entity: EntityRef): string {
 	if (entity.destination?.kind === 'note') return `Open note for ${entity.title} in a tab`;
 	return `Open ${entity.title}${['note', 'skill', 'diagram', 'widget'].includes(entity.kind) ? ' in a tab' : ''}`;
 }
+
+/**
+ * What opening a row does, said after the row's own statement so the control's name starts with
+ * the words a reader sees: "Plan · edited (open in a tab)". In parentheses because the hidden
+ * text is its own box, and a name puts a space before it. `entityActionLabel` names a control
+ * that has no words of its own, such as the arrow beside a disclosure.
+ */
+export function entityActionSuffix(entity: EntityRef): string {
+	if (entity.destination?.kind === 'download') return '(download)';
+	if (entity.destination?.kind === 'page') return `(${entity.destination.label})`;
+	if (entity.destination?.kind === 'note') return '(open its note in a tab)';
+	return ['note', 'skill', 'diagram', 'widget'].includes(entity.kind)
+		? '(open in a tab)'
+		: '(open)';
+}

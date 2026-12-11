@@ -267,12 +267,13 @@ describe('A bundle that holds a refused widget proposal', () => {
 		const screen = await bundle(() => {});
 		await expect.element(screen.getByText('Not created', { exact: true })).toBeVisible();
 		await expect
-			.element(screen.getByRole('button', { name: 'Approve 1 · 1 will be refused' }))
+			.element(screen.getByRole('button', { name: 'Approve all (2) · 1 did not pass the check' }))
 			.toBeEnabled();
 	});
 
-	// "Approve all (3)" counted a card the check refuses: approving it makes two things, not three.
-	it('counts on its Approve only the changes that will be made', async () => {
+	// "Approve all (3)" said nothing of a card the check refuses. This tab only predicts the
+	// refusal, so the label says the card did not pass the check, not that the server will refuse it.
+	it('says on its Approve that a change did not pass the check here', async () => {
 		const screen = await render(ToolApprovalGroup, {
 			tools: [
 				todos,
@@ -285,7 +286,7 @@ describe('A bundle that holds a refused widget proposal', () => {
 			onaskagain: () => {}
 		});
 		await expect
-			.element(screen.getByRole('button', { name: 'Approve 2 · 1 will be refused' }))
+			.element(screen.getByRole('button', { name: 'Approve all (3) · 1 did not pass the check' }))
 			.toBeVisible();
 	});
 
@@ -302,6 +303,51 @@ describe('A bundle that holds a refused widget proposal', () => {
 				'The other calls were rejected only because they came in the same group.'
 			].join('\n')
 		]);
+	});
+});
+
+describe('A widget layout edit', () => {
+	const loan = widgetBuilder({
+		id: testWidgetId(),
+		title: 'Mortgage - 25 years',
+		layout: widgetTemplates.loan.layout,
+		data: widgetTemplates.loan.data
+	});
+	const render_ = (patch: readonly object[]) => {
+		const preview = approvalPreview(
+			'edit_widget_layout',
+			{ widgetId: loan.id, expectedLayoutRevision: 1, patch: JSON.stringify(patch) },
+			{ kind: 'widget', widget: loan, saved: loan }
+		);
+		if (preview.kind !== 'widget' || preview.change.kind !== 'edited')
+			throw new Error('The loan layout edit must apply');
+		return render(WidgetApproval, {
+			change: preview.change,
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+	};
+
+	// The old side of a title that read the data is a description of what it read, not a value
+	// that is replaced, so it is not struck through; a literal old value is.
+	it('strikes through a literal old value, and shows a worded one plain', async () => {
+		const worded = await render_([
+			{ op: 'replace', path: '/elements/card/props/title', value: 'Mortgage payoff' }
+		]);
+		const words = worded.getByText('the value of “title” in the data', { exact: true });
+		await expect.element(words).toBeVisible();
+		const struckWords = words.element().closest('del') !== null;
+		worded.unmount();
+		const literal = await render_([
+			{ op: 'replace', path: '/elements/amount/props/label', value: 'Amount borrowed' }
+		]);
+		const old = literal.getByText('Loan amount', { exact: true });
+		await expect.element(old).toBeVisible();
+		expect({ struckWords, struckLiteral: old.element().closest('del') !== null }).toEqual({
+			struckWords: false,
+			struckLiteral: true
+		});
 	});
 });
 

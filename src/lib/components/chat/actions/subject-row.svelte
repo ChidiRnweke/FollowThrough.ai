@@ -5,7 +5,13 @@
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as Icon from '$lib/components/icons';
 	import ErrorBoundary from '$lib/components/layout/error-boundary.svelte';
-	import { canOpenEntity, entityActionLabel, entityIcon, openEntity } from './open-entity';
+	import {
+		canOpenEntity,
+		entityActionLabel,
+		entityActionSuffix,
+		entityIcon,
+		openEntity
+	} from './open-entity';
 	import {
 		CHAT_GAP_BOND,
 		CHAT_GAP_PASS,
@@ -174,15 +180,16 @@
 	     and the arrow at its end stays as the hint. A 24px arrow alone at the far edge was the
 	     only target, and the name beside it did nothing when clicked. -->
 	<div class="flex min-w-0 items-center" role={alert}>
+		<!-- No aria-label: the name is the statement a reader sees ("Plan · declined"), then
+		     what the row does, so the outcome is heard too, in an alert as well. -->
 		<Button
 			variant="ghost"
 			size="sm"
 			class="{CHAT_ROW_STATEMENT} min-h-11 min-w-0 flex-1 shrink md:min-h-0"
-			aria-label={entityActionLabel(subject.entity)}
 			onclick={() => openEntity(subject.entity)}
 		>
 			<span class={CHAT_ROW_ICON} aria-hidden="true"></span>
-			{@render statement()}
+			{@render statement()}<span class="sr-only">{entityActionSuffix(subject.entity)}</span>
 			<span class="flex-1" aria-hidden="true"></span>
 			<Icon.External class="{CHAT_ROW_ICON} text-muted-foreground" aria-hidden="true" />
 		</Button>

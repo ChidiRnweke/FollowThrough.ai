@@ -70,7 +70,10 @@
 
 	/** Rows whose words are values; a reorder or a whole-list row is not one value. */
 	const valued = (row: WidgetValueChange) =>
-		row.kind === 'changed' || row.kind === 'added' || row.kind === 'removed';
+		row.kind === 'changed' ||
+		row.kind === 'rewired' ||
+		row.kind === 'added' ||
+		row.kind === 'removed';
 
 	/**
 	 * The sentence above a field diff. A data edit moves stored values only, but a value that
@@ -138,6 +141,13 @@
 				<span class="min-w-0 text-sm break-words text-foreground">
 					{#if row.kind === 'changed'}
 						<del class="text-brand-muted-foreground">{row.from}</del>
+						<span aria-hidden="true">→</span>
+						<span class="sr-only">becomes</span>
+						<strong class="font-semibold">{row.to}</strong>
+					{:else if row.kind === 'rewired'}
+						<!-- The old side says in words what the part read: a description, so it is not
+						     struck through as a replaced value is. -->
+						<span class="text-brand-muted-foreground">{row.from}</span>
 						<span aria-hidden="true">→</span>
 						<span class="sr-only">becomes</span>
 						<strong class="font-semibold">{row.to}</strong>
