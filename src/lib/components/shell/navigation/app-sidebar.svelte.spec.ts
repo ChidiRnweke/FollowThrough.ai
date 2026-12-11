@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 // The sidebar's spacing is utility classes, so its geometry needs the real CSS.
 import '../../../../routes/layout.css';
@@ -67,7 +67,9 @@ it('keeps an open last project’s last note at least a row step clear of the ed
 /**
  * A row's actions sit at its right end, so its name must stop before them: a long name runs
  * under the buttons otherwise, and on a phone, where the buttons always show, it is unreadable.
- * On a phone each action is a 44px touch target (design system, responsive contract).
+ * On a phone each action keeps its compact look and takes a tap 40px tall through its `::after`.
+ * Every measurement waits for the sheet's slide and the actions' fade to finish: mid-slide, two
+ * edges that meet exactly can differ by float noise.
  */
 describe('a row with a long name and its actions', () => {
 	const PROJECT = 'Allotment garden irrigation, compost and seed-swap planning.';
@@ -83,7 +85,31 @@ describe('a row with a long name and its actions', () => {
 	const note = noteBuilder({ id: testNoteId(2), projectId: project.id, position: 1, title: NOTE });
 	const SHORT = 'Household finances';
 	const short = projectBuilder({ id: testProjectId(2), name: SHORT });
-	const shell = shellContextBuilder({ projects: [project, short], noteTree: [folder, note] });
+	const PINNED = 'Seed order for the spring planting and the shared plot rota';
+	const pinned = noteBuilder({
+		id: testNoteId(3),
+		projectId: project.id,
+		position: 2,
+		title: PINNED,
+		isPinned: true
+	});
+	const shell = shellContextBuilder({
+		projects: [project, short],
+		noteTree: [folder, note, pinned]
+	});
+
+	/**
+	 * The sidebar at its narrowest on a pointer device, with the pointer on the group label, off every row: it
+	 * stays where the previous test left it, and a row it rests on counts as hovered.
+	 */
+	const renderNarrowest = async () => {
+		await page.viewport(1280, 800);
+		const screen = render(AppSidebar, { shell, width: SIDEBAR_WIDTH_MIN_PX });
+		await userEvent.hover(screen.getByText('Projects', { exact: true }));
+		return screen;
+	};
+	const settled = () =>
+		Promise.all(document.getAnimations().map((animation) => animation.finished));
 
 	type Box = {
 		left: number;
@@ -166,6 +192,7 @@ describe('a row with a long name and its actions', () => {
 		await screen.getByRole('button', { name: 'Toggle Sidebar' }).click();
 		const longRow = screen.getByRole('link', { name: PROJECT, exact: true });
 		await expect.element(longRow).toBeVisible();
+		await settled();
 		const shortName = [
 			...screen.getByRole('link', { name: SHORT, exact: true }).element().querySelectorAll('span')
 		].find((span) => span.textContent === SHORT)!;
@@ -187,7 +214,7 @@ describe('a row with a long name and its actions', () => {
 		expect({
 			shortInFull: shortName.scrollWidth === shortName.clientWidth,
 			longTruncated: longText.scrollWidth > longText.clientWidth,
-			longClearOfActions: longName.right <= firstAction.left,
+			longClearOfActions: longName.right <= firstAction.left + 0.5,
 			taps: taps.map(({ height, coversNeighbour }) => ({ tall: height >= 40, coversNeighbour }))
 		}).toEqual({
 			shortInFull: true,
@@ -203,6 +230,7 @@ describe('a row with a long name and its actions', () => {
 		await screen.getByRole('button', { name: 'Toggle Sidebar' }).click();
 		const folderRow = screen.getByRole('button', { name: FOLDER, exact: true });
 		await expect.element(folderRow).toBeVisible();
+		await settled();
 		expect({
 			folder: overlap(nameOf(folderRow.element()), actionsFor(FOLDER)),
 			note: overlap(
@@ -213,13 +241,12 @@ describe('a row with a long name and its actions', () => {
 	});
 
 	it('keeps each name clear of the actions its row shows under the pointer, at the narrowest sidebar', async () => {
-		await page.viewport(1280, 800);
-		const screen = render(AppSidebar, { shell, width: SIDEBAR_WIDTH_MIN_PX });
+		const screen = await renderNarrowest();
 		const measure = async (row: ReturnType<typeof screen.getByRole>, name: string) => {
 			await expect.element(row).toBeVisible();
 			await row.hover();
 			// The actions fade in and the name gives way over the micro duration; read the end state.
-			await Promise.all(document.getAnimations().map((animation) => animation.finished));
+			await settled();
 			return overlap(nameOf(row.element()), actionsFor(name));
 		};
 		const rows = {
@@ -228,5 +255,70 @@ describe('a row with a long name and its actions', () => {
 			note: await measure(screen.getByRole('link', { name: NOTE, exact: true }), NOTE)
 		};
 		expect(rows).toEqual({ project: 0, folder: 0, note: 0 });
+	});
+
+	const shown = (action: Element) => Number(getComputedStyle(action).opacity) === 1;
+	const intersects = (one: Box, other: Box) =>
+		one.left < other.right &&
+		one.right > other.left &&
+		one.top < other.bottom &&
+		one.bottom > other.top;
+
+	// Focus is one of the three states that make a row give its title's end to the actions, so
+	// the actions show then too, as a project row's do; otherwise the title shrank for nothing.
+	it('shows a focused note row’s actions, with the title clear of them', async () => {
+		const screen = await renderNarrowest();
+		const row = screen.getByRole('link', { name: NOTE, exact: true });
+		await expect.element(row).toBeVisible();
+		(row.element() as HTMLElement).focus();
+		await settled();
+		const actions = actionsFor(NOTE);
+		expect({
+			shown: actions.map(shown),
+			overlap: overlap(nameOf(row.element()), actions)
+		}).toEqual({ shown: [true], overlap: 0 });
+	});
+
+	// A project row gives way to its own open menu only: a child row's open menu does not show
+	// the project's actions, so it must not shorten the project's name either.
+	it('keeps a project name at rest while a note under it has its menu open', async () => {
+		const screen = await renderNarrowest();
+		const projectRow = screen.getByRole('link', { name: PROJECT, exact: true });
+		await expect.element(projectRow).toBeVisible();
+		await settled();
+		const atRest = nameOf(projectRow.element()).right;
+		await userEvent.click(screen.getByRole('link', { name: NOTE, exact: true }), {
+			button: 'right'
+		});
+		const rename = page.getByRole('menuitem', { name: 'Rename' });
+		await expect.element(rename).toBeVisible();
+		await userEvent.hover(rename);
+		await settled();
+		expect({
+			moved: Math.round(atRest - nameOf(projectRow.element()).right),
+			actionsShown: actionsFor(PROJECT)
+				.filter((action) => !action.getAttribute('aria-label')?.startsWith('Collapse'))
+				.some(shown)
+		}).toEqual({ moved: 0, actionsShown: false });
+	});
+
+	// A pinned note's pin stays where it rests when the row shows its actions; the actions take
+	// the room the title gives up, never the pin's place.
+	it('keeps a pinned note’s pin in place under the pointer, with "…" between title and pin', async () => {
+		const screen = await renderNarrowest();
+		const row = screen.getByRole('link', { name: PINNED, exact: true });
+		await expect.element(row).toBeVisible();
+		await settled();
+		const pin = () => box(row.element().querySelector('svg:last-child')!);
+		const atRest = pin();
+		await row.hover();
+		await settled();
+		const [dots] = actionsFor(PINNED);
+		const title = nameOf(row.element());
+		expect({
+			pinMoved: Math.round(Math.abs(pin().left - atRest.left)),
+			titleClear: title.right <= box(dots!).left + 0.5,
+			dotsOverPin: intersects(box(dots!), pin())
+		}).toEqual({ pinMoved: 0, titleClear: true, dotsOverPin: false });
 	});
 });
