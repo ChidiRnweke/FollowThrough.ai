@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.15.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.14.0...v6.15.0) (2026-12-11)
+
+
+### Features
+
+* **widgets:** state widget approvals and embeds in plain words ([#547](https://github.com/ChidiRnweke/FollowThrough.ai/issues/547)) ([f4c1116](https://github.com/ChidiRnweke/FollowThrough.ai/commit/f4c1116b092b350a2c2977bf823eab64e2289a1e))
+
 ## [6.14.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.13.0...v6.14.0) (2026-12-10)
 
 
