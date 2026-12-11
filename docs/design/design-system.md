@@ -607,10 +607,20 @@ the section's mark: `Scene.ReadAlone` (read with), `Scene.Unlinked` (linked), `S
   reserved, non-shifting image preview with title, saved status, and one "Open in draw.io"
   action. Any diagram of the note's project renders this way, wherever it was made. A reference
   without a preview says why in the same card, each with its own status and line: not
-  published yet, in the trash, unavailable (deleted, another project, or not on this device),
-  or not shown in a review pane. The note-scoped draw.io editor is a focused editing mode — quiet back, explicit Save,
+  published yet, in the trash, or unavailable (deleted, another project, or not on this
+  device). Every place that draws a note's content outside its editor — version history, a
+  chat approval of a note change or a new note, the sync conflict review — draws the same
+  card with the same states and words, resolved by the same rule; none shows a placeholder
+  in its place. The preview reserves the drawing's aspect ratio before it decodes. The
+  note-scoped draw.io editor is a focused editing mode — quiet back, explicit Save,
   accessible loading/saving/failure announcements, leave protection — reusing the document
   visual system, not a second workbench shell.
+- **Diagram paper:** a stored draw.io preview is authored against a white page, so it is never
+  inverted or tinted for dark mode. It sits on a deliberate sheet in both themes: the
+  `diagram-paper` utility (`--diagram-paper`, white; `rounded-md`, a 1px `--border` hairline,
+  8px padding). On the light surface it reads as a page on the desk; in dark mode as the same
+  page laid there on purpose, never as an unframed white slab. A gallery or picker tile of a
+  draw.io diagram fills with the same paper.
 - **Chat:** the contextual right panel stays inline at `2xl` and opens as a Sheet below; durable
   links use full-page `/chats/new` and `/chats/[id]` routes. No more than five recent chats in
   the panel (one line each — title and time — showing three); full history on `/chats` with

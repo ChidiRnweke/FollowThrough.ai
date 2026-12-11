@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { cn } from '$lib/utils';
 	import type { WorkspaceRecord } from '$lib/models/workspace-records';
+	import type { DrawioEmbedViews } from '$lib/controllers/workspace/views';
 	import { NoteVersionDiff } from '$lib/components/notes';
 	import { DiagramDocumentPreview } from '$lib/components/diagrams';
 	import {
@@ -17,6 +18,7 @@
 	let {
 		label,
 		record,
+		drawioEmbeds,
 		absent = 'No item',
 		baseline = null,
 		showHeading = true,
@@ -25,6 +27,8 @@
 	}: {
 		label: string;
 		record: WorkspaceRecord | null;
+		/** Which diagram each draw.io block of a note shows, as the note's editor decides it. */
+		drawioEmbeds: DrawioEmbedViews;
 		absent?: string;
 		baseline?: WorkspaceRecord | null;
 		showHeading?: boolean;
@@ -53,6 +57,7 @@
 				base: baseline?.type === 'notes' ? baseline.value.title : record.value.title,
 				candidate: record.value.title
 			}}
+			resolveDrawio={(reference) => drawioEmbeds.drawioEmbed(record.value.projectId, reference)}
 		/>
 	{:else if record.type === 'diagrams'}
 		<p>{record.value.title}</p>

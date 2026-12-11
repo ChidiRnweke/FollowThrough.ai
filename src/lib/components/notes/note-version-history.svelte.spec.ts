@@ -1,3 +1,4 @@
+import type { DrawioEmbedResolution } from '$lib/models/diagrams';
 import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import NoteVersionHistory from './note-version-history.svelte';
@@ -47,7 +48,8 @@ const base = {
 	note,
 	revisions: [summary],
 	onselect: () => undefined,
-	onrestore: async () => true
+	onrestore: async () => true,
+	resolveDrawio: (): DrawioEmbedResolution => ({ kind: 'unavailable' })
 };
 
 describe('NoteVersionHistory', () => {

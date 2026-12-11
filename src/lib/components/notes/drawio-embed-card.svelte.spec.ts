@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import NoteEditor from './note-editor.svelte';
-import NoteDiffEditor from './note-diff-editor.svelte';
 import '../../../routes/layout.css';
 import type { DiagramId, DrawioEmbedResolution } from '$lib/models/diagrams';
 import type { ProseMirrorDocument } from '$lib/models/notes';
@@ -83,20 +82,5 @@ describe('A draw.io embed in a note', () => {
 			.toBe(
 				'draw.io diagram Unavailable This diagram is not available. It was deleted, belongs to another project, or is not on this device yet.'
 			);
-	});
-
-	it('says a pane without the note’s diagrams does not show it', async () => {
-		render(NoteDiffEditor, {
-			document: embedding(testDiagramId()),
-			kinds: [
-				{ index: 0, kind: 'context' },
-				{ index: 1, kind: 'added' }
-			],
-			label: 'Proposed change',
-			tone: 'added'
-		});
-		await expect
-			.poll(cardText)
-			.toBe('draw.io diagram Not shown here Open the note to see this diagram.');
 	});
 });

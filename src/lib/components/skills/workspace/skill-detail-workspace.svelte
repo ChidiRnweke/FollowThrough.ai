@@ -126,7 +126,11 @@
 	</div>
 {/snippet}
 
-<WorkspaceWriteReview resources={session.resources} bind:open={metadataReview} />
+<WorkspaceWriteReview
+	resources={session.resources}
+	drawioEmbeds={workspaceViews}
+	bind:open={metadataReview}
+/>
 <div class="flex w-full min-w-0 flex-1 flex-col px-4 pt-6 pb-6 md:px-8">
 	<div class="note-measure mx-auto flex w-full min-w-0 flex-1 flex-col gap-row">
 		<div
@@ -288,6 +292,7 @@
 	<NoteConflictDialog
 		bind:open={conflictOpen}
 		record={controller.conflict}
+		resolveDrawio={(reference) => workspaceViews.noteDrawioEmbed(skill.note.id, reference)}
 		onUseRemote={useRemoteVersion}
 		onKeepLocal={keepLocalVersion}
 	/>

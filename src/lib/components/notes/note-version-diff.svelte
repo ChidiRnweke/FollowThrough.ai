@@ -63,7 +63,8 @@
 		 */
 		focus?: boolean;
 		perNote?: PerNoteEditorSlot;
-		resolveDrawio?: (reference: string) => DrawioEmbedResolution;
+		/** Which diagram each draw.io block shows, by the rule the note's editor uses. */
+		resolveDrawio: (reference: string) => DrawioEmbedResolution;
 		noteId?: NoteId;
 	} = $props();
 

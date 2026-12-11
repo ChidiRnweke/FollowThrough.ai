@@ -93,8 +93,8 @@ export type DrawioEmbedView =
 
 export interface DrawioOptions {
 	/**
-	 * Which diagram the embed with this id shows, for the note this editor holds. A pane that
-	 * renders a document without its note's diagrams (a review or a comparison) has none.
+	 * Which diagram the embed with this id shows, for the note this editor holds. Every editor
+	 * and read-only pane that draws a note's content supplies it; only the skill editor has none.
 	 */
 	getDiagram?: (reference: string) => DrawioEmbedView;
 	resolveHref?: (reference: string) => string | undefined;

@@ -13,13 +13,16 @@
 
 <div class="relative flex min-h-64 flex-1 items-center justify-center overflow-hidden">
 	{#if current?.kind === 'ready'}
-		<DiagramPreview
-			kind="drawio"
-			{source}
-			{title}
-			renderedSvg={current.svg}
-			class="size-full object-contain"
-		/>
+		<!-- The drawing on its own white page in both themes ("Diagram paper"). -->
+		<div class="diagram-paper size-full">
+			<DiagramPreview
+				kind="drawio"
+				{source}
+				{title}
+				renderedSvg={current.svg}
+				class="size-full object-contain"
+			/>
+		</div>
 	{:else if current?.kind === 'failed'}
 		<p role="alert" class="text-sm text-destructive">{current.message}</p>
 	{:else}

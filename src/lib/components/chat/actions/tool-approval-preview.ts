@@ -1,4 +1,6 @@
-import type { Note, NoteChangeReview } from '$lib/models/notes';
+import type { Note, NoteChangeReview, NoteId } from '$lib/models/notes';
+import { NoteMarkdownCodec } from '$lib/infrastructure/notes/markdown';
+const noteMarkdown = new NoteMarkdownCodec();
 import type { AgentPreferenceValues } from '$lib/models/agent';
 import type { AgentPayloadObject } from '$lib/models/agent/payload';
 import type { FieldChange } from '$lib/components/agent';
@@ -207,14 +209,66 @@ const settingsChange = (
 	return { changes, settingsHref: href };
 };
 
+/**
+ * What a note approval shows. Each arm names where the note lives, so the card can say which
+ * diagram each draw.io embed in it shows by the same rule as the note's editor.
+ */
 export type NoteChange =
+	/** A change to a note's body, as the server reviewed it. */
 	| {
 			readonly kind: 'prepared';
+			readonly noteId: NoteId;
 			readonly title: string;
 			readonly body: { readonly base: Note['document']; readonly candidate: Note['document'] };
 			readonly revision: number;
 	  }
-	| { readonly kind: 'failure'; readonly problems: readonly string[] };
+	/** A new note with a body, read from the Markdown the server will read it from. */
+	| {
+			readonly kind: 'created';
+			readonly projectId: ProjectId;
+			readonly title: string;
+			readonly document: Note['document'];
+	  }
+	| NoteChangeFailure;
+
+type NoteChangeFailure = { readonly kind: 'failure'; readonly problems: readonly string[] };
+
+/**
+ * A new note's body as the server will store it: the server reads the same Markdown with the
+ * same codec, so a body that cannot be read here cannot be created there either.
+ */
+const readNewBody = (
+	markdown: string
+): { readonly kind: 'read'; readonly document: Note['document'] } | NoteChangeFailure => {
+	try {
+		return { kind: 'read', document: noteMarkdown.read(markdown).document };
+	} catch {
+		return {
+			kind: 'failure',
+			problems: [
+				'This note’s Markdown could not be read, so it cannot be created. Reject this call.'
+			]
+		};
+	}
+};
+
+const createdNote = (args: AgentPayloadObject): ApprovalPreview => {
+	const { projectId, title, markdown } = args;
+	// A note without a body is its title and place, which the argument fields already say; a
+	// call without a project fails on the server, which lists the projects to choose from.
+	if (typeof markdown !== 'string' || typeof projectId !== 'string') return { kind: 'arguments' };
+	const body = readNewBody(markdown);
+	if (body.kind === 'failure') return { kind: 'note', change: body };
+	return {
+		kind: 'note',
+		change: {
+			kind: 'created',
+			projectId: projectId as ProjectId,
+			title: typeof title === 'string' && title.trim() ? title : 'Untitled note',
+			document: body.document
+		}
+	};
+};
 
 export const isNoteBodyTool = (name: string): boolean => NOTE_BODY_TOOLS.has(name);
 
@@ -431,6 +485,7 @@ export const approvalPreview = (
 			)
 		};
 	if (WIDGET_TOOLS.has(name)) return { kind: 'widget', change: widgetChange(name, args, baseline) };
+	if (name === 'create_note') return createdNote(args);
 	if (!NOTE_BODY_TOOLS.has(name)) return { kind: 'arguments' };
 	if (baseline.kind !== 'note_review')
 		return {
@@ -448,6 +503,7 @@ export const approvalPreview = (
 		kind: 'note',
 		change: {
 			kind: 'prepared',
+			noteId: review.change.noteId,
 			title: base.title,
 			body: { base: base.document, candidate: result.document },
 			revision: base.revision
