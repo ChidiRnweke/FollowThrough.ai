@@ -19,6 +19,7 @@
 	import { widgetEditsOf } from './widget-edits';
 	import WidgetView from './widget-view.svelte';
 	import WidgetJsonEditor from './widget-json-editor.svelte';
+	import { SyncFollower } from './follow-sync.svelte';
 	import { shortDate } from './library/widget-meta';
 
 	/**
@@ -55,12 +56,9 @@
 	let opening = $state(0);
 
 	// A version from sync (an agent's edit, another device) replaces what the page shows once
-	// this page has nothing of its own waiting to send, as the note and diagram panes do. The
-	// JSON editor keeps the version it opened on and says when the widget moved on.
-	$effect(() => {
-		if (!editor.newer) return;
-		untrack(() => editor.adopt());
-	});
+	// this page has nothing of its own waiting to send or being written, by the rule an embed
+	// follows too. The JSON editor keeps the version it opened on and says when the widget moved on.
+	const follower = new SyncFollower(() => editor);
 	let renaming = $state(false);
 
 	/** "In Planning note and Monthly budget review", or nothing while the notes are not all here. */
@@ -112,12 +110,12 @@
 
 	async function rename(current: Widget, title: string): Promise<void> {
 		renaming = false;
-		const outcome = await edits.renameIn(editor, current, title);
+		const outcome = await follower.write(() => edits.renameIn(editor, current, title));
 		if (outcome.kind === 'failure') toast.error(outcome.message);
 	}
 
 	async function applyJson(changes: readonly WidgetChange[]): Promise<void> {
-		const outcome = await edits.stageAll(editor, widgetId, changes);
+		const outcome = await follower.write(() => edits.stageAll(editor, widgetId, changes));
 		// The editor checks the same rule first, so a refusal here is a write that changed
 		// underneath it; say so and keep the text for another try.
 		if (outcome.kind === 'failure') toast.error(outcome.message);
@@ -355,7 +353,9 @@
 					surface="page"
 					widget={current}
 					sources={views.widgetSources(current, todayLocalDate())}
-					onChange={trashed ? undefined : (change) => edits.stage(editor, widgetId, change)}
+					onChange={trashed
+						? undefined
+						: (change) => follower.write(() => edits.stage(editor, widgetId, change))}
 				/>
 			</div>
 		{:else if editor.state.kind === 'deleted' || editor.state.kind === 'unavailable'}

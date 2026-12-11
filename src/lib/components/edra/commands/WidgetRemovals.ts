@@ -31,13 +31,18 @@ export interface WidgetRemovalsOptions {
 interface Tracked {
 	readonly widgetId: string | null;
 	readonly removal: WidgetRemoval;
-	/** How many embeds of the same widget the note kept; one more means this one came back. */
-	readonly kept: number;
 	position: number;
 }
 
 interface WidgetRemovalsStorage {
+	/** Open removals, oldest first. */
 	readonly tracked: Set<Tracked>;
+	/**
+	 * How many embeds of each widget with open removals the note is known to hold. More than this
+	 * means embeds came back by other means (an undo, a paste); this extension's own restores
+	 * raise it first, so a restore is never taken for one of those.
+	 */
+	readonly held: Map<string | null, number>;
 }
 
 declare module '@tiptap/core' {
@@ -83,7 +88,7 @@ export const WidgetRemovals = Extension.create<WidgetRemovalsOptions, WidgetRemo
 		return { onRemove: undefined, onEnd: undefined };
 	},
 	addStorage() {
-		return { tracked: new Set<Tracked>() };
+		return { tracked: new Set<Tracked>(), held: new Map<string | null, number>() };
 	},
 	addCommands() {
 		return {
@@ -109,13 +114,20 @@ export const WidgetRemovals = Extension.create<WidgetRemovalsOptions, WidgetRemo
 		const after = embeds(transaction.doc);
 		const counts = new Map<string | null, number>();
 		for (const embed of after) counts.set(embed.id, (counts.get(embed.id) ?? 0) + 1);
-		// An embed back in the note ends its removal, whoever put it back. A note may embed one
-		// widget twice, so "back" is one more embed of it than the removal left.
-		for (const entry of [...tracked])
-			if ((counts.get(entry.widgetId) ?? 0) > entry.kept) {
+		// An embed back in the note ends a removal of its widget, whoever put it back: as many
+		// removals as embeds came back, the latest first, as an undo brings them back. A note may
+		// embed one widget more than once, so each embed is counted, not each widget.
+		const held = this.storage.held;
+		for (const [id, known] of [...held]) {
+			const now = counts.get(id) ?? 0;
+			const open = [...tracked].filter((entry) => entry.widgetId === id);
+			for (const entry of open.slice(open.length - Math.max(0, now - known)).reverse()) {
 				tracked.delete(entry);
 				this.options.onEnd?.(entry.removal);
 			}
+			if (open.length === 0) held.delete(id);
+			else held.set(id, now);
+		}
 		if (transaction.getMeta('addToHistory') === false || transaction.getMeta(HISTORY_META)) return;
 		const remaining = new Map(counts);
 		const removed = embeds(transaction.before).filter((embed) => {
@@ -142,6 +154,8 @@ export const WidgetRemovals = Extension.create<WidgetRemovalsOptions, WidgetRemo
 							message: 'The widget is back in this note already.'
 						};
 					const position = Math.min(entry.position, editor.state.doc.content.size);
+					// Counted before it lands, so this restore is not taken for an undo or a paste.
+					held.set(embed.id, (held.get(embed.id) ?? 0) + 1);
 					editor
 						.chain()
 						.insertContentAt(position, { type: WIDGET_NODE, attrs: { widgetId: embed.id } })
@@ -153,10 +167,10 @@ export const WidgetRemovals = Extension.create<WidgetRemovalsOptions, WidgetRemo
 			const entry: Tracked = {
 				widgetId: embed.id,
 				removal,
-				kept: counts.get(embed.id) ?? 0,
 				position: transaction.mapping.map(embed.position, -1)
 			};
 			tracked.add(entry);
+			held.set(embed.id, counts.get(embed.id) ?? 0);
 			this.options.onRemove?.(removal);
 		}
 	}

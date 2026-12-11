@@ -24,7 +24,7 @@ describe('widget approval preview', () => {
 		const preview = approvalPreview(
 			'edit_widget_data',
 			{ widgetId: testWidgetId(), expectedDataRevision: 1, patch: tick },
-			{ kind: 'widget', widget: widgetBuilder() }
+			{ kind: 'widget', widget: widgetBuilder(), saved: widgetBuilder() }
 		);
 		expect(
 			preview.kind === 'widget' &&
@@ -45,7 +45,7 @@ describe('widget approval preview', () => {
 					{ op: 'replace', path: '/years', value: 15 }
 				])
 			},
-			{ kind: 'widget', widget: savings() }
+			{ kind: 'widget', widget: savings(), saved: savings() }
 		);
 		expect(
 			preview.kind === 'widget' && preview.change.kind === 'edited' && preview.change.changes
@@ -58,7 +58,11 @@ describe('widget approval preview', () => {
 		const preview = approvalPreview(
 			'edit_widget_data',
 			{ widgetId: testWidgetId(), expectedDataRevision: 1, patch: tick },
-			{ kind: 'widget', widget: widgetBuilder({ dataRevision: 4 }) }
+			{
+				kind: 'widget',
+				widget: widgetBuilder({ dataRevision: 4 }),
+				saved: widgetBuilder({ dataRevision: 4 })
+			}
 		);
 		expect(
 			preview.kind === 'widget' && preview.change.kind === 'refused' && preview.change.reason
@@ -129,11 +133,29 @@ describe('widget approval preview', () => {
 			].join('\n')
 		);
 	});
+	it('is not sure of a stale edit while the newer copy is a change of its own not yet saved', () => {
+		const preview = approvalPreview(
+			'edit_widget_data',
+			{ widgetId: testWidgetId(), expectedDataRevision: 1, patch: tick },
+			{
+				kind: 'widget',
+				widget: widgetBuilder({ dataRevision: 2 }),
+				saved: widgetBuilder({ dataRevision: 1 })
+			}
+		);
+		expect(
+			preview.kind === 'widget' && preview.change.kind === 'refused' && preview.change.certainty
+		).toBe('unsaved');
+	});
 	it('does not judge an edit made against a newer revision than this device holds', () => {
 		const preview = approvalPreview(
 			'edit_widget_data',
 			{ widgetId: testWidgetId(), expectedDataRevision: 2, patch: tick },
-			{ kind: 'widget', widget: widgetBuilder({ dataRevision: 1 }) }
+			{
+				kind: 'widget',
+				widget: widgetBuilder({ dataRevision: 1 }),
+				saved: widgetBuilder({ dataRevision: 1 })
+			}
 		);
 		expect(preview.kind === 'widget' && preview.change.kind).toBe('unchecked');
 	});

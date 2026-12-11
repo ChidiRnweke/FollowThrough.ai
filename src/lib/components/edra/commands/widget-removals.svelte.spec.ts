@@ -142,4 +142,22 @@ describe('Taking a widget embed out of a note', () => {
 			embeds: 1
 		});
 	});
+
+	it('restores each of two embeds of one widget removed together, one Undo each', () => {
+		const { editor, removals } = editorWithEmbed();
+		editor.commands.insertContentAt(editor.state.doc.content.size, {
+			type: 'widgetNode',
+			attrs: { widgetId: WIDGET_ID }
+		});
+		const embedded = editor.getJSON();
+		editor.commands.setContent({
+			...embedded,
+			content: (embedded.content ?? []).filter((node) => node.type !== 'widgetNode')
+		});
+		const restored = removals.map((removal) => removal.restore().kind);
+		expect({ restored, embeds: embeds(editor) }).toEqual({
+			restored: ['restored', 'restored'],
+			embeds: 2
+		});
+	});
 });

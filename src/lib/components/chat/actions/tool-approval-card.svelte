@@ -122,10 +122,17 @@
 		if (tool.name === 'update_agent_preferences')
 			return preferences ? { kind: 'preferences', preferences } : { kind: 'none' };
 		if (editedDiagramId) return diagramBaseline;
-		if (editedWidgetId)
-			return editedWidget?.state.kind === 'ready'
-				? { kind: 'widget', widget: editedWidget.state.value }
-				: { kind: 'none' };
+		if (editedWidgetId) {
+			if (editedWidget?.state.kind !== 'ready') return { kind: 'none' };
+			// The server's copy as this device last saw it, so a copy ahead of it only by an
+			// unsaved change of this device's own is not mistaken for the server having moved on.
+			const saved = resources?.snapshot({ type: 'widgets', id: [editedWidgetId] })?.value;
+			return {
+				kind: 'widget',
+				widget: editedWidget.state.value,
+				saved: saved?.type === 'widgets' ? saved.value : null
+			};
+		}
 		if (isNoteBodyTool(tool.name))
 			return {
 				kind: 'note_review',

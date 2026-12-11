@@ -57,7 +57,15 @@ export type ApprovalBaseline =
 	| { readonly kind: 'diagram'; readonly labels: readonly string[]; readonly title: string }
 	| { readonly kind: 'preferences'; readonly preferences: AgentPreferenceValues }
 	/** The widget an edit names, as this device holds it now. */
-	| { readonly kind: 'widget'; readonly widget: Widget };
+	| {
+			readonly kind: 'widget';
+			readonly widget: Widget;
+			/**
+			 * The widget as the server last confirmed it to this device; null when none is known.
+			 * Ahead of it, this device's copy holds a change of its own the server does not have.
+			 */
+			readonly saved: Widget | null;
+	  };
 
 /**
  * What a diagram approval shows.
@@ -106,12 +114,13 @@ export type WidgetApprovalChange =
 			/** The check's own words, one finding per line. */
 			readonly problems: readonly string[];
 			/**
-			 * `certain` when the server is bound to refuse too: this device's copy is newer than the
-			 * one the agent read, and the replica is never ahead of the server. `predicted` when this
-			 * tab's check could be wrong (an older tab, an older catalog), so the person may still
-			 * send the approval and let the server decide.
+			 * `certain` when the server is bound to refuse too: the server itself has confirmed a
+			 * revision past the one the agent read, and a server never goes back. `predicted` when
+			 * this tab's check could be wrong (an older tab, an older catalog). `unsaved` when the
+			 * copy here is newer only through a change of this device's own that the server does
+			 * not have yet, so the server may still accept the edit.
 			 */
-			readonly certainty: 'certain' | 'predicted';
+			readonly certainty: 'certain' | 'predicted' | 'unsaved';
 	  }
 	/**
 	 * This device's copy of the edited widget is older than the one the agent read, so this
@@ -290,6 +299,11 @@ const widgetChange = (
 	// The browser only predicts; the server decides. This device's check is trusted only on the
 	// copy the agent read. A newer copy here means the server's is newer too, so the edit is
 	// stale for certain; an older one means this device has not caught up, and cannot judge.
+	const confirmed = baseline.saved
+		? part === 'data'
+			? baseline.saved.dataRevision
+			: baseline.saved.layoutRevision
+		: 0;
 	if (held > expected)
 		return {
 			kind: 'refused',
@@ -297,7 +311,7 @@ const widgetChange = (
 			title: current.title,
 			reason: `The widget's ${part} changed since the agent read it, so this edit would be refused.`,
 			problems: [`The ${part} is at revision ${held}; the agent read revision ${expected}.`],
-			certainty: 'certain'
+			certainty: confirmed > expected ? 'certain' : 'unsaved'
 		};
 	if (held < expected) return { kind: 'unchecked', part, title: current.title };
 	const edit: WidgetEdit =

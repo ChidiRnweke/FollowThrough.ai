@@ -9,19 +9,33 @@ const keyOf = (value: Pick<ContextChip, 'kind' | 'id'>) => `${value.kind}:${valu
 const titles = (id: string) => (id === savings ? 'Savings simulator' : undefined);
 
 describe('which widget a chat is about changing', () => {
-	it('is the widget pinned to the chat', () => {
+	it('is the widget "Change with agent" pinned to the chat', () => {
 		expect(
 			widgetBeingChanged(
-				{ chips: [chip], dismissed: undefined, openResource: undefined },
+				{ opened: true, chips: [chip], dismissed: undefined, openResource: undefined },
 				keyOf,
 				titles
 			)
 		).toEqual({ id: savings, title: 'Savings simulator' });
 	});
+	it('is none for a widget only mentioned as context', () => {
+		expect(
+			widgetBeingChanged(
+				{ opened: false, chips: [chip], dismissed: undefined, openResource: undefined },
+				keyOf,
+				titles
+			)
+		).toBeUndefined();
+	});
 	it('is the open widget while its chip travels along', () => {
 		expect(
 			widgetBeingChanged(
-				{ chips: [], dismissed: undefined, openResource: { kind: 'widget', id: savings } },
+				{
+					opened: false,
+					chips: [],
+					dismissed: undefined,
+					openResource: { kind: 'widget', id: savings }
+				},
 				keyOf,
 				titles
 			)
@@ -30,7 +44,12 @@ describe('which widget a chat is about changing', () => {
 	it('is none once the person takes the widget chip away', () => {
 		expect(
 			widgetBeingChanged(
-				{ chips: [], dismissed: keyOf(chip), openResource: { kind: 'widget', id: savings } },
+				{
+					opened: false,
+					chips: [],
+					dismissed: keyOf(chip),
+					openResource: { kind: 'widget', id: savings }
+				},
 				keyOf,
 				titles
 			)
@@ -39,7 +58,12 @@ describe('which widget a chat is about changing', () => {
 	it('is none for a widget no longer in the workspace', () => {
 		expect(
 			widgetBeingChanged(
-				{ chips: [], dismissed: undefined, openResource: { kind: 'widget', id: testWidgetId(9) } },
+				{
+					opened: false,
+					chips: [],
+					dismissed: undefined,
+					openResource: { kind: 'widget', id: testWidgetId(9) }
+				},
 				keyOf,
 				titles
 			)

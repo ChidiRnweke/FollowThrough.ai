@@ -4,6 +4,8 @@ import type { ChatHandoff } from '$lib/stores/agent/chat-handoff';
 
 /** What a chat holds that says which widget it is about, if any. */
 export interface ChatFocus {
+	/** Whether "Change with agent" opened the chat; see `openedToChange`. */
+	readonly opened: boolean;
 	/** The chips pinned to the chat, by the person or by the invocation that opened it. */
 	readonly chips: readonly ContextChip[];
 	/** The key of the open item's chip the person took away, if they did. */
@@ -13,18 +15,18 @@ export interface ChatFocus {
 }
 
 /**
- * The widget the chat is about changing, from the chip in effect: one pinned to the chat, else
- * the open widget while its chip still travels along. Taking the chip away takes the framing
- * with it, so the panel never asks for a change to a widget the message no longer names. A
- * widget the workspace no longer holds (deleted, trashed) is not one; `titleOf` answers for the
- * live ones.
+ * The widget the chat is about changing, from the chip in effect: the one "Change with agent"
+ * pinned, else the open widget while its chip still travels along. A widget the person only
+ * mentioned is context, not a change request. Taking the chip away takes the framing with it,
+ * so the panel never asks for a change to a widget the message no longer names. A widget the
+ * workspace no longer holds (deleted, trashed) is not one; `titleOf` answers for the live ones.
  */
 export const widgetBeingChanged = (
 	focus: ChatFocus,
 	keyOf: (chip: Pick<ContextChip, 'kind' | 'id'>) => string,
 	titleOf: (id: string) => string | undefined
 ): { readonly id: string; readonly title: string } | undefined => {
-	const pinned = focus.chips.find((chip) => chip.kind === 'widget');
+	const pinned = focus.opened ? focus.chips.find((chip) => chip.kind === 'widget') : undefined;
 	const open =
 		focus.openResource?.kind === 'widget' && focus.dismissed !== keyOf(focus.openResource)
 			? focus.openResource

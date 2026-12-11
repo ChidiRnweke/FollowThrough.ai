@@ -187,8 +187,21 @@
 			<p class="text-label text-muted-foreground">{changeLine}</p>
 			{@render rows(change.changes.slice(0, COMPACT_CHANGE_ROWS))}
 			{#if hidden > 0}
+				<!-- Counts what it hides in the words that are true of all of it: a reorder or a
+				     stretch of rows is a change, not a value. -->
+				{@const rest = change.changes.slice(COMPACT_CHANGE_ROWS)}
 				<p class="text-label text-muted-foreground">
-					and {hidden} more {change.part === 'data' ? 'values' : 'parts'}
+					and {hidden} more {change.part === 'layout'
+						? hidden === 1
+							? 'part'
+							: 'parts'
+						: rest.every(valued)
+							? hidden === 1
+								? 'value'
+								: 'values'
+							: hidden === 1
+								? 'change'
+								: 'changes'}
 				</p>
 			{/if}
 		{:else if change.kind === 'unchecked'}
@@ -220,6 +233,13 @@
 		{#if change.kind === 'refused'}
 			{@const refusal = change}
 			<p class="text-sm text-foreground">{refusal.reason}</p>
+			{#if refusal.certainty === 'unsaved'}
+				<!-- Why this device cannot be sure: the newer copy is its own, and the server may
+				     still accept the edit, so Approve anyway stays. -->
+				<p class="text-label text-muted-foreground">
+					This device has a change of its own that is not saved to the server yet.
+				</p>
+			{/if}
 			<!-- No primary Approve. The check's own words are kept behind the disclosure, and are what
 			     the agent is sent when asked again. A refusal this tab only predicts (an older tab can
 			     be wrong about the catalog) keeps a quiet way to let the server decide. -->
@@ -236,7 +256,7 @@
 									<li>{problem}</li>
 								{/each}
 							</ul>
-							{#if showFooter && refusal.certainty === 'predicted'}
+							{#if showFooter && refusal.certainty !== 'certain'}
 								<div class="flex flex-wrap items-baseline gap-x-2">
 									<Button
 										variant="link"
@@ -286,6 +306,9 @@
 					<Icon.Suggestion class="size-3.5" />
 					Reject and ask again
 				</Button>
+				<!-- The quiet second answer: a person who simply does not want the change turns it
+				     down without prompting another attempt. -->
+				<Button size="sm" variant="ghost" disabled={busy} onclick={onreject}>Reject</Button>
 			</div>
 		{/if}
 	{:else if change.kind === 'unchecked' || change.kind === 'unavailable'}

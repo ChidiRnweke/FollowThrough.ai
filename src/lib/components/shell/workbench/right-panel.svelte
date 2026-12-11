@@ -23,9 +23,6 @@
 	import ErrorBoundary from '$lib/components/layout/error-boundary.svelte';
 	import { rightPanel } from '$lib/stores/shell/right-panel.svelte';
 	import ChatPanel from '../../chat/workspace/chat-panel.svelte';
-	import { widgetBeingChanged } from '../../chat/workspace/widget-focus';
-	import { agentContext } from '$lib/factories/agent/context';
-	import { workspaceViews } from '$lib/factories/workspace/session';
 	import MemoryPanel from '../../memory/workspace/memory-panel.svelte';
 	import SuggestionsPanel from '../../suggestions/workspace/suggestions-panel.svelte';
 	import TodoDetailPanel from '../../todos/workspace/todo-detail-panel.svelte';
@@ -82,27 +79,13 @@
 	// onto a fresh transcript. `resident` rather than `for`: the panel's hold is
 	// taken once, by the store itself, and must not be bumped per read.
 	const chatSession = $derived(chatRegistry.resident(rightPanel.chatSessionKey));
-	// While the chat's widget chip is in effect, the chat is about changing that widget; take the
-	// chip away and the heading goes with it.
-	const changing = $derived(
-		chatSession
-			? widgetBeingChanged(
-					{
-						chips: chatSession.chips,
-						dismissed: chatSession.autoChipDismissedFor,
-						openResource
-					},
-					(chip) => agentContext.chipKeyOf(chip),
-					(id) => {
-						const widget = workspaceViews.widget(id);
-						return widget && !widget.archivedAt ? widget.title : undefined;
-					}
-				)
-			: undefined
-	);
+	// While the chat is about changing a widget, the panel says so; the chat panel decides, as
+	// only it holds the request that opened the chat. Take the chip away and the heading goes.
+	let changing = $state<string | undefined>(undefined);
+	const onchanging = (title: string | undefined) => (changing = title);
 	const headings = $derived({
 		...landmarkTitles,
-		chat: changing ? `Change ${changing.title}` : 'Let FollowThrough act'
+		chat: changing ? `Change ${changing}` : 'Let FollowThrough act'
 	});
 
 	// Keep the last visible mode rendered while the close animation runs.
@@ -197,6 +180,7 @@
 						{#key chatSession}
 							<ChatPanel
 								chat={chatSession}
+								{onchanging}
 								{shell}
 								{sessions}
 								{activeNoteId}
@@ -301,6 +285,7 @@
 						{#key chatSession}
 							<ChatPanel
 								chat={chatSession}
+								{onchanging}
 								{shell}
 								{sessions}
 								{activeNoteId}

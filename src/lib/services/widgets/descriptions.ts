@@ -267,13 +267,13 @@ const dataLabels = (layout: WidgetLayout): DataLabels => {
 		list: (pointer) => {
 			for (const [path, list] of lists) {
 				if (!pointer.startsWith(`${path}/`)) continue;
-				const [index = '', field] = pointer.slice(path.length + 1).split('/');
+				const [index = '', field, ...rest] = pointer.slice(path.length + 1).split('/');
 				const position = Number(index);
 				if (!Number.isInteger(position)) continue;
 				const row = `${path}/${index}`;
 				return field === undefined
 					? { kind: 'row', list, row, index: position }
-					: { kind: 'field', list, row, index: position, field };
+					: { kind: 'field', list, row, index: position, field, deeper: rest.length > 0 };
 			}
 			return undefined;
 		}
@@ -288,6 +288,8 @@ type RowMatch =
 			readonly row: string;
 			readonly index: number;
 			readonly field: string;
+			/** Tokens past the field, when the pointer reaches into something the row holds. */
+			readonly deeper: boolean;
 	  };
 
 const sameJson = (left: JsonValue | undefined, right: JsonValue | undefined): boolean =>
@@ -339,6 +341,18 @@ type Found =
 			readonly removed: number;
 			readonly added: number;
 			readonly value: JsonValue;
+	  }
+	/**
+	 * A stretch of a list between two items that stayed, where some items went and a different
+	 * number came, so which became which cannot be told. It is told as one row with its own
+	 * counts, and stands for removing each item that went and inserting each one that came.
+	 */
+	| {
+			readonly kind: 'stretch';
+			readonly list: string;
+			readonly removed: number;
+			readonly added: number;
+			readonly edits: readonly WidgetDataEdit[];
 	  };
 
 /** Matched positions of the longest common run of equal items, in order. */
@@ -426,15 +440,10 @@ const listDifferences = (
 		after.map((item) => JSON.stringify(item))
 	);
 	const found: Found[] = [];
-	let removedCount = 0;
-	let addedCount = 0;
-	let ambiguous = false;
 	let previous: readonly [number, number] = [-1, -1];
 	for (const pair of [...pairs, [before.length, after.length] as const]) {
 		const gone = range(previous[0] + 1, pair[0]);
 		const come = range(previous[1] + 1, pair[1]);
-		removedCount += gone.length;
-		addedCount += come.length;
 		if (gone.length === come.length)
 			gone.forEach((index, offset) =>
 				found.push(
@@ -448,10 +457,26 @@ const listDifferences = (
 			);
 		else if (come.length === 0) found.push(...gone.map(removedAt));
 		else if (gone.length === 0) found.push(...come.map(addedAt));
-		else ambiguous = true;
+		// Only this stretch is uncertain; the stretches around it keep their own rows.
+		else
+			found.push({
+				kind: 'stretch',
+				list: at,
+				removed: gone.length,
+				added: come.length,
+				edits: [
+					...gone.map((index): WidgetDataEdit => ({ op: 'remove', list: at, index })),
+					...come.map((index): WidgetDataEdit => ({
+						op: 'insert',
+						list: at,
+						index,
+						value: after[index]!
+					}))
+				]
+			});
 		previous = pair;
 	}
-	return ambiguous ? whole(removedCount, addedCount) : found;
+	return found;
 };
 
 /**
@@ -507,9 +532,59 @@ const bindingOf = (labels: DataLabels, pointer: string, data: WidgetData): Bindi
 	const scalar = labels.scalar(pointer);
 	if (scalar) return scalar;
 	const match = labels.list(pointer);
-	if (!match) return { label: pointer };
-	if (match.kind === 'row') return { label: match.list.noun };
-	return match.list.field(match.field, fieldsOf(valueAt(data, match.row)), match.index);
+	if (match?.kind === 'row') return { label: match.list.noun };
+	if (match?.kind === 'field' && !match.deeper)
+		return match.list.field(match.field, fieldsOf(valueAt(data, match.row)), match.index);
+	return { label: nestedLabel(pointer, data) ?? pointer };
+};
+
+/**
+ * A name for a value inside rows of rows, such as a sub-item's tick: each row it passes through
+ * named by what it says ("Second step › Buy milk"), then the field. Undefined when the pointer
+ * passes through no list, where the pointer is all there is to go by.
+ */
+const nestedLabel = (pointer: string, data: WidgetData): string | undefined => {
+	const tokens = pointer
+		.split('/')
+		.slice(1)
+		.map((token) => token.replaceAll('~1', '/').replaceAll('~0', '~'));
+	const rows: string[] = [];
+	let value: JsonValue | undefined = data;
+	tokens.forEach((token, index) => {
+		if (Array.isArray(value)) {
+			const item: JsonValue | undefined = value[Number(token)];
+			rows.push(rowName(fieldsOf(item)) ?? `Item ${Number(token) + 1}`);
+			value = item;
+		} else if (index < tokens.length - 1) value = fieldsOf(value)?.[token];
+	});
+	const last = tokens.at(-1);
+	if (rows.length === 0 || last === undefined) return undefined;
+	return Array.isArray(valueAt(data, pointer.slice(0, pointer.lastIndexOf('/'))))
+		? rows.join(' › ')
+		: `${rows.join(' › ')} · ${propWords(last)}`;
+};
+
+/** What kind of value something is, in words, for a change that turns one kind into another. */
+const kindOf = (value: JsonValue): string =>
+	value === null
+		? 'empty'
+		: Array.isArray(value)
+			? 'list'
+			: typeof value === 'object'
+				? 'record'
+				: typeof value;
+
+/**
+ * A value told with its kind, so 2000 and "2000" do not read as the same: a formula treats them
+ * differently. Used only when a change turns one kind into another.
+ */
+const typed = (value: JsonValue, control: WidgetElement | undefined): string => {
+	if (Array.isArray(value))
+		return value.length === 1 ? 'a list of 1 item' : `a list of ${value.length} items`;
+	if (typeof value === 'string') return `“${value}” (text)`;
+	if (typeof value === 'number') return `${value} (a number)`;
+	if (typeof value === 'boolean') return `${formatted(value, control)} (yes or no)`;
+	return formatted(value, control);
 };
 
 /** How a person would name a prop: `label` → "label", `addLabel` → "add label". */
@@ -745,7 +820,11 @@ export class WidgetDescriptionService implements IWidgetDescriptionService {
 		const labels = dataLabels(layout);
 		const listName = (list: string) => labels.listNoun(list);
 		const position = (found: Found) =>
-			labels.order(found.kind === 'order' || found.kind === 'whole' ? found.list : found.at);
+			labels.order(
+				found.kind === 'order' || found.kind === 'whole' || found.kind === 'stretch'
+					? found.list
+					: found.at
+			);
 		return differences(before, after, '', '')
 			.map((found, index) => ({ found, index, order: position(found) }))
 			.sort((left, right) => left.order - right.order || left.index - right.index)
@@ -753,11 +832,12 @@ export class WidgetDescriptionService implements IWidgetDescriptionService {
 				switch (found.kind) {
 					case 'changed': {
 						const binding = bindingOf(labels, found.at, after);
+						const show = kindOf(found.from) === kindOf(found.to) ? formatted : typed;
 						return {
 							kind: 'changed',
 							label: binding.label,
-							from: formatted(found.from, binding.control),
-							to: formatted(found.to, binding.control),
+							from: show(found.from, binding.control),
+							to: show(found.to, binding.control),
 							edits: [{ op: 'set', at: found.at, value: found.to }]
 						};
 					}
@@ -785,6 +865,15 @@ export class WidgetDescriptionService implements IWidgetDescriptionService {
 							kind: 'edited',
 							label: noun ? `Order of the ${noun.toLowerCase()}s` : `Order of ${found.list}`,
 							edits: [found.edit]
+						};
+					}
+					case 'stretch': {
+						const noun = listName(found.list);
+						return {
+							kind: 'described',
+							label: noun ? `${noun}s` : found.list,
+							says: `${found.removed} removed, ${found.added} added`,
+							edits: found.edits
 						};
 					}
 					case 'whole': {

@@ -11,7 +11,8 @@
 	import { workspaceSession } from '$lib/factories/workspace/session';
 	import { askAgent } from '$lib/client/shell/responsive-surfaces';
 	import { widgetEdits, type WidgetEditOutcome } from './widget-edits';
-	import { followNewer, widgetEmbedState, type WidgetEmbedState } from './widget-embed';
+	import { SyncFollower } from './follow-sync.svelte';
+	import { widgetEmbedState, type WidgetEmbedState } from './widget-embed';
 	import WidgetView from './widget-view.svelte';
 	import WidgetPlaceholder, { type WidgetPlaceholderActions } from './widget-placeholder.svelte';
 	import type { Widget } from '$lib/models/widgets';
@@ -49,23 +50,14 @@
 		return widgetEmbedState(access, reach);
 	});
 
-	/** This embed's own edits being written to the queue right now. */
-	let writing = $state(0);
+	// A version made elsewhere (the agent's edit, the widget's page) replaces the one this embed
+	// opened with as soon as it arrives, unless the embed holds an unsent edit of its own.
+	const follower = new SyncFollower(() => draft);
 	const write = (
 		target: NonNullable<typeof draft>,
 		id: WidgetId,
 		change: WidgetChange
-	): Promise<WidgetEditOutcome> => {
-		writing += 1;
-		return widgetEdits.stage(target, id, change).finally(() => (writing -= 1));
-	};
-
-	// A version made elsewhere (the agent's edit, the widget's page) replaces the one this embed
-	// opened with as soon as it arrives, unless the embed holds an unsent edit of its own.
-	$effect(() => {
-		const waiting = writing > 0;
-		if (draft?.newer) untrack(() => followNewer(draft, waiting));
-	});
+	): Promise<WidgetEditOutcome> => follower.write(() => widgetEdits.stage(target, id, change));
 
 	const actions: WidgetPlaceholderActions | undefined = editable
 		? {

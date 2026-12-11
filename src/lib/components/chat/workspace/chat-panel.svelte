@@ -72,7 +72,8 @@
 		agentModels,
 		agentDefaults,
 		agentAvailable,
-		registerComposerFocus
+		registerComposerFocus,
+		onchanging
 	}: {
 		/**
 		 * The session this panel shows. Passed in rather than imported: several
@@ -100,6 +101,12 @@
 		agentDefaults: AgentModelDefaults;
 		agentAvailable: boolean;
 		registerComposerFocus?: (focus: () => void) => () => void;
+		/**
+		 * The title of the widget this chat is about changing, or undefined, each time it changes;
+		 * the panel around the chat heads itself with it. Only this panel holds the request that
+		 * opened the chat, so only it can tell a change request from a mention.
+		 */
+		onchanging?: (title: string | undefined) => void;
 	} = $props();
 	// Svelte's JS transitions run outside `layout.css`'s reduced-motion guard, so
 	// the duration is read rather than assumed. `--duration-disclosure` in ms: the
@@ -383,7 +390,12 @@
 	/** The widget the chat is about changing, from the chip in effect. */
 	const changing = $derived(
 		widgetBeingChanged(
-			{ chips: chat.chips, dismissed: chat.autoChipDismissedFor, openResource },
+			{
+				opened: openedToChange(handoff),
+				chips: chat.chips,
+				dismissed: chat.autoChipDismissedFor,
+				openResource
+			},
 			chipKeyOf,
 			(id) => {
 				const widget = workspaceViews.widget(id);
@@ -391,6 +403,8 @@
 			}
 		)
 	);
+
+	$effect(() => onchanging?.(changing?.title));
 
 	function openResourceChip(): ResourceChip | undefined {
 		if (!openResource) return undefined;

@@ -165,6 +165,7 @@ export default defineConfig({
 						// trashed state only hold in a real browser.
 						'src/lib/components/widgets/library/widget-gallery.svelte.spec.ts',
 						'src/lib/components/widgets/widget-pane.svelte.spec.ts',
+						'src/lib/components/widgets/follow-sync.svelte.spec.ts',
 						'src/lib/components/widgets/widget-chooser.svelte.spec.ts',
 						'src/lib/components/ui/ref-contracts.svelte.spec.ts',
 						// The icon motion contract lives in layout.css; only a real browser resolves it.

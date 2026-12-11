@@ -209,6 +209,24 @@ describe('A change made elsewhere', () => {
 			.toHaveTextContent('Renamed by the agent');
 	});
 
+	it('waits while a tick of its own is still being written, as an embed does', async () => {
+		const screen = await open();
+		const [first] = widgetTemplates.checklist.data.items;
+		const box = screen.getByRole('checkbox', { name: first!.label });
+		await expect.element(box).not.toBeChecked();
+		const held = fixture.replica.pauseTransaction();
+		await box.click();
+		await held.started;
+		await fixture.store(
+			{ type: 'widgets', value: { ...checklist, title: 'Renamed by the agent', dataRevision: 2 } },
+			++version
+		);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		const checked = box.element().getAttribute('aria-checked');
+		held.release();
+		expect(checked).toBe('true');
+	});
+
 	it('keeps Edit JSON from writing the opened text over a tick made since it opened', async () => {
 		const screen = await open();
 		await screen.getByRole('button', { name: 'Actions for Checklist' }).click();

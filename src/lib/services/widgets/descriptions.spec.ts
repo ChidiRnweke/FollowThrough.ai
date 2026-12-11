@@ -172,6 +172,45 @@ describe('a change to a list that also moves its items', () => {
 			{ kind: 'removed', label: 'Row', value: 'Rent' }
 		]);
 	});
+	it('keeps the rows it can tell apart and describes only the stretch it cannot', () => {
+		const [rent, groceries] = expenses.data.expenses;
+		const rows = [
+			{ ...rent!, amount: 99999 },
+			groceries!,
+			{ item: 'New A', category: 'Food', amount: 1, paid: false },
+			{ item: 'New B', category: 'Food', amount: 2, paid: false }
+		];
+		expect(read(expenses.layout, expenses.data, { ...expenses.data, expenses: rows })).toEqual([
+			{ kind: 'changed', label: 'Rent · Amount', from: '1200', to: '99999' },
+			{ kind: 'described', label: 'Rows', says: '1 removed, 2 added' }
+		]);
+	});
+	it('names a change inside a nested list by its row and the row it sits in', () => {
+		const data = {
+			...checklist.data,
+			items: [
+				step('first', 'First step'),
+				{ ...step('second', 'Second step'), sub: [{ id: 'milk', label: 'Buy milk', done: false }] }
+			]
+		};
+		const items = [
+			data.items[0],
+			{ ...data.items[1], sub: [{ id: 'milk', label: 'Buy milk', done: true }] }
+		];
+		expect(read(checklist.layout, data, { ...data, items })).toEqual([
+			{ kind: 'changed', label: 'Second step › Buy milk · done', from: 'No', to: 'Yes' }
+		]);
+	});
+	it('shows a change of kind even when the text stays the same', () => {
+		expect(read(savings.layout, savings.data, { ...savings.data, monthly: '250' })).toEqual([
+			{ kind: 'changed', label: 'Monthly deposit', from: '250 (a number)', to: '“250” (text)' }
+		]);
+	});
+	it('says in words when a list becomes a single value', () => {
+		expect(read(checklist.layout, checklist.data, { ...checklist.data, items: 3 })).toEqual([
+			{ kind: 'changed', label: '/items', from: 'a list of 3 items', to: '3 (a number)' }
+		]);
+	});
 	it('describes a list as a whole when its rows cannot be told apart', () => {
 		const rows = [
 			{ item: 'Coffee', category: 'Food', amount: 4, paid: true },
@@ -332,6 +371,10 @@ describe('every data change is accounted for', () => {
 				);
 				if (JSON.stringify(sorted(rebuilt)) !== JSON.stringify(sorted(after)))
 					failures.push(JSON.stringify(after));
+				// A template's lists are small, so none is ever replaced whole: a change inside a
+				// row that stays has a row of its own, never one hidden in a list told as a whole.
+				if (rows.some((row) => row.edits.some((edit) => edit.op === 'whole')))
+					failures.push(`whole: ${JSON.stringify(after)}`);
 			}
 			expect(failures).toEqual([]);
 		}

@@ -184,6 +184,21 @@ describe('A refused widget proposal', () => {
  * The server decides; the browser only predicts. One proposal the browser refuses must not
  * hold back the other changes of its bundle, and the agent must learn which call it was.
  */
+describe('Turning a refused proposal down', () => {
+	it('can be done without asking the agent again', async () => {
+		const decisions: string[] = [];
+		const screen = await render(ToolApprovalCard, {
+			tool: timelineProposal,
+			shell,
+			onapprove: () => {},
+			onreject: () => void decisions.push('rejected'),
+			onaskagain: () => void decisions.push('asked again')
+		});
+		await screen.getByRole('button', { name: 'Reject', exact: true }).click();
+		expect(decisions).toEqual(['rejected']);
+	});
+});
+
 describe('A bundle that holds a refused widget proposal', () => {
 	const todos: ChatToolActivity = {
 		callId: 'todos-call',
@@ -240,7 +255,7 @@ describe('A widget data edit', () => {
 				{ op: 'replace', path: '/years', value: 15 }
 			])
 		},
-		{ kind: 'widget', widget: savings }
+		{ kind: 'widget', widget: savings, saved: savings }
 	);
 	const change = (): Exclude<WidgetApprovalChange, { kind: 'unavailable' }> => {
 		if (preview.kind !== 'widget' || preview.change.kind !== 'edited')
@@ -319,7 +334,7 @@ describe('A widget data edit', () => {
 					}))
 				)
 			},
-			{ kind: 'widget', widget: many }
+			{ kind: 'widget', widget: many, saved: many }
 		);
 		if (bulk.kind !== 'widget' || bulk.change.kind !== 'edited') throw new Error('Must apply');
 		const screen = await render(WidgetApproval, {
@@ -345,7 +360,7 @@ describe('A widget data edit', () => {
 				expectedDataRevision: 2,
 				patch: JSON.stringify([{ op: 'replace', path: '/monthly', value: 400 }])
 			},
-			{ kind: 'widget', widget: savings }
+			{ kind: 'widget', widget: savings, saved: savings }
 		);
 		if (behind.kind !== 'widget') throw new Error('A widget edit');
 		const screen = await render(WidgetApproval, {
@@ -375,7 +390,11 @@ describe('A widget data edit', () => {
 				expectedDataRevision: 1,
 				patch: JSON.stringify([{ op: 'replace', path: '/monthly', value: 400 }])
 			},
-			{ kind: 'widget', widget: { ...savings, dataRevision: 3 } }
+			{
+				kind: 'widget',
+				widget: { ...savings, dataRevision: 3 },
+				saved: { ...savings, dataRevision: 3 }
+			}
 		);
 		if (stale.kind !== 'widget') throw new Error('A widget edit');
 		const screen = await render(WidgetApproval, {
@@ -407,5 +426,93 @@ describe('A widget data edit', () => {
 		await expect
 			.element(screen.getByRole('button', { name: 'Approve', exact: true }))
 			.toBeVisible();
+	});
+
+	it('says why it cannot be sure, and keeps Approve anyway, when the newer copy is its own unsaved change', async () => {
+		const unsaved = approvalPreview(
+			'edit_widget_data',
+			{
+				widgetId: savings.id,
+				expectedDataRevision: 1,
+				patch: JSON.stringify([{ op: 'replace', path: '/monthly', value: 400 }])
+			},
+			{ kind: 'widget', widget: { ...savings, dataRevision: 2 }, saved: savings }
+		);
+		if (unsaved.kind !== 'widget') throw new Error('A widget edit');
+		const screen = await render(WidgetApproval, {
+			change: unsaved.change,
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+		await expect
+			.element(
+				screen.getByText(
+					'This device has a change of its own that is not saved to the server yet.',
+					{ exact: true }
+				)
+			)
+			.toBeVisible();
+		await screen.getByRole('button', { name: 'What the check found' }).click();
+		await expect.element(screen.getByRole('button', { name: 'Approve anyway' })).toBeVisible();
+	});
+
+	it('counts hidden rows as changes when not all of them are values', async () => {
+		const mixed = widgetBuilder({
+			title: 'Budget',
+			layout: {
+				root: 'card',
+				elements: {
+					card: {
+						type: 'Card',
+						props: {},
+						children: ['line0', 'line1', 'line2', 'line3', 'line4', 'table']
+					},
+					...Object.fromEntries(
+						Array.from({ length: 5 }, (_, index) => [
+							`line${index}`,
+							{
+								type: 'NumberInput',
+								props: { label: `Line ${index + 1}`, value: { $bindState: `/line${index}` } },
+								children: []
+							}
+						])
+					),
+					table: {
+						type: 'Table',
+						props: { columns: [{ key: 'item', label: 'Item' }], rows: { $state: '/rows' } },
+						children: []
+					}
+				}
+			},
+			data: {
+				...Object.fromEntries(Array.from({ length: 5 }, (_, index) => [`line${index}`, 1])),
+				rows: [{ item: 'Rent' }]
+			}
+		});
+		const edit = approvalPreview(
+			'edit_widget_data',
+			{
+				widgetId: mixed.id,
+				expectedDataRevision: 1,
+				patch: JSON.stringify([
+					...Array.from({ length: 5 }, (_, index) => ({
+						op: 'replace',
+						path: `/line${index}`,
+						value: 2
+					})),
+					{ op: 'replace', path: '/rows', value: [{ item: 'Food' }, { item: 'Bus' }] }
+				])
+			},
+			{ kind: 'widget', widget: mixed, saved: mixed }
+		);
+		if (edit.kind !== 'widget' || edit.change.kind !== 'edited') throw new Error('Must apply');
+		const screen = await render(WidgetApproval, {
+			change: edit.change,
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+		await expect.element(screen.getByText('and 1 more change', { exact: true })).toBeVisible();
 	});
 });
