@@ -94,3 +94,70 @@ test.describe('without JavaScript', () => {
 		expect(shellFitsViewport).toBe(true);
 	});
 });
+
+/**
+ * Below `md` a note or folder row shows no actions: they appear on hover, which a phone does not
+ * have, so they are not rendered there. A long press on the row opens the same menu instead.
+ */
+test.describe('on a touch phone', () => {
+	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+	/** Hold a finger on the row past the context menu's long-press delay (700ms), then lift it. */
+	const longPress = async (page: Page, name: string, role: 'link' | 'button') => {
+		const row = page.getByRole(role, { name, exact: true });
+		const box = await row.boundingBox();
+		if (!box) throw new Error(`The row "${name}" is not on screen`);
+		const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+		const touch = await page.context().newCDPSession(page);
+		await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+		await page.waitForTimeout(900);
+		await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	};
+
+	/** Make an entry in the inbox through its "+" action, as a person on a phone would. */
+	const create = async (page: Page, kind: 'note' | 'folder', name: string) => {
+		await page.goto('/today');
+		await page.getByRole('button', { name: 'Toggle Sidebar' }).first().tap();
+		await page.getByRole('button', { name: 'Create in Inbox' }).tap();
+		await page.getByRole('menuitem', { name: kind === 'note' ? 'New note' : 'New folder' }).tap();
+		await page
+			.getByRole('textbox', { name: kind === 'note' ? 'Note title…' : 'Folder name…' })
+			.fill(name);
+		await page.keyboard.press('Enter');
+		const sheet = page.getByRole('dialog', { name: 'Sidebar' });
+		if (!(await sheet.isVisible()))
+			await page.getByRole('button', { name: 'Toggle Sidebar' }).first().tap();
+		await expect(
+			sheet.getByRole(kind === 'note' ? 'link' : 'button', { name, exact: true })
+		).toBeVisible();
+	};
+
+	test('a long press on a note row offers its actions', async ({ page }) => {
+		const name = `Rota ${Date.now()}`;
+		await create(page, 'note', name);
+		await expect(page.getByRole('button', { name: `Actions for ${name}` })).toHaveCount(0);
+		await longPress(page, name, 'link');
+		await expect(page.getByRole('menuitem')).toHaveText([
+			'Open in background tab',
+			'Open side-by-side',
+			'Rename',
+			'Move to',
+			'Move to trash'
+		]);
+	});
+
+	test('a long press on a folder row offers its actions', async ({ page }) => {
+		const name = `Minutes ${Date.now()}`;
+		await create(page, 'folder', name);
+		await expect(page.getByRole('button', { name: `Actions for ${name}` })).toHaveCount(0);
+		await longPress(page, name, 'button');
+		await expect(page.getByRole('menuitem')).toHaveText([
+			'New note',
+			'New folder',
+			'New skill',
+			'Rename',
+			'Move to',
+			'Move to trash'
+		]);
+	});
+});

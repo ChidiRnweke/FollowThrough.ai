@@ -108,6 +108,27 @@
 
 	// Keep deeper rows readable in the sidebar without hiding their children.
 	const MAX_INDENT_DEPTH = 8;
+
+	/**
+	 * Below `md` a project's three actions always show. They keep their 20px look and sit flush
+	 * with the row's right edge, 2px apart (64px in all), so a name such as "Household finances"
+	 * (133px at 390px wide) still fits in full; with the pointer layout's 4px gaps and edge it
+	 * missed by 6px. Each takes a tap through its `::after`, as the primitive's own enlarged hit
+	 * area does, without taking width: 40px tall (the row is 32px; the design system's 44px is
+	 * for a target that has the room), and 1px into each 2px gap so it never covers a neighbour.
+	 */
+	const PROJECT_ACTION_TOUCH = 'max-md:after:-inset-x-px max-md:after:-inset-y-2.5';
+
+	/**
+	 * A tree row's actions show under the pointer, on focus, or while their menu is open; the title
+	 * gives way to them then: the 26px "…" 4px from the edge, and 24px more for a folder's "+". On a phone they
+	 * would never show, so they are not there to take a tap meant for the row; a long press opens
+	 * the same menu.
+	 */
+	const ENTRY_CLEARS_NOTE_ACTIONS =
+		'md:group-focus-within/entry:pr-8 md:group-hover/entry:pr-8 md:group-has-data-[state=open]/entry:pr-8';
+	const ENTRY_CLEARS_FOLDER_ACTIONS =
+		'md:group-focus-within/entry:pr-13 md:group-hover/entry:pr-13 md:group-has-data-[state=open]/entry:pr-13';
 </script>
 
 <!-- The one place creation lives. Rendered by the hover `+` action, and reused at
@@ -286,6 +307,7 @@
 									<Sidebar.MenuSubButton
 										class={cn(
 											'w-full justify-start font-normal',
+											ENTRY_CLEARS_FOLDER_ACTIONS,
 											intoItems(entry.id).length > 0 &&
 												'bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-sidebar-ring'
 										)}
@@ -318,7 +340,10 @@
 						{:else}
 							<Tip text={entry.title} side="right" delayDuration={700}>
 								{#snippet children({ props: tip })}
-									<Sidebar.MenuSubButton isActive={entry.id === activeNoteId}>
+									<Sidebar.MenuSubButton
+										isActive={entry.id === activeNoteId}
+										class={ENTRY_CLEARS_NOTE_ACTIONS}
+									>
 										{#snippet child({ props })}
 											<a
 												href="/notes/{entry.id}"
@@ -400,7 +425,7 @@
 										<Button
 											variant="ghost"
 											{...mergeProps(menuProps, tipProps)}
-											class="tactile absolute top-0 right-7 bottom-0 my-auto size-5 rounded-md text-muted-foreground opacity-0 group-hover/entry:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:opacity-100"
+											class="tactile absolute top-0 right-7 bottom-0 my-auto size-5 rounded-md text-muted-foreground opacity-0 max-md:hidden group-hover/entry:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:opacity-100"
 											aria-label="Create in {entry.title}"
 										>
 											<Icon.Plus class="size-3.5" />
@@ -422,7 +447,7 @@
 									<Button
 										variant="ghost"
 										{...mergeProps(menuProps, tipProps)}
-										class="tactile absolute top-0 right-1 bottom-0 my-auto size-5 rounded-md {entry.id ===
+										class="tactile absolute top-0 right-1 bottom-0 my-auto size-5 rounded-md max-md:hidden {entry.id ===
 										activeNoteId
 											? 'text-brand-muted-foreground'
 											: 'text-muted-foreground'} opacity-0 group-hover/entry:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:opacity-100"
@@ -539,7 +564,15 @@
 		<Sidebar.MenuItem class="group/project">
 			<ContextMenu.Root>
 				<ContextMenu.Trigger>
-					<Sidebar.MenuButton isActive={activePath === projectHref} tooltipContent={project.name}>
+					<!-- The name stops where the first action starts, wherever the actions show:
+					     always on a phone (3 × 20px + 2 × 2px gaps = 64px), and on a pointer while
+					     the row is hovered, focused or has a menu open (3 × 20px + 2 × 4px gaps +
+					     4px from each edge = 76px). -->
+					<Sidebar.MenuButton
+						isActive={activePath === projectHref}
+						tooltipContent={project.name}
+						class="max-md:group-has-data-[sidebar=menu-action]/menu-item:pr-16 md:group-focus-within/menu-item:pr-19 md:group-hover/menu-item:pr-19 md:group-has-data-[state=open]/menu-item:pr-19"
+					>
 						{#snippet child({ props })}
 							<a href={projectHref} {...props}>
 								<!-- Project rows are identity moments: the icon stays brand-teal so
@@ -556,7 +589,7 @@
 			</ContextMenu.Root>
 			<Sidebar.MenuAction
 				showOnHover
-				class="right-[3.25rem]"
+				class="right-[3.25rem] {PROJECT_ACTION_TOUCH} max-md:right-11"
 				aria-label="Actions for {project.name}"
 			>
 				{#snippet child({ props: actionProps })}
@@ -582,7 +615,11 @@
 					</DropdownMenu.Root>
 				{/snippet}
 			</Sidebar.MenuAction>
-			<Sidebar.MenuAction showOnHover class="right-7" aria-label="Create in {project.name}">
+			<Sidebar.MenuAction
+				showOnHover
+				class="right-7 {PROJECT_ACTION_TOUCH} max-md:right-5.5"
+				aria-label="Create in {project.name}"
+			>
 				{#snippet child({ props: actionProps })}
 					<DropdownMenu.Root>
 						<DropdownMenu.Trigger>
@@ -609,7 +646,7 @@
 			<Sidebar.MenuAction
 				onclick={() => toggleProject(project.id)}
 				aria-label="{isOpen ? 'Collapse' : 'Expand'} {project.name}"
-				class="group-data-[collapsible=icon]:hidden"
+				class="group-data-[collapsible=icon]:hidden {PROJECT_ACTION_TOUCH} max-md:right-0"
 			>
 				<Icon.ChevronRight
 					class="size-4 {transitionsReady
