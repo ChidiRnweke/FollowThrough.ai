@@ -188,25 +188,90 @@ describe('a data change that holds blanks, in words a person can use', () => {
 			{ kind: 'added', label: 'Item', value }
 		]);
 	});
+	/** The checklist with an "Urgent" checkbox of its own label beside each item's own one. */
+	const urgentLayout: WidgetLayout = {
+		...checklist.layout,
+		elements: {
+			...checklist.layout.elements,
+			items: { ...checklist.layout.elements.items, children: ['urgent', 'item'] },
+			urgent: {
+				type: 'Checkbox',
+				props: { label: 'Urgent', checked: { $bindItem: 'urgent' } },
+				children: []
+			}
+		}
+	};
 	// The tick is the one on the item's own checkbox, the control its label names; another
-	// checkbox in the item is one of its values.
+	// checkbox in the item is one of its values, and says ticked or not under its own label.
 	it('takes the tick from the item’s own checkbox, not from another in the item', () => {
+		const items = [...checklist.data.items, { id: 'fourth', label: '', done: false, urgent: true }];
+		expect(read(urgentLayout, checklist.data, { ...checklist.data, items })).toEqual([
+			{ kind: 'added', label: 'Item', value: 'an unticked item with no label, Urgent ticked' }
+		]);
+	});
+	it('says a labelled checkbox of an item is ticked when it changes', () => {
+		const stored = {
+			...checklist.data,
+			items: checklist.data.items.map((item) => ({ ...item, urgent: false }))
+		};
+		const items = stored.items.map((item) =>
+			item.id === 'second' ? { ...item, urgent: true } : item
+		);
+		expect(read(urgentLayout, stored, { ...stored, items })).toEqual([
+			{ kind: 'changed', label: 'Urgent', from: 'not ticked', to: 'ticked' }
+		]);
+	});
+	it('says a labelled checkbox of an added row is ticked', () => {
 		const layout: WidgetLayout = {
-			...checklist.layout,
+			root: 'bills',
 			elements: {
-				...checklist.layout.elements,
-				items: { ...checklist.layout.elements.items, children: ['urgent', 'item'] },
-				urgent: {
+				bills: {
+					type: 'Stack',
+					props: {},
+					repeat: { statePath: '/bills', key: 'id' },
+					children: ['name', 'paid']
+				},
+				name: { type: 'Text', props: { text: { $item: 'name' } }, children: [] },
+				paid: {
 					type: 'Checkbox',
-					props: { label: 'Urgent', checked: { $bindItem: 'urgent' } },
+					props: { label: 'Paid', checked: { $bindItem: 'paid' } },
 					children: []
 				}
 			}
 		};
-		const items = [...checklist.data.items, { id: 'fourth', label: '', done: false, urgent: true }];
+		const stored = { bills: [{ id: 'rent', name: 'Rent', paid: false }] };
+		expect(
+			read(layout, stored, { bills: [...stored.bills, { id: 'gas', name: '', paid: true }] })
+		).toEqual([{ kind: 'added', label: 'Item', value: 'Paid ticked' }]);
+	});
+	// Two controls can take the row's label; the tick is the checkbox's, whichever comes first.
+	it('takes the tick from the checkbox when two controls take the item’s label', () => {
+		const layout: WidgetLayout = {
+			...checklist.layout,
+			elements: {
+				...checklist.layout.elements,
+				items: { ...checklist.layout.elements.items, children: ['note', 'item'] },
+				note: {
+					type: 'TextInput',
+					props: { label: { $item: 'label' }, value: { $bindItem: 'note' } },
+					children: []
+				}
+			}
+		};
+		const items = [...checklist.data.items, { id: 'fourth', label: '', note: '', done: true }];
 		expect(read(layout, checklist.data, { ...checklist.data, items })).toEqual([
-			{ kind: 'added', label: 'Item', value: 'an unticked item with no label, Urgent Done' }
+			{ kind: 'added', label: 'Item', value: 'a ticked item with no label' }
 		]);
+	});
+	// Only U+0020 is a space; a tab or a line break is a blank character, and says so.
+	it.each([
+		['a', '\n', 'a', 'only blank characters'],
+		[' ', '\t', 'only spaces', 'only blank characters'],
+		['  ', '   ', '2 spaces', '3 spaces']
+	])('says blank text by what it holds: %j → %j', (from, to, said, says) => {
+		expect(
+			read(checklist.layout, { ...checklist.data, title: from }, { ...checklist.data, title: to })
+		).toEqual([{ kind: 'changed', label: 'Card title', from: said, to: says }]);
 	});
 	it('says "no label" only of an item whose label is absent or blank', () => {
 		const items = [...checklist.data.items, { id: 'fourth', label: 5, done: true }];
