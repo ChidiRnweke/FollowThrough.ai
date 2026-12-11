@@ -21,13 +21,14 @@
 		connectorToolLabel
 	} from '../../agent/actions/tool-presentation';
 	import { ConnectorLogo } from '$lib/components/connectors';
-	import { approvalPreview, isNoteBodyTool, type ApprovalBaseline } from './tool-approval-preview';
-	import { approvalFields, argumentLabel } from './tool-approval-fields';
-	import { WidgetView } from '$lib/components/widgets';
-	import type { Widget } from '$lib/models/widgets';
-	import { workspaceViews as sourceViews } from '$lib/factories/workspace/session';
-	import { todayLocalDate } from '$lib/client/todos/local-date';
-	const widgetSources = (widget: Widget) => sourceViews.widgetSources(widget, todayLocalDate());
+	import {
+		approvalPreview,
+		isNoteBodyTool,
+		type ApprovalBaseline,
+		type WidgetRefusal
+	} from './tool-approval-preview';
+	import { approvalFields, argumentLabel, noteTitle } from './tool-approval-fields';
+	import WidgetApproval from './widget-approval.svelte';
 
 	let {
 		tool,
@@ -35,9 +36,11 @@
 		preferences,
 		onapprove,
 		onreject,
+		onaskagain,
 		showFooter = true,
 		framed = true,
-		busy = false
+		busy = false,
+		onrefusal
 	}: {
 		tool: ChatToolActivity;
 		shell?: ShellContext;
@@ -45,11 +48,18 @@
 		preferences?: AgentPreferenceValues;
 		onapprove: () => void;
 		onreject: () => void;
+		/** Rejects with a message for the agent, so a refused proposal can be asked for again. */
+		onaskagain: (message: string) => void;
 		/** False inside a bundle, where one footer answers every change at once. */
 		showFooter?: boolean;
 		/** False inside a bundle, where the group draws one region around them all. */
 		framed?: boolean;
 		busy?: boolean;
+		/**
+		 * Told what this device's check refuses in the proposal, if anything, so a bundle can mark
+		 * it and ask the agent again about this call by name.
+		 */
+		onrefusal?: (refusal: WidgetRefusal | undefined) => void;
 	} = $props();
 
 	/** An edit_diagram call names the diagram it changes; its labels are the before-image. */
@@ -131,6 +141,43 @@
 	const approvalUnavailable = $derived(
 		preview.kind === 'note' && preview.change.kind === 'failure'
 	);
+	const refusal = $derived(
+		preview.kind === 'widget' && preview.change.kind === 'refused' ? preview.change : undefined
+	);
+	$effect(() => onrefusal?.(refusal));
+
+	/**
+	 * Where the widget is. A new one lands where the agent's ids say: creating does not embed it,
+	 * the agent's next call does, so the note is where it goes rather than where it already is,
+	 * and a note this device has not loaded is still a note. An edited one is named by its
+	 * project, since two widgets in two projects can share a name.
+	 */
+	const widgetPlace = $derived.by((): string | undefined => {
+		const projectName = (projectId: string | undefined) =>
+			shell?.projects.find((candidate) => candidate.id === projectId)?.name;
+		if (tool.name !== 'create_widget') {
+			const project =
+				editedWidget?.state.kind === 'ready'
+					? projectName(editedWidget.state.value.projectId)
+					: undefined;
+			return project ? `In ${project}` : undefined;
+		}
+		const named = typeof tool.arguments.noteId === 'string';
+		const note = noteTitle(shell, tool.arguments.noteId);
+		const project = projectName(
+			typeof tool.arguments.projectId === 'string'
+				? tool.arguments.projectId
+				: shell?.noteTree.find((entry) => entry.id === tool.arguments.noteId)?.projectId
+		);
+		const into = note
+			? `Goes into ${note}`
+			: named
+				? 'Goes into a note this device has not loaded'
+				: undefined;
+		if (into) return project ? `${into} · ${project}` : into;
+		if (project) return `Saved in ${project} · Not in a note yet`;
+		return undefined;
+	});
 	const loadingDiagram = $derived(
 		diagram?.state.kind === 'wait' || editedWidget?.state.kind === 'wait'
 	);
@@ -210,35 +257,7 @@
 
 {#snippet changeBody(compact: boolean)}
 	{#if preview.kind === 'widget'}
-		<!-- The widget as the shared rule would leave it, beside what it is now (ADR 0043). -->
-		{#if preview.change.kind === 'refused'}
-			{#each preview.change.problems as problem (problem)}
-				<p class="text-sm text-destructive">{problem}</p>
-			{/each}
-		{:else if preview.change.kind === 'unavailable'}
-			<p class="text-sm text-muted-foreground">
-				This widget is not on this device yet, so the change cannot be shown.
-			</p>
-		{:else if preview.change.kind === 'created'}
-			<WidgetView widget={preview.change.after} sources={widgetSources(preview.change.after)} />
-		{:else}
-			<div
-				class={compact ? 'flex flex-col gap-row' : 'grid grid-cols-2 gap-row'}
-				data-widget-approval-diff
-			>
-				<div class="flex min-w-0 flex-col gap-bind">
-					<p class="eyebrow">Now</p>
-					<WidgetView
-						widget={preview.change.before}
-						sources={widgetSources(preview.change.before)}
-					/>
-				</div>
-				<div class="flex min-w-0 flex-col gap-bind">
-					<p class="eyebrow">After approval</p>
-					<WidgetView widget={preview.change.after} sources={widgetSources(preview.change.after)} />
-				</div>
-			</div>
-		{/if}
+		<!-- A widget proposal is WidgetApproval's to describe; only its loading state comes here. -->
 	{:else if preview.kind === 'diagram'}
 		<!--
 			Labels, not a picture. The server cannot render draw.io, so a card that waited
@@ -350,65 +369,79 @@
 	is about to happen to which thing. The ladder inside: 4px binds the title to its caption,
 	8px to the change, 24px to the actions.
 -->
-<div class="flex flex-col gap-item {framed ? 'my-2 border-y border-brand/40 py-4' : ''}">
-	<div class="flex min-w-0 items-baseline gap-2">
-		{#if connector}
-			<ConnectorLogo
-				logo={connector.logo}
-				title={connector.service}
-				size="sm"
-				class="self-center"
-			/>
-		{/if}
-		<p class="min-w-0 flex-1 truncate text-sm font-medium">{heading}</p>
-		{#if expandable}
-			<Tip text="Review in full">
-				{#snippet children({ props })}
-					<Button
-						{...props}
-						variant="ghost"
-						size="icon-xs"
-						class="-my-1 shrink-0"
-						aria-label="Review in full"
-						onclick={() => (expanded = true)}
-					>
-						<Icon.External class="size-3.5" />
-					</Button>
-				{/snippet}
-			</Tip>
-		{:else if preview.kind === 'settings'}
-			<!-- Where the dialog would have been: a settings change is one the user can also make
+<div class="flex flex-col gap-item {framed ? 'my-2 border-y border-brand py-3.5' : ''}">
+	{#if preview.kind === 'widget' && !loadingDiagram}
+		<!-- Its own boundaries sit around what can fail to draw, never around Approve and Reject. -->
+		<WidgetApproval
+			change={preview.change}
+			place={widgetPlace}
+			{showFooter}
+			{busy}
+			{onapprove}
+			{onreject}
+			{onaskagain}
+		/>
+	{:else}
+		<div class="flex min-w-0 items-baseline gap-2">
+			{#if connector}
+				<ConnectorLogo
+					logo={connector.logo}
+					title={connector.service}
+					size="sm"
+					class="self-center"
+				/>
+			{/if}
+			<p class="min-w-0 flex-1 truncate text-sm font-medium">{heading}</p>
+			{#if expandable}
+				<Tip text="Review in full">
+					{#snippet children({ props })}
+						<Button
+							{...props}
+							variant="ghost"
+							size="icon-xs"
+							class="-my-1 shrink-0"
+							aria-label="Review in full"
+							onclick={() => (expanded = true)}
+						>
+							<Icon.External class="size-3.5" />
+						</Button>
+					{/snippet}
+				</Tip>
+			{:else if preview.kind === 'settings'}
+				<!-- Where the dialog would have been: a settings change is one the user can also make
 			     themselves, and the control that makes it is the one place that shows the rest of
 			     what this would sit alongside. -->
-			<Button
-				href={preview.change.settingsHref}
-				variant="link"
-				size="xs"
-				class="-my-1 h-auto shrink-0 p-0">Open settings</Button
-			>
-		{/if}
-	</div>
-	{#if caption}
-		<!-- Bound to the subject as one unit, so the pair reads before the change does. -->
-		<p class="-mt-1 text-sm text-muted-foreground">{caption}</p>
-	{/if}
-	{#if loadingDiagram}
-		<p class="text-sm text-muted-foreground">
-			{editedWidgetId ? 'Loading the current widget…' : 'Loading the current diagram…'}
-		</p>
-	{:else}
-		<!-- Unreadable saved reviews remain rejectable and cannot be approved. -->
-		<ErrorBoundary label="this change preview" {fallback}>
-			<div class="flex flex-col gap-item">
-				{@render changeBody(true)}
-			</div>
-		</ErrorBoundary>
-	{/if}
-	{#if showFooter}
-		<div class="mt-4 flex gap-2">
-			<Button size="sm" disabled={busy || approvalUnavailable} onclick={onapprove}>Approve</Button>
-			<Button size="sm" variant="ghost" disabled={busy} onclick={onreject}>Reject</Button>
+				<Button
+					href={preview.change.settingsHref}
+					variant="link"
+					size="xs"
+					class="-my-1 h-auto shrink-0 p-0">Open settings</Button
+				>
+			{/if}
 		</div>
+		{#if caption}
+			<!-- Bound to the subject as one unit, so the pair reads before the change does. -->
+			<p class="-mt-1 text-sm text-muted-foreground">{caption}</p>
+		{/if}
+		{#if loadingDiagram}
+			<p class="text-sm text-muted-foreground">
+				{editedWidgetId ? 'Loading the current widget…' : 'Loading the current diagram…'}
+			</p>
+		{:else}
+			<!-- Unreadable saved reviews remain rejectable and cannot be approved. -->
+			<ErrorBoundary label="this change preview" {fallback}>
+				<div class="flex flex-col gap-item">
+					{@render changeBody(true)}
+				</div>
+			</ErrorBoundary>
+		{/if}
+		{#if showFooter}
+			<div class="mt-4 flex gap-2">
+				<Button size="sm" disabled={busy || approvalUnavailable} onclick={onapprove}>Approve</Button
+				>
+				<Button size="sm" variant="ghost" disabled={busy} onclick={onreject}>Reject</Button>
+			</div>
+		{/if}
 	{/if}
 </div>
 

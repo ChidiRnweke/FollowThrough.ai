@@ -40,6 +40,7 @@
 	import { readInlineSuggestionResponse } from './inline-suggestion-response';
 	import { TodoNode } from '$lib/components/edra/commands/TodoNode.js';
 	import { WidgetInserter, WidgetNode } from '$lib/components/edra/commands/BuiltinExtensions.js';
+	import { WidgetRemovals } from '$lib/components/edra/commands/WidgetRemovals.js';
 	import { WidgetNodeView, WidgetChooser, type WidgetPick } from '$lib/components/widgets';
 	import { widgetEdits } from '$lib/components/widgets';
 	import type { Editor } from '$lib/components/edra/commands/CoreEditor.js';
@@ -513,7 +514,14 @@
 		[
 			TodoNode(TodoNodeView),
 			WidgetNode(WidgetNodeView),
-			WidgetInserter.configure({ insert: (target) => (widgetTarget = target) })
+			WidgetInserter.configure({ insert: (target) => (widgetTarget = target) }),
+			// Only the author's removals are news: a document replaced from elsewhere (sync, the
+			// agent) runs while `initialized` is false and is not announced.
+			WidgetRemovals.configure({
+				onRemove: (removal) =>
+					initialized ? widgetEdits.announceRemoval(removal) : removal.forget(),
+				onEnd: (removal) => widgetEdits.endRemoval(removal)
+			})
 		]
 	);
 	$effect(() => {
@@ -1137,6 +1145,8 @@
 		if (!editor) return;
 		initialized = false;
 		editor.commands.setContent(noteDocuments.editorContent(nextDocument));
+		// No position of the old document survives a full replace, so no removal can be undone.
+		editor.commands.forgetWidgetRemovals();
 		initialized = true;
 		if (previousDocument) shimmerChangedBlocks(previousDocument, nextDocument);
 	}

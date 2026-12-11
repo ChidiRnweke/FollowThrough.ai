@@ -23,6 +23,7 @@
 	import ErrorBoundary from '$lib/components/layout/error-boundary.svelte';
 	import { rightPanel } from '$lib/stores/shell/right-panel.svelte';
 	import ChatPanel from '../../chat/workspace/chat-panel.svelte';
+	import { widgetInFocus } from '../../chat/workspace/widget-focus';
 	import MemoryPanel from '../../memory/workspace/memory-panel.svelte';
 	import SuggestionsPanel from '../../suggestions/workspace/suggestions-panel.svelte';
 	import TodoDetailPanel from '../../todos/workspace/todo-detail-panel.svelte';
@@ -69,10 +70,12 @@
 		closed: ''
 	} as const;
 
-	const headings = {
+	// Opened on a widget ("Change with agent"), the chat is about changing that widget.
+	const changing = $derived(widgetInFocus(openResource));
+	const headings = $derived({
 		...landmarkTitles,
-		chat: 'Let FollowThrough act'
-	} as const;
+		chat: changing ? `Change ${changing.title}` : 'Let FollowThrough act'
+	});
 
 	// The `w-96` below is mirrored by `RIGHT_PANEL_WIDTH_PX` in `$lib/models/workspace`,
 	// which the shell reserves out of the sidebar's width budget. Change both together.

@@ -1666,3 +1666,43 @@ export type WidgetPlacements =
 			readonly notes: ReadonlyMap<WidgetId, readonly WidgetPlacement[]>;
 	  }
 	| { readonly kind: 'unknown' };
+
+/**
+ * One change a person is asked to approve, named in the words the widget itself shows.
+ *
+ * A changed value carries both ends, so it reads as "Monthly deposit 250 → 400". An added or
+ * removed part carries only the end that exists. A part that changed in a way no single value
+ * states (children reordered, visibility rewired) is `edited`: it is named, never given a value.
+ */
+export type WidgetValueChange =
+	| { readonly kind: 'changed'; readonly label: string; readonly from: string; readonly to: string }
+	| { readonly kind: 'added'; readonly label: string; readonly value: string }
+	| { readonly kind: 'removed'; readonly label: string; readonly value: string }
+	| { readonly kind: 'edited'; readonly label: string }
+	/** A part told as a whole, when its items cannot be told apart: "Rows  3 removed, 2 added". */
+	| { readonly kind: 'described'; readonly label: string; readonly says: string };
+
+/**
+ * One step from the stored data to the proposed data, as a data diff accounts for it. Pointers
+ * (`at`, `list`) address the proposed data. `remove` names a position in the stored list;
+ * `order` lists the stored positions of the kept items in their proposed order; `insert` places
+ * a value at its proposed position once the kept items stand in that order.
+ */
+export type WidgetDataEdit =
+	| { readonly op: 'set'; readonly at: string; readonly value: JsonValue }
+	| { readonly op: 'unset'; readonly at: string }
+	| {
+			readonly op: 'insert';
+			readonly list: string;
+			readonly index: number;
+			readonly value: JsonValue;
+	  }
+	| { readonly op: 'remove'; readonly list: string; readonly index: number }
+	| { readonly op: 'order'; readonly list: string; readonly kept: readonly number[] }
+	| { readonly op: 'whole'; readonly at: string; readonly value: JsonValue };
+
+/** A row of a data diff, with the edits it stands for, so the rows account for the whole change. */
+export type WidgetDataChange = WidgetValueChange & { readonly edits: readonly WidgetDataEdit[] };
+
+/** Whether a refused proposal would have created a widget or changed one. */
+export type WidgetProposalAction = 'create' | 'edit';

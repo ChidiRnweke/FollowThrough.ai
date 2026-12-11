@@ -197,6 +197,13 @@ export default defineConfig({
 						'src/lib/controllers/agent/chat-mention-context.svelte.spec.ts',
 						'src/lib/components/chat/workspace/mention-input.svelte.spec.ts',
 						'src/lib/components/chat/actions/tool-approval-card.svelte.spec.ts',
+						// A widget approval is measured: Approve beside the name, the widget behind a disclosure.
+						'src/lib/components/chat/actions/widget-approval.svelte.spec.ts',
+						// Removing a widget embed is reported and can be undone, in a real editor.
+						'src/lib/components/edra/commands/widget-removals.svelte.spec.ts',
+						// What an embed shows when its widget is in the trash, missing or offline.
+						'src/lib/components/widgets/widget-placeholder.svelte.spec.ts',
+						'src/lib/components/widgets/widget-removal-toast.svelte.spec.ts',
 						'src/lib/client/workbench/indexeddb-layout.svelte.spec.ts',
 						'src/lib/components/edra/commands/proofread-menu.svelte.spec.ts',
 						'src/lib/components/notes/proofread-menu.svelte.spec.ts'

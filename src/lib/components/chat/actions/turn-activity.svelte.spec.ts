@@ -7,6 +7,7 @@ import { render } from 'vitest-browser-svelte';
 import type { ChatToolActivity } from '$lib/stores/agent/chat-tools';
 import { chatToolActivity, type ToolActivityOverrides } from '$lib/testing/agent/tool-activity';
 import TurnActivity from './turn-activity.svelte';
+import * as Icon from '$lib/components/icons';
 
 const NOTE_ID = '9e8e1812-0a7c-474d-96e4-65c5b60b3f75';
 
@@ -98,6 +99,46 @@ describe('A settled turn reports the things it touched, once each', () => {
 	it('leaves the agent finding its own tools out of the reckoning', async () => {
 		const screen = await renderTurn([call({ name: 'search_tools', arguments: { query: 'save' } })]);
 		expect(await screen.getByText('·').all()).toHaveLength(0);
+	});
+});
+
+/** A widget is opened as a widget and marked as one; it was a plain row with the book glyph. */
+describe('A widget the agent created or changed', () => {
+	const WIDGET_ID = '00000000-0000-4000-8099-000000000007';
+	const widgetMark = () => render(Icon.Widget).container.querySelector('svg')?.innerHTML;
+	const rowMark = (screen: Awaited<ReturnType<typeof renderTurn>>, title: string) =>
+		screen.getByText(title, { exact: true }).element().parentElement?.querySelector('svg')
+			?.innerHTML;
+
+	it('opens the created widget from its row, under the widget mark', async () => {
+		const screen = await renderTurn([
+			call({
+				name: 'create_widget',
+				arguments: { title: 'Month-end checklist', projectId: 'proj-1', noteId: NOTE_ID },
+				output: {
+					widgetId: WIDGET_ID,
+					title: 'Month-end checklist',
+					embed: `:::widgetNode {widgetId='${WIDGET_ID}'} :::`
+				}
+			})
+		]);
+		await expect
+			.element(screen.getByRole('button', { name: 'Open Month-end checklist in a tab' }))
+			.toBeVisible();
+		expect(rowMark(screen, 'Month-end checklist')).toBe(widgetMark());
+	});
+
+	it('names and opens an edited widget by the widget the edit returned', async () => {
+		const screen = await renderTurn([
+			call({
+				name: 'edit_widget_data',
+				arguments: { widgetId: WIDGET_ID, expectedDataRevision: 1, patch: '[]' },
+				output: { widget: { id: WIDGET_ID, title: 'Savings simulator', dataRevision: 2 } }
+			})
+		]);
+		await expect
+			.element(screen.getByRole('button', { name: 'Open Savings simulator in a tab' }))
+			.toBeVisible();
 	});
 });
 

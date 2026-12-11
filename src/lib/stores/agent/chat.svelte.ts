@@ -170,4 +170,10 @@ export interface ChatSession {
 		tools: readonly ChatToolActivity[],
 		decision: 'approve' | 'reject'
 	): Promise<void>;
+	/** Rejects every parked call with a message the agent reads, such as what to fix. */
+	rejectWithReason(
+		reply: ChatEntry,
+		tools: readonly ChatToolActivity[],
+		message: string
+	): Promise<void>;
 }

@@ -1,0 +1,850 @@
+import type {
+	JsonValue,
+	WidgetData,
+	WidgetElement,
+	WidgetIssue,
+	WidgetDataChange,
+	WidgetDataEdit,
+	WidgetLayout,
+	WidgetProposalAction,
+	WidgetValueChange
+} from '$lib/models/widgets';
+
+interface Noun {
+	readonly one: string;
+	readonly many: string;
+}
+
+const noun = (one: string, many = `${one}s`): Noun => ({ one, many });
+
+const INPUT = noun('input');
+const CHART = noun('chart');
+const TABLE = noun('table');
+
+/**
+ * What a person calls each part a widget can place. Layout scaffolding (groups, grids, the card)
+ * holds parts rather than being one, so a summary skips it; text is counted apart, below.
+ */
+const PARTS: Readonly<Record<string, Noun>> = {
+	TextInput: INPUT,
+	NumberInput: INPUT,
+	Slider: INPUT,
+	Select: INPUT,
+	Checkbox: noun('checkbox', 'checkboxes'),
+	Metric: noun('figure'),
+	LineChart: CHART,
+	AreaChart: CHART,
+	BarChart: CHART,
+	Table: TABLE,
+	DataTable: TABLE,
+	Progress: noun('progress bar'),
+	Button: noun('button'),
+	Steps: noun('list of steps', 'lists of steps'),
+	Callout: noun('callout'),
+	Badge: noun('status label')
+};
+
+/** The scaffolding and text a layout may place, named only when a change concerns them. */
+const SCAFFOLDING: Readonly<Record<string, Noun>> = {
+	Stack: noun('group'),
+	Grid: noun('grid'),
+	Card: noun('card'),
+	Heading: noun('heading'),
+	Text: noun('text', 'texts'),
+	Divider: noun('divider')
+};
+
+const TEXT_TYPES = new Set(['Text', 'Heading']);
+
+const LIST = noun('list');
+
+const nounOf = (type: string): Noun => PARTS[type] ?? SCAFFOLDING[type] ?? noun(type);
+
+const capitalized = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+const article = (word: string): string => (/^[aeiou]/i.test(word) ? 'an' : 'a');
+
+const counted = (name: Noun, count: number): string =>
+	count === 1 ? `${article(name.one)} ${name.one}` : `${count} ${name.many}`;
+
+/** "a, b and c": the last two joined by "and". */
+const listed = (phrases: readonly string[]): string =>
+	phrases.length <= 1
+		? (phrases[0] ?? '')
+		: `${phrases.slice(0, -1).join(', ')} and ${phrases[phrases.length - 1]}`;
+
+type Fields = { readonly [key: string]: JsonValue };
+
+const fieldsOf = (value: JsonValue | undefined): Fields | undefined =>
+	typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined;
+
+/** The pointer or field an expression prop names, such as `/monthly` in `{ "$bindState": … }`. */
+const expression = (value: JsonValue | undefined, key: string): string | undefined => {
+	const named = fieldsOf(value)?.[key];
+	return typeof named === 'string' ? named : undefined;
+};
+
+const literal = (value: JsonValue | undefined): string | undefined =>
+	typeof value === 'string' && value.trim() !== '' ? value : undefined;
+
+/** The props that hold what a control shows, as opposed to how it is set up. */
+const VALUE_PROPS = ['value', 'checked'] as const;
+
+const stateOf = (value: JsonValue | undefined): string | undefined =>
+	expression(value, '$bindState') ?? expression(value, '$state');
+
+const itemOf = (value: JsonValue | undefined): string | undefined =>
+	expression(value, '$bindItem') ?? expression(value, '$item');
+
+const escapeToken = (token: string): string => token.replaceAll('~', '~0').replaceAll('/', '~1');
+
+/** The elements the root places, depth first, each once: what a reader meets, in order. */
+const placed = (layout: WidgetLayout): readonly [string, WidgetElement][] => {
+	const seen = new Set<string>();
+	const order: [string, WidgetElement][] = [];
+	const visit = (key: string) => {
+		const element = layout.elements[key];
+		if (!element || seen.has(key)) return;
+		seen.add(key);
+		order.push([key, element]);
+		for (const child of element.children) visit(child);
+	};
+	visit(layout.root);
+	return order;
+};
+
+const descendants = (layout: WidgetLayout, key: string): readonly WidgetElement[] => {
+	const element = layout.elements[key];
+	if (!element) return [];
+	return element.children.flatMap((child) => {
+		const found = layout.elements[child];
+		return found ? [found, ...descendants(layout, child)] : [];
+	});
+};
+
+/** How a value reads to a person, given the control that shows it when there is one. */
+const formatted = (value: JsonValue | undefined, control?: WidgetElement): string => {
+	if (value === undefined || value === null || value === '') return 'empty';
+	if (typeof value === 'boolean') {
+		if (control?.type === 'Checkbox')
+			return control.props.role === 'option' ? (value ? 'On' : 'Off') : value ? 'Done' : 'Not done';
+		return value ? 'Yes' : 'No';
+	}
+	if (typeof value === 'number') return String(value);
+	if (typeof value === 'string') {
+		const options = control?.props.options;
+		const option = Array.isArray(options)
+			? options.map(fieldsOf).find((entry) => entry?.value === value)
+			: undefined;
+		return literal(option?.label) ?? value;
+	}
+	if (Array.isArray(value)) return value.length === 1 ? '1 item' : `${value.length} items`;
+	return rowName(value) ?? 'a record';
+};
+
+/** What a row is called: its first words that are not an identifier. */
+const rowName = (row: Fields | undefined): string | undefined =>
+	row
+		? Object.entries(row)
+				.find(([key, value]) => key !== 'id' && literal(value))?.[1]
+				?.toString()
+		: undefined;
+
+/** A label that names a value at a pointer, and the control that shows it. */
+interface Binding {
+	readonly label: string;
+	readonly control?: WidgetElement;
+}
+
+/** A state array a table or a repeated block shows, one row per item. */
+interface RowList {
+	readonly noun: string;
+	/** The label of the field `field` in row `row`, and the control that shows it. */
+	readonly field: (field: string, row: Fields | undefined, index: number) => Binding;
+}
+
+/**
+ * Where each piece of data appears on screen. A value is named by the label of the control bound
+ * to it; a row field by its row and column; a repeated control by the item it repeats.
+ */
+interface DataLabels {
+	/** The control bound straight to `pointer`. */
+	scalar(pointer: string): Binding | undefined;
+	/**
+	 * The list holding `pointer`: its row, and the row field the pointer reaches into. A pointer
+	 * at the row itself (a row added or removed) has no field.
+	 */
+	list(pointer: string): RowMatch | undefined;
+	/**
+	 * Where the value at `pointer` is shown, as the position of its control in reading order.
+	 * Stored data has no order of its own (a database may hand its keys back sorted), so a diff
+	 * reads in the order the widget shows its values; a value nothing shows comes last.
+	 */
+	order(pointer: string): number;
+	/** What one entry of the list at `pointer` is called ("Row", "Item"), when a part shows it. */
+	listNoun(pointer: string): string | undefined;
+}
+
+const dataLabels = (layout: WidgetLayout): DataLabels => {
+	const scalars = new Map<string, Binding>();
+	const lists = new Map<string, RowList>();
+	const positions = new Map<string, number>();
+	for (const [position, [key, element]] of placed(layout).entries()) {
+		for (const prop of VALUE_PROPS) {
+			const pointer = expression(element.props[prop], '$bindState');
+			const label = literal(element.props.label);
+			// The first control a reader meets names the value; a second one on it changes nothing.
+			if (pointer && label && !scalars.has(pointer)) {
+				scalars.set(pointer, { label, control: element });
+				if (!positions.has(pointer)) positions.set(pointer, position);
+			}
+		}
+		const rows = stateOf(element.props.rows);
+		const columns = element.props.columns;
+		if (rows && Array.isArray(columns) && !lists.has(rows)) positions.set(rows, position);
+		if (rows && Array.isArray(columns) && !lists.has(rows))
+			lists.set(rows, {
+				noun: 'Row',
+				field: (field, row, index) => {
+					const column = columns.map(fieldsOf).find((entry) => entry?.key === field);
+					const name = rowName(row) ?? `Row ${index + 1}`;
+					const columnLabel = literal(column?.label) ?? field;
+					return {
+						label: `${name} · ${columnLabel}`,
+						...(column?.kind === 'checkbox'
+							? {}
+							: column?.options
+								? {
+										control: { type: 'Select', props: { options: column.options }, children: [] }
+									}
+								: {})
+					};
+				}
+			});
+		const repeated = element.repeat?.statePath;
+		if (repeated && !lists.has(repeated)) {
+			positions.set(repeated, position);
+			const inside = descendants(layout, key);
+			lists.set(repeated, {
+				noun: 'Item',
+				field: (field, row, index) => {
+					const control = inside.find((child) =>
+						VALUE_PROPS.some((prop) => itemOf(child.props[prop]) === field)
+					);
+					const labelField = itemOf(control?.props.label);
+					const label =
+						literal(control?.props.label) ??
+						(labelField ? literal(row?.[labelField]) : undefined) ??
+						`Item ${index + 1} · ${field}`;
+					return control ? { label, control } : { label };
+				}
+			});
+		}
+	}
+	// A value nothing binds may still be shown by a read: a card's title, a metric. It is named
+	// by that part rather than by its pointer; a bound control above always wins.
+	for (const [position, [, element]] of placed(layout).entries())
+		for (const [prop, value] of Object.entries(element.props)) {
+			const pointer = expression(value, '$state');
+			if (!pointer || scalars.has(pointer) || lists.has(pointer)) continue;
+			if (pointer.startsWith('/derived/') || pointer.startsWith('/sources/')) continue;
+			const label = literal(element.props.label);
+			scalars.set(pointer, {
+				label:
+					prop !== 'label' && label
+						? label
+						: `${capitalized(nounOf(element.type).one)} ${propWords(prop)}`
+			});
+			if (!positions.has(pointer)) positions.set(pointer, position);
+		}
+	return {
+		scalar: (pointer) => scalars.get(pointer),
+		listNoun: (pointer) => lists.get(pointer)?.noun,
+		order: (pointer) =>
+			positions.get(pointer) ??
+			[...positions].find(([path]) => pointer.startsWith(`${path}/`))?.[1] ??
+			Number.POSITIVE_INFINITY,
+		list: (pointer) => {
+			for (const [path, list] of lists) {
+				if (!pointer.startsWith(`${path}/`)) continue;
+				const [index = '', field] = pointer.slice(path.length + 1).split('/');
+				const position = Number(index);
+				if (!Number.isInteger(position)) continue;
+				const row = `${path}/${index}`;
+				return field === undefined
+					? { kind: 'row', list, row, index: position }
+					: { kind: 'field', list, row, index: position, field };
+			}
+			return undefined;
+		}
+	};
+};
+
+type RowMatch =
+	| { readonly kind: 'row'; readonly list: RowList; readonly row: string; readonly index: number }
+	| {
+			readonly kind: 'field';
+			readonly list: RowList;
+			readonly row: string;
+			readonly index: number;
+			readonly field: string;
+	  };
+
+const sameJson = (left: JsonValue | undefined, right: JsonValue | undefined): boolean =>
+	JSON.stringify(left) === JSON.stringify(right);
+
+/**
+ * Item ids, when every item has one and no two share it. Only then can an id say which item is
+ * which: two items with one id would each claim the other's change.
+ */
+const uniqueIds = (items: readonly JsonValue[]): readonly string[] | undefined => {
+	const ids = items.map((item) => fieldsOf(item)?.id);
+	if (!ids.every((id): id is string => typeof id === 'string')) return undefined;
+	return new Set(ids).size === ids.length ? ids : undefined;
+};
+
+/**
+ * The largest list pair aligned item by item, as cells of the alignment table. The 140-row
+ * expense list the evidence workspace holds takes 19,600; past this a list is told as a whole,
+ * which stays true, rather than spending the browser on a table nobody reads row by row.
+ */
+const ALIGNMENT_LIMIT = 250_000;
+
+/** A difference found, with where to name it from and the edit it stands for. */
+type Found =
+	/** `at` addresses the proposed data, which the label and the new value are read from. */
+	| {
+			readonly kind: 'changed';
+			readonly at: string;
+			readonly from: JsonValue;
+			readonly to: JsonValue;
+	  }
+	| {
+			readonly kind: 'added';
+			readonly at: string;
+			readonly value: JsonValue;
+			readonly edit: WidgetDataEdit;
+	  }
+	/** `at` addresses the stored data: a removed value exists only there. */
+	| {
+			readonly kind: 'removed';
+			readonly at: string;
+			readonly value: JsonValue;
+			readonly edit: WidgetDataEdit;
+	  }
+	| { readonly kind: 'order'; readonly list: string; readonly edit: WidgetDataEdit }
+	| {
+			readonly kind: 'whole';
+			readonly list: string;
+			readonly removed: number;
+			readonly added: number;
+			readonly value: JsonValue;
+	  };
+
+/** Matched positions of the longest common run of equal items, in order. */
+const aligned = (
+	before: readonly string[],
+	after: readonly string[]
+): readonly (readonly [number, number])[] => {
+	const width = after.length + 1;
+	const table = new Uint32Array((before.length + 1) * width);
+	for (let i = before.length - 1; i >= 0; i -= 1)
+		for (let j = after.length - 1; j >= 0; j -= 1)
+			table[i * width + j] =
+				before[i] === after[j]
+					? table[(i + 1) * width + j + 1]! + 1
+					: Math.max(table[(i + 1) * width + j]!, table[i * width + j + 1]!);
+	const pairs: (readonly [number, number])[] = [];
+	for (let i = 0, j = 0; i < before.length && j < after.length;)
+		if (before[i] === after[j]) pairs.push([i++, j++]);
+		else if (table[(i + 1) * width + j]! >= table[i * width + j + 1]!) i += 1;
+		else j += 1;
+	return pairs;
+};
+
+const range = (from: number, to: number): readonly number[] =>
+	Array.from({ length: Math.max(0, to - from) }, (_, index) => from + index);
+
+const listDifferences = (
+	before: readonly JsonValue[],
+	after: readonly JsonValue[],
+	at: string,
+	storedAt: string
+): readonly Found[] => {
+	const removedAt = (index: number): Found => ({
+		kind: 'removed',
+		at: `${storedAt}/${index}`,
+		value: before[index]!,
+		edit: { op: 'remove', list: at, index }
+	});
+	const addedAt = (index: number): Found => ({
+		kind: 'added',
+		at: `${at}/${index}`,
+		value: after[index]!,
+		edit: { op: 'insert', list: at, index, value: after[index]! }
+	});
+	const beforeIds = uniqueIds(before);
+	const afterIds = uniqueIds(after);
+	if (beforeIds && afterIds) {
+		const stored = new Map(beforeIds.map((id, index) => [id, index]));
+		const proposed = new Set(afterIds);
+		const keptInStoredOrder = beforeIds.filter((id) => proposed.has(id));
+		const keptInProposedOrder = afterIds.filter((id) => stored.has(id));
+		const moved = keptInStoredOrder.some((id, index) => keptInProposedOrder[index] !== id);
+		return [
+			...afterIds.flatMap((id, index) => {
+				const was = stored.get(id);
+				return was === undefined
+					? []
+					: differences(before[was], after[index], `${at}/${index}`, `${storedAt}/${was}`);
+			}),
+			...beforeIds.flatMap((id, index) => (proposed.has(id) ? [] : [removedAt(index)])),
+			...afterIds.flatMap((id, index) => (stored.has(id) ? [] : [addedAt(index)])),
+			...(moved
+				? [
+						{
+							kind: 'order' as const,
+							list: at,
+							edit: {
+								op: 'order' as const,
+								list: at,
+								kept: keptInProposedOrder.map((id) => stored.get(id)!)
+							}
+						}
+					]
+				: [])
+		];
+	}
+	const whole = (removed: number, added: number): readonly Found[] => [
+		{ kind: 'whole', list: at, removed, added, value: [...after] }
+	];
+	if (before.length * after.length > ALIGNMENT_LIMIT) return whole(0, 0);
+	// Without ids, items are told apart by what they hold: the equal ones line up, and what lies
+	// between two lined-up items was removed, added or, as many of each, changed in place.
+	const pairs = aligned(
+		before.map((item) => JSON.stringify(item)),
+		after.map((item) => JSON.stringify(item))
+	);
+	const found: Found[] = [];
+	let removedCount = 0;
+	let addedCount = 0;
+	let ambiguous = false;
+	let previous: readonly [number, number] = [-1, -1];
+	for (const pair of [...pairs, [before.length, after.length] as const]) {
+		const gone = range(previous[0] + 1, pair[0]);
+		const come = range(previous[1] + 1, pair[1]);
+		removedCount += gone.length;
+		addedCount += come.length;
+		if (gone.length === come.length)
+			gone.forEach((index, offset) =>
+				found.push(
+					...differences(
+						before[index],
+						after[come[offset]!],
+						`${at}/${come[offset]}`,
+						`${storedAt}/${index}`
+					)
+				)
+			);
+		else if (come.length === 0) found.push(...gone.map(removedAt));
+		else if (gone.length === 0) found.push(...come.map(addedAt));
+		else ambiguous = true;
+		previous = pair;
+	}
+	return ambiguous ? whole(removedCount, addedCount) : found;
+};
+
+/**
+ * Every difference between two pieces of data. Proposed-side pointers name what is changed or
+ * added and stored-side pointers what is removed, so each is named from the side it exists on.
+ */
+const differences = (
+	before: JsonValue | undefined,
+	after: JsonValue | undefined,
+	at: string,
+	storedAt: string
+): readonly Found[] => {
+	if (sameJson(before, after) || before === undefined || after === undefined) return [];
+	if (Array.isArray(before) && Array.isArray(after))
+		return listDifferences(before, after, at, storedAt);
+	const beforeFields = fieldsOf(before);
+	const afterFields = fieldsOf(after);
+	if (beforeFields && afterFields)
+		return [...new Set([...Object.keys(beforeFields), ...Object.keys(afterFields)])].flatMap(
+			(key): readonly Found[] => {
+				const next = `${at}/${escapeToken(key)}`;
+				const was = `${storedAt}/${escapeToken(key)}`;
+				const value = afterFields[key];
+				const old = beforeFields[key];
+				if (old === undefined)
+					return value === undefined
+						? []
+						: [{ kind: 'added', at: next, value, edit: { op: 'set', at: next, value } }];
+				if (value === undefined)
+					return [{ kind: 'removed', at: was, value: old, edit: { op: 'unset', at: next } }];
+				return differences(old, value, next, was);
+			}
+		);
+	return [{ kind: 'changed', at, from: before, to: after }];
+};
+
+const valueAt = (data: WidgetData, pointer: string): JsonValue | undefined =>
+	pointer
+		.split('/')
+		.slice(1)
+		.reduce<JsonValue | undefined>((value, token) => {
+			const key = token.replaceAll('~1', '/').replaceAll('~0', '~');
+			if (Array.isArray(value)) return value[Number(key)];
+			return fieldsOf(value)?.[key];
+		}, data);
+
+/**
+ * What names a value at `pointer` in `data`: the control bound to it, else the row and column
+ * (or the repeated control) that shows it, else the pointer itself, so nothing is left unnamed.
+ * `data` is the side the pointer addresses, so a row is named by what it says on that side.
+ */
+const bindingOf = (labels: DataLabels, pointer: string, data: WidgetData): Binding => {
+	const scalar = labels.scalar(pointer);
+	if (scalar) return scalar;
+	const match = labels.list(pointer);
+	if (!match) return { label: pointer };
+	if (match.kind === 'row') return { label: match.list.noun };
+	return match.list.field(match.field, fieldsOf(valueAt(data, match.row)), match.index);
+};
+
+/** How a person would name a prop: `label` → "label", `addLabel` → "add label". */
+const propWords = (prop: string): string =>
+	prop.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+
+/** The words an element shows as its own name, for saying which one was added or removed. */
+const NAME_PROPS: readonly string[] = ['title', 'label', 'text'];
+
+const UNTITLED = 'Untitled';
+
+const elementName = (element: WidgetElement): string => {
+	const own = NAME_PROPS.map((prop) => literal(element.props[prop])).find(
+		(text) => text !== undefined
+	);
+	if (own) return own;
+	for (const prop of ['columns', 'series']) {
+		const entries = element.props[prop];
+		if (Array.isArray(entries)) {
+			const labels = entries.flatMap((entry) => {
+				const label = literal(fieldsOf(entry)?.label);
+				return label ? [label] : [];
+			});
+			if (labels.length > 0) return labels.join(', ');
+		}
+	}
+	return UNTITLED;
+};
+
+/** A scalar prop's value as a person reads it; anything else is not stated as a value. */
+const scalarProp = (value: JsonValue | undefined): string | undefined =>
+	typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+		? String(value)
+		: undefined;
+
+const elementChanges = (
+	key: string,
+	before: WidgetElement,
+	after: WidgetElement,
+	added: ReadonlySet<string>,
+	removed: ReadonlySet<string>
+): readonly WidgetValueChange[] => {
+	const name = capitalized(nounOf(after.type).one);
+	if (before.type !== after.type)
+		return [
+			{
+				kind: 'changed',
+				label: `Part “${key}”`,
+				from: capitalized(nounOf(before.type).one),
+				to: name
+			}
+		];
+	const props = [...new Set([...Object.keys(before.props), ...Object.keys(after.props)])].flatMap(
+		(prop): WidgetValueChange[] => {
+			if (sameJson(before.props[prop], after.props[prop])) return [];
+			// A part is named by its own words, unless those words are what changed.
+			const own = elementName(before);
+			const label =
+				NAME_PROPS.includes(prop) || own === UNTITLED
+					? `${name} ${propWords(prop)}`
+					: `“${own}” ${propWords(prop)}`;
+			const from = scalarProp(before.props[prop]);
+			const to = scalarProp(after.props[prop]);
+			if (from !== undefined && to !== undefined) return [{ kind: 'changed', label, from, to }];
+			if (from === undefined && to !== undefined && before.props[prop] === undefined)
+				return [{ kind: 'added', label, value: to }];
+			if (to === undefined && from !== undefined && after.props[prop] === undefined)
+				return [{ kind: 'removed', label, value: from }];
+			return [{ kind: 'edited', label }];
+		}
+	);
+	const keptBefore = before.children.filter((child) => !removed.has(child));
+	const keptAfter = after.children.filter((child) => !added.has(child));
+	const reordered = !sameJson(keptBefore, keptAfter);
+	const rest = (['visible', 'repeat', 'on'] as const).some(
+		(field) => !sameJson(before[field], after[field])
+	);
+	return [
+		...props,
+		...(reordered
+			? [{ kind: 'edited' as const, label: `Order of the parts in the ${nounOf(after.type).one}` }]
+			: []),
+		...(rest
+			? [{ kind: 'edited' as const, label: `When and how the ${nounOf(after.type).one} shows` }]
+			: [])
+	];
+};
+
+const namedEntries = (
+	label: string,
+	before: Readonly<Record<string, string | { readonly kind: string }>> | undefined,
+	after: Readonly<Record<string, string | { readonly kind: string }>> | undefined
+): readonly WidgetValueChange[] =>
+	[...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].flatMap(
+		(name): WidgetValueChange[] => {
+			const from = before?.[name];
+			const to = after?.[name];
+			const text = (value: string | { readonly kind: string }) =>
+				typeof value === 'string' ? value : value.kind;
+			const named = `${label} “${name}”`;
+			if (from === undefined)
+				return to === undefined ? [] : [{ kind: 'added', label: named, value: text(to) }];
+			if (to === undefined) return [{ kind: 'removed', label: named, value: text(from) }];
+			return text(from) === text(to)
+				? []
+				: [{ kind: 'changed', label: named, from: text(from), to: text(to) }];
+		}
+	);
+
+/** The finding of the widget check, matched to the plain sentence that explains it. */
+const refusals: readonly {
+	readonly finds: (issues: readonly WidgetIssue[]) => string | undefined;
+}[] = [
+	{
+		finds: (issues) => {
+			const missing = [
+				...new Set(
+					issues.flatMap(
+						(issue) => /^(.+) is not in the widget catalog$/.exec(issue.message)?.slice(1, 2) ?? []
+					)
+				)
+			];
+			return missing.length > 0
+				? `The agent's widget uses ${listed(missing.map((name) => `“${name}”`))}, which widgets cannot show yet`
+				: undefined;
+		}
+	},
+	{
+		finds: (issues) => {
+			const part = issues.find(
+				(issue) => /^\/(layout|data|patch)$/.test(issue.path) && issue.message.includes('JSON')
+			)?.path;
+			if (!part) return undefined;
+			return part === '/patch'
+				? "The agent's change is cut off or garbled"
+				: `The agent's widget ${part.slice(1)} is cut off or garbled`;
+		}
+	},
+	{
+		finds: (issues) =>
+			issues.some((issue) =>
+				/^Operation \d+: (Nothing at|Index .* is out of range)/.test(issue.message)
+			)
+				? "The agent's change points at a part of the widget that is not there"
+				: undefined
+	},
+	{
+		finds: (issues) => {
+			const leaf = issues
+				.map((issue) => /^(.+) cannot have children$/.exec(issue.message)?.[1])
+				.find((type) => type !== undefined);
+			return leaf
+				? `The agent's widget puts parts inside ${article(nounOf(leaf).one)} ${nounOf(leaf).one}, which cannot hold anything`
+				: undefined;
+		}
+	},
+	{
+		finds: (issues) =>
+			issues.some(
+				(issue) =>
+					/^\/layout\/elements\/[^/]+\/props/.test(issue.path) && SCHEMA_MESSAGE.test(issue.message)
+			)
+				? "The agent's widget sets up one of its parts in a way widgets do not support"
+				: undefined
+	},
+	{
+		finds: (issues) => {
+			const part = issues.find(
+				(issue) => /^\/(layout|data)(\/|$)/.test(issue.path) && SCHEMA_MESSAGE.test(issue.message)
+			)?.path;
+			return part
+				? `The agent's widget ${part.startsWith('/data') ? 'data' : 'layout'} is not in the shape widgets use`
+				: undefined;
+		}
+	}
+];
+
+/**
+ * The schema's own wording, as Zod writes it. These findings name a type, not a fault a person
+ * recognises, so they are put in plain words; the widget inspection's findings already are.
+ */
+const SCHEMA_MESSAGE = /^(Invalid|Too (small|big)|Unrecognized key)/;
+
+/**
+ * Describes a widget to the person deciding about it, in the words the widget shows rather than
+ * in pointers: what it contains, what a proposed change moves, and why the check refused one.
+ * Pure: every answer is worked out from the layout and data it is given (ADR 0041).
+ */
+export interface IWidgetDescriptionService {
+	/** What a layout places, such as "4 inputs, 2 figures, a chart and a table". */
+	summarizeContents(layout: WidgetLayout): string;
+	/**
+	 * Each value a data change moves, named by the control or column that shows it, with the
+	 * edits each row stands for. The rows never leave out a change: a list whose items cannot be
+	 * told apart is described as a whole.
+	 */
+	valueChanges(
+		layout: WidgetLayout,
+		before: WidgetData,
+		after: WidgetData
+	): readonly WidgetDataChange[];
+	/** What a layout change adds, removes or changes, part by part. */
+	layoutChanges(before: WidgetLayout, after: WidgetLayout): readonly WidgetValueChange[];
+	/** One sentence saying why the widget check refused a proposal. */
+	refusalReason(issues: readonly WidgetIssue[], action: WidgetProposalAction): string;
+}
+
+export class WidgetDescriptionService implements IWidgetDescriptionService {
+	summarizeContents(layout: WidgetLayout): string {
+		const counts = new Map<Noun, number>();
+		let text = false;
+		const visit = (key: string, seen: ReadonlySet<string>) => {
+			const element = layout.elements[key];
+			if (!element || seen.has(key)) return;
+			// A repeated block is one list however many items it shows, so its insides are not
+			// counted: "a list" is true for three items and for thirty.
+			const part = element.repeat ? LIST : PARTS[element.type];
+			if (part) counts.set(part, (counts.get(part) ?? 0) + 1);
+			if (TEXT_TYPES.has(element.type)) text = true;
+			if (element.repeat) return;
+			for (const child of element.children) visit(child, new Set([...seen, key]));
+		};
+		visit(layout.root, new Set());
+		if (counts.size === 0) return text ? 'Text only' : 'Nothing yet';
+		return capitalized(listed([...counts].map(([name, count]) => counted(name, count))));
+	}
+
+	valueChanges(
+		layout: WidgetLayout,
+		before: WidgetData,
+		after: WidgetData
+	): readonly WidgetDataChange[] {
+		const labels = dataLabels(layout);
+		const listName = (list: string) => labels.listNoun(list);
+		const position = (found: Found) =>
+			labels.order(found.kind === 'order' || found.kind === 'whole' ? found.list : found.at);
+		return differences(before, after, '', '')
+			.map((found, index) => ({ found, index, order: position(found) }))
+			.sort((left, right) => left.order - right.order || left.index - right.index)
+			.map(({ found }): WidgetDataChange => {
+				switch (found.kind) {
+					case 'changed': {
+						const binding = bindingOf(labels, found.at, after);
+						return {
+							kind: 'changed',
+							label: binding.label,
+							from: formatted(found.from, binding.control),
+							to: formatted(found.to, binding.control),
+							edits: [{ op: 'set', at: found.at, value: found.to }]
+						};
+					}
+					case 'added': {
+						const binding = bindingOf(labels, found.at, after);
+						return {
+							kind: 'added',
+							label: binding.label,
+							value: formatted(found.value, binding.control),
+							edits: [found.edit]
+						};
+					}
+					case 'removed': {
+						const binding = bindingOf(labels, found.at, before);
+						return {
+							kind: 'removed',
+							label: binding.label,
+							value: formatted(found.value, binding.control),
+							edits: [found.edit]
+						};
+					}
+					case 'order': {
+						const noun = listName(found.list);
+						return {
+							kind: 'edited',
+							label: noun ? `Order of the ${noun.toLowerCase()}s` : `Order of ${found.list}`,
+							edits: [found.edit]
+						};
+					}
+					case 'whole': {
+						const noun = listName(found.list);
+						const parts = [
+							...(found.removed > 0 ? [`${found.removed} removed`] : []),
+							...(found.added > 0 ? [`${found.added} added`] : [])
+						];
+						return {
+							kind: 'described',
+							label: noun ? `${noun}s` : found.list,
+							says: parts.length > 0 ? parts.join(', ') : 'changed throughout',
+							edits: [{ op: 'whole', at: found.list, value: found.value }]
+						};
+					}
+				}
+			});
+	}
+
+	layoutChanges(before: WidgetLayout, after: WidgetLayout): readonly WidgetValueChange[] {
+		const removed = new Set(
+			Object.keys(before.elements).filter((key) => !Object.hasOwn(after.elements, key))
+		);
+		const added = new Set(
+			Object.keys(after.elements).filter((key) => !Object.hasOwn(before.elements, key))
+		);
+		const changed = placed(after).flatMap(([key, element]) => {
+			const previous = before.elements[key];
+			return previous ? elementChanges(key, previous, element, added, removed) : [];
+		});
+		const describe = (kind: 'added' | 'removed', element: WidgetElement): WidgetValueChange => ({
+			kind,
+			label: capitalized(nounOf(element.type).one),
+			value: elementName(element)
+		});
+		return [
+			...(before.root === after.root
+				? []
+				: [{ kind: 'edited' as const, label: 'The part the widget starts from' }]),
+			...changed,
+			...[...removed].map((key) => describe('removed', before.elements[key]!)),
+			...[...added].map((key) => describe('added', after.elements[key]!)),
+			...namedEntries('Formula', before.derived, after.derived),
+			...namedEntries('Source', before.sources, after.sources)
+		];
+	}
+
+	refusalReason(issues: readonly WidgetIssue[], action: WidgetProposalAction): string {
+		const ending =
+			action === 'create'
+				? 'so it cannot be added as written.'
+				: 'so it cannot be made as written.';
+		const found = refusals.map((rule) => rule.finds(issues)).find((reason) => reason !== undefined);
+		if (found) return `${found}, ${ending}`;
+		// The widget inspection words each finding for a reader already (a read that finds
+		// nothing, a choice on none of its options), so its sentence is the reason as it stands.
+		const stated = issues[0]?.message;
+		if (stated) return stated;
+		return action === 'create'
+			? `The widget check found a problem in the agent's widget, ${ending}`
+			: `The widget check found a problem in the agent's change, ${ending}`;
+	}
+}

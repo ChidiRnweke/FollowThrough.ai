@@ -1,0 +1,411 @@
+import { describe, expect, it } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import '../../../../routes/layout.css';
+import { widgetTemplates } from '$lib/models/widgets';
+import type { NoteId } from '$lib/models/notes';
+import type { ProjectId } from '$lib/models/projects';
+import type { AgentPayloadObject } from '$lib/models/agent/payload';
+import type { ChatToolActivity } from '$lib/stores/agent/chat-tools';
+import {
+	noteBuilder,
+	projectBuilder,
+	shellContextBuilder
+} from '$lib/testing/workspace/fixtures/domain-builders';
+import { testWidgetId, widgetBuilder } from '$lib/testing/widgets/fixtures/widgets';
+import ToolApprovalCard from './tool-approval-card.svelte';
+import ToolApprovalGroup from './tool-approval-group.svelte';
+import WidgetApproval from './widget-approval.svelte';
+import { approvalPreview, type WidgetApprovalChange } from './tool-approval-preview';
+
+const PROJECT_ID = 'e0d3f07c-460b-40c3-9b8c-a8dc00ddc565' as ProjectId;
+const NOTE_ID = '9e8e1812-0a7c-474d-96e4-65c5b60b3f75' as NoteId;
+
+const shell = shellContextBuilder({
+	projects: [projectBuilder({ id: PROJECT_ID, name: 'Household finances' })],
+	noteTree: [noteBuilder({ id: NOTE_ID, title: 'Planning note', projectId: PROJECT_ID })]
+});
+
+const pending = (
+	args: AgentPayloadObject,
+	callId = '00000000-0000-4000-8000-0000000000aa'
+): ChatToolActivity => ({
+	callId,
+	source: 'catalog',
+	name: 'create_widget',
+	arguments: args,
+	status: 'approval_required'
+});
+
+const savingsProposal = pending({
+	title: 'Savings simulator',
+	projectId: PROJECT_ID,
+	noteId: NOTE_ID,
+	layout: JSON.stringify(widgetTemplates.savings.layout),
+	data: JSON.stringify(widgetTemplates.savings.data)
+});
+
+const timelineProposal = pending({
+	title: 'Critical-path simulator',
+	projectId: PROJECT_ID,
+	layout: JSON.stringify({
+		root: 'a',
+		elements: { a: { type: 'Timeline', props: {}, children: [] } }
+	}),
+	data: '{}'
+});
+
+/** A recording of the messages a reader sent back with "Reject and ask again". */
+const askedAgain = () => {
+	const messages: string[] = [];
+	return { messages, onaskagain: (message: string) => void messages.push(message) };
+};
+
+const renderCard = (tool: ChatToolActivity, onaskagain = (_: string) => {}) =>
+	render(ToolApprovalCard, { tool, shell, onapprove: () => {}, onreject: () => {}, onaskagain });
+
+const top = (element: Element) => element.getBoundingClientRect().top;
+
+describe('A widget proposal in the chat', () => {
+	it('keeps Approve and Reject beside the name, with the widget behind a disclosure', async () => {
+		const screen = await renderCard(savingsProposal);
+		const statement = screen.getByText('Create widget', { exact: true }).element();
+		const approve = screen.getByRole('button', { name: 'Approve', exact: true }).element();
+		const gap = top(approve) - top(statement);
+		const widgetBefore = screen.container.querySelector('[data-slot="widget-view"]');
+		await screen.getByRole('button', { name: 'Preview' }).click();
+		await expect.element(screen.getByText('Starting amount')).toBeVisible();
+		expect({ gap: gap < 120, widgetBefore }).toEqual({ gap: true, widgetBefore: null });
+	});
+
+	it('says what the widget holds and where it goes', async () => {
+		const screen = await renderCard(savingsProposal);
+		await expect.element(screen.getByText('Create widget', { exact: true })).toBeVisible();
+		await expect
+			.element(screen.getByText('4 inputs, 2 figures, a chart and a table', { exact: true }))
+			.toBeVisible();
+		await expect
+			.element(screen.getByText('Goes into Planning note · Household finances', { exact: true }))
+			.toBeVisible();
+	});
+
+	it('names the project of a widget that is not meant for a note', async () => {
+		const screen = await renderCard(
+			pending({
+				title: 'Savings simulator',
+				projectId: PROJECT_ID,
+				layout: JSON.stringify(widgetTemplates.savings.layout),
+				data: JSON.stringify(widgetTemplates.savings.data)
+			})
+		);
+		await expect
+			.element(screen.getByText('Saved in Household finances · Not in a note yet', { exact: true }))
+			.toBeVisible();
+	});
+});
+
+describe('A widget proposal the check accepts but notices something about', () => {
+	it('says what would show wrong without opening the preview', async () => {
+		const screen = await renderCard(
+			pending({
+				title: 'Reading list',
+				projectId: PROJECT_ID,
+				layout: JSON.stringify({
+					root: 'card',
+					elements: {
+						card: { type: 'Card', props: {}, children: ['heading', 'note'] },
+						heading: { type: 'Heading', props: { text: { $state: '/title' } }, children: [] },
+						note: { type: 'Text', props: { text: 'Three books a month.' }, children: [] }
+					}
+				}),
+				data: JSON.stringify({ title: '' })
+			})
+		);
+		await expect.element(screen.getByText('heading shows no text.', { exact: true })).toBeVisible();
+		await expect
+			.element(screen.getByRole('button', { name: 'Approve', exact: true }))
+			.toBeEnabled();
+	});
+});
+
+describe('A refused widget proposal', () => {
+	it('offers no Approve and gives the reason in plain words', async () => {
+		const screen = await renderCard(timelineProposal);
+		await expect
+			.element(
+				screen.getByText(
+					"The agent's widget uses “Timeline”, which widgets cannot show yet, so it cannot be added as written.",
+					{ exact: true }
+				)
+			)
+			.toBeVisible();
+		await expect.element(screen.getByText('Not created', { exact: true })).toBeVisible();
+		await expect
+			.element(screen.getByRole('button', { name: 'Approve', exact: true }))
+			.not.toBeInTheDocument();
+	});
+
+	it("keeps the check's own words behind a disclosure", async () => {
+		const screen = await renderCard(timelineProposal);
+		const raw = '/layout/elements/a/type: Timeline is not in the widget catalog';
+		await expect.element(screen.getByText(raw)).not.toBeInTheDocument();
+		await screen.getByRole('button', { name: 'What the check found' }).click();
+		await expect.element(screen.getByText(raw)).toBeVisible();
+	});
+
+	it("rejects and asks again with the check's findings for the agent", async () => {
+		const recorder = askedAgain();
+		const screen = await renderCard(timelineProposal, recorder.onaskagain);
+		await screen.getByRole('button', { name: 'Reject and ask again' }).click();
+		expect(recorder.messages).toEqual([
+			[
+				'The widget check refused this widget before the user could approve it. What the check found:',
+				'/layout/elements/a/type: Timeline is not in the widget catalog',
+				'Fix these problems and propose the widget again.'
+			].join('\n')
+		]);
+	});
+
+	it('keeps a quiet way to approve a create anyway, since this tab may be wrong about the catalog', async () => {
+		const approvals: string[] = [];
+		const screen = await render(ToolApprovalCard, {
+			tool: timelineProposal,
+			shell,
+			onapprove: () => void approvals.push('approved'),
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+		await screen.getByRole('button', { name: 'What the check found' }).click();
+		await screen.getByRole('button', { name: 'Approve anyway' }).click();
+		expect(approvals).toEqual(['approved']);
+	});
+});
+
+/**
+ * The server decides; the browser only predicts. One proposal the browser refuses must not
+ * hold back the other changes of its bundle, and the agent must learn which call it was.
+ */
+describe('A bundle that holds a refused widget proposal', () => {
+	const todos: ChatToolActivity = {
+		callId: 'todos-call',
+		source: 'catalog',
+		name: 'create_todos',
+		arguments: { projectId: PROJECT_ID, todos: [{ title: 'Pay rent' }] },
+		status: 'approval_required'
+	};
+	const bundle = (onaskagain: (message: string) => void) =>
+		render(ToolApprovalGroup, {
+			tools: [todos, { ...timelineProposal, callId: 'widget-call' }],
+			shell,
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain
+		});
+
+	it('still lets the person approve the rest of the bundle', async () => {
+		const screen = await bundle(() => {});
+		await expect.element(screen.getByText('Not created', { exact: true })).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: 'Approve all (2)' })).toBeEnabled();
+	});
+
+	it('rejects all and asks again, naming the call the check refused', async () => {
+		const recorder = askedAgain();
+		const screen = await bundle(recorder.onaskagain);
+		await screen.getByRole('button', { name: 'Reject all and ask again' }).click();
+		expect(recorder.messages).toEqual([
+			[
+				'The user rejected all 2 calls in this group so that you can propose them again.',
+				'The widget check refused call widget-call (create_widget “Critical-path simulator”) before the user could approve it. What the check found:',
+				'/layout/elements/a/type: Timeline is not in the widget catalog',
+				'Fix these problems and propose the widget again.',
+				'The other calls were rejected only because they came in the same group.'
+			].join('\n')
+		]);
+	});
+});
+
+describe('A widget data edit', () => {
+	const savings = widgetBuilder({
+		id: testWidgetId(),
+		title: 'Savings simulator',
+		layout: widgetTemplates.savings.layout,
+		data: widgetTemplates.savings.data
+	});
+	const preview = approvalPreview(
+		'edit_widget_data',
+		{
+			widgetId: savings.id,
+			expectedDataRevision: 1,
+			patch: JSON.stringify([
+				{ op: 'replace', path: '/monthly', value: 400 },
+				{ op: 'replace', path: '/years', value: 15 }
+			])
+		},
+		{ kind: 'widget', widget: savings }
+	);
+	const change = (): Exclude<WidgetApprovalChange, { kind: 'unavailable' }> => {
+		if (preview.kind !== 'widget' || preview.change.kind !== 'edited')
+			throw new Error('The savings edit must apply');
+		return preview.change;
+	};
+	const renderEdit = () =>
+		render(WidgetApproval, {
+			change: change(),
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+
+	it('lists each changed value by its label, old and new, instead of two whole widgets', async () => {
+		const screen = await renderEdit();
+		const rows = [...screen.container.querySelectorAll('li')].map((row) =>
+			row.textContent?.replace(/\s+/g, ' ').trim()
+		);
+		expect({
+			rows,
+			widgets: screen.container.querySelectorAll('[data-slot="widget-view"]').length
+		}).toEqual({
+			rows: ['Monthly deposit 250 → becomes 400', 'Years 20 → becomes 15'],
+			widgets: 0
+		});
+	});
+
+	it('shows the proposed widget, worked out from the new values, and the current one on request', async () => {
+		const screen = await renderEdit();
+		await screen.getByRole('button', { name: 'Before and after' }).click();
+		await expect
+			.element(screen.getByRole('spinbutton', { name: 'Monthly deposit' }))
+			.toHaveValue(400);
+		await screen.getByRole('radio', { name: 'Before' }).click();
+		await expect
+			.element(screen.getByRole('spinbutton', { name: 'Monthly deposit' }))
+			.toHaveValue(250);
+	});
+
+	it('shows at most five changed values in the block and counts the rest, all of them one click away', async () => {
+		const many = widgetBuilder({
+			title: 'Budget',
+			layout: {
+				root: 'card',
+				elements: {
+					card: {
+						type: 'Card',
+						props: {},
+						children: Array.from({ length: 9 }, (_, index) => `field${index}`)
+					},
+					...Object.fromEntries(
+						Array.from({ length: 9 }, (_, index) => [
+							`field${index}`,
+							{
+								type: 'NumberInput',
+								props: { label: `Line ${index + 1}`, value: { $bindState: `/line${index}` } },
+								children: []
+							}
+						])
+					)
+				}
+			},
+			data: Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`line${index}`, 1]))
+		});
+		const bulk = approvalPreview(
+			'edit_widget_data',
+			{
+				widgetId: many.id,
+				expectedDataRevision: 1,
+				patch: JSON.stringify(
+					Array.from({ length: 9 }, (_, index) => ({
+						op: 'replace',
+						path: `/line${index}`,
+						value: 2
+					}))
+				)
+			},
+			{ kind: 'widget', widget: many }
+		);
+		if (bulk.kind !== 'widget' || bulk.change.kind !== 'edited') throw new Error('Must apply');
+		const screen = await render(WidgetApproval, {
+			change: bulk.change,
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+		const shown = () =>
+			[...screen.container.querySelectorAll('[aria-label="What changes"] li')].length;
+		const compact = shown();
+		await expect.element(screen.getByText('and 4 more values', { exact: true })).toBeVisible();
+		await screen.getByRole('button', { name: 'Before and after' }).click();
+		await expect.poll(() => shown()).toBe(5 + 9);
+		expect(compact).toBe(5);
+	});
+
+	it('keeps Approve, and says so, when this device holds an older copy than the agent read', async () => {
+		const behind = approvalPreview(
+			'edit_widget_data',
+			{
+				widgetId: savings.id,
+				expectedDataRevision: 2,
+				patch: JSON.stringify([{ op: 'replace', path: '/monthly', value: 400 }])
+			},
+			{ kind: 'widget', widget: savings }
+		);
+		if (behind.kind !== 'widget') throw new Error('A widget edit');
+		const screen = await render(WidgetApproval, {
+			change: behind.change,
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+		await expect
+			.element(
+				screen.getByText(
+					'This device has an older copy of this widget, so the change cannot be checked here.',
+					{ exact: true }
+				)
+			)
+			.toBeVisible();
+		await expect
+			.element(screen.getByRole('button', { name: 'Approve', exact: true }))
+			.toBeEnabled();
+	});
+
+	it('offers no way to approve an edit this device knows is stale', async () => {
+		const stale = approvalPreview(
+			'edit_widget_data',
+			{
+				widgetId: savings.id,
+				expectedDataRevision: 1,
+				patch: JSON.stringify([{ op: 'replace', path: '/monthly', value: 400 }])
+			},
+			{ kind: 'widget', widget: { ...savings, dataRevision: 3 } }
+		);
+		if (stale.kind !== 'widget') throw new Error('A widget edit');
+		const screen = await render(WidgetApproval, {
+			change: stale.change,
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+		await screen.getByRole('button', { name: 'What the check found' }).click();
+		await expect
+			.element(screen.getByRole('button', { name: 'Approve anyway' }))
+			.not.toBeInTheDocument();
+	});
+
+	it('keeps Approve and Reject when the change cannot be drawn', async () => {
+		const broken = { ...change() };
+		Object.defineProperty(broken, 'noticed', {
+			get: () => {
+				throw new Error('The preview failed');
+			}
+		});
+		const screen = await render(WidgetApproval, {
+			change: broken,
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+		await expect.element(screen.getByRole('button', { name: 'Reject', exact: true })).toBeVisible();
+		await expect
+			.element(screen.getByRole('button', { name: 'Approve', exact: true }))
+			.toBeVisible();
+	});
+});

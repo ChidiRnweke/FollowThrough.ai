@@ -49,12 +49,14 @@
 		showJumpToLatest,
 		onswitchconversation,
 		starters,
+		changing,
 		onstarter,
 		oneditkeydown,
 		onresubmit,
 		oncanceledit,
 		onapprove,
 		onrejectapproval,
+		onaskagainapproval,
 		onretry,
 		oncopy,
 		onstartediting,
@@ -88,6 +90,11 @@
 		onswitchconversation: (id: Conversation['id']) => void;
 		/** The invocation point's own questions, shown in place of the surface starters. */
 		starters?: readonly string[];
+		/**
+		 * The title of the widget the chat was opened to change. The empty thread then offers
+		 * nothing else to do: the starters and the workspace counts are about other work.
+		 */
+		changing?: string;
 		onstarter: (text: string) => void;
 		oneditkeydown: (event: KeyboardEvent, entry: ChatEntry) => void;
 		onresubmit: (entry: ChatEntry, text: string) => void;
@@ -99,6 +106,12 @@
 		onrejectapproval: (
 			entry: ChatEntry,
 			tools: Extract<ReturnType<typeof groupChatParts>[number], { kind: 'approvals' }>['tools']
+		) => void;
+		/** Rejects with a message that tells the agent what to fix before it proposes again. */
+		onaskagainapproval: (
+			entry: ChatEntry,
+			tools: Extract<ReturnType<typeof groupChatParts>[number], { kind: 'approvals' }>['tools'],
+			message: string
 		) => void;
 		onretry: (entry: ChatEntry) => void;
 		/** Resolves once the text is on the clipboard, so the button confirms only a real copy. */
@@ -213,14 +226,16 @@
 					<div
 						class="animate-in fade-in-0 slide-in-from-bottom-1 duration-200 ease-(--ease-standard) flex flex-col gap-group"
 					>
-						<AgentContextBar {shell} {activeProjectId} {activeNoteId} />
-						<ChatStarters
-							hasNote={activeNoteId !== undefined}
-							hasProject={activeProjectId !== undefined}
-							prompts={starters}
-							onpick={onstarter}
-						/>
-						{#if showHistory && sessions.length > 0}
+						{#if !changing}
+							<AgentContextBar {shell} {activeProjectId} {activeNoteId} />
+							<ChatStarters
+								hasNote={activeNoteId !== undefined}
+								hasProject={activeProjectId !== undefined}
+								prompts={starters}
+								onpick={onstarter}
+							/>
+						{/if}
+						{#if !changing && showHistory && sessions.length > 0}
 							<div class="pt-8">
 								<ChatHistoryList
 									{sessions}
@@ -313,6 +328,7 @@
 											busy={deciding || executionDisabled}
 											onapprove={() => onapprove(entry, group.tools)}
 											onreject={() => onrejectapproval(entry, group.tools)}
+											onaskagain={(message) => onaskagainapproval(entry, group.tools, message)}
 										/>
 									{:else if group.kind === 'activity'}
 										<!-- The summary is the turn's, folded over every call it made, so it

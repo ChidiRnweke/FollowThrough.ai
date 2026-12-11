@@ -53,6 +53,7 @@
 	import type { ComposerSelection, MentionHistory } from '$lib/models/chat';
 	import { readMentionInput } from '$lib/client/agent/mention-input';
 	import { MENTION_PATTERN } from '$lib/models/chat';
+	import { widgetInFocus } from './widget-focus';
 
 	const { chipKeyOf, contextResourceRefOf } = agentContext;
 
@@ -379,6 +380,9 @@
 		return note ? { kind: 'note', id: note.id, name: note.title } : undefined;
 	}
 
+	/** The widget the chat is changing, when it was opened on one. */
+	const changing = $derived(widgetInFocus(openResource));
+
 	function openResourceChip(): ResourceChip | undefined {
 		if (!openResource) return undefined;
 		if (openResource.kind === 'widget') {
@@ -426,6 +430,20 @@
 
 	const mentionQuery = $derived(agentContext.query(prompt));
 	let highlighted = $state(0);
+
+	/**
+	 * The project a mention candidate lives in, so two widgets or notes with one name can be told
+	 * apart in the @ menu. A candidate with no project (a connection, say) shows its kind instead.
+	 */
+	function mentionPlace(candidate: ResourceChip): string | undefined {
+		const projectId =
+			candidate.kind === 'widget'
+				? workspaceViews.widget(candidate.id)?.projectId
+				: candidate.kind === 'note' || candidate.kind === 'skill' || candidate.kind === 'folder'
+					? shell?.noteTree.find((entry) => entry.id === candidate.id)?.projectId
+					: undefined;
+		return shell?.projects.find((project) => project.id === projectId)?.name;
+	}
 
 	const mentionCandidates = $derived(
 		mentionQuery === undefined || !shell
@@ -810,6 +828,7 @@
 	<div class="mx-auto flex w-full min-h-0 max-w-3xl flex-1 flex-col">
 		<ChatThread
 			{shell}
+			changing={changing?.title}
 			promptOrigin={scheduledOrigin}
 			preferences={agentPreferences}
 			{sessions}
@@ -835,6 +854,8 @@
 			oncanceledit={cancelEditing}
 			onapprove={(entry, tools) => void chat.decideAll(entry, tools, 'approve')}
 			onrejectapproval={(entry, tools) => void chat.decideAll(entry, tools, 'reject')}
+			onaskagainapproval={(entry, tools, message) =>
+				void chat.rejectWithReason(entry, tools, message)}
 			onretry={(entry) => void requestRetry(entry)}
 			oncopy={copyMessage}
 			onstartediting={startEditing}
@@ -864,10 +885,12 @@
 			<ChatComposer
 				bind:prompt
 				bind:textareaRef
+				placeholder={changing ? 'Ask for a change…' : 'Ask the agent… (@ to add context)'}
 				{autoChip}
 				liveSelection={liveSelectionChip}
 				chips={visibleChips}
 				{mentionCandidates}
+				{mentionPlace}
 				{highlighted}
 				{selectedImages}
 				agentAvailable={agentAvailable && chat.canExecute}

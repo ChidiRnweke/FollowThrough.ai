@@ -41,10 +41,12 @@
 	let {
 		prompt = $bindable(''),
 		textareaRef = $bindable<HTMLTextAreaElement | null>(null),
+		placeholder,
 		autoChip,
 		liveSelection,
 		chips,
 		mentionCandidates,
+		mentionPlace,
 		highlighted,
 		selectedImages,
 		agentAvailable,
@@ -74,11 +76,15 @@
 	}: {
 		prompt?: string;
 		textareaRef?: HTMLTextAreaElement | null;
+		/** What to ask for, said where the reader types: a general request, or a change. */
+		placeholder: string;
 		autoChip?: ContextChip;
 		/** The passage highlighted right now: attached, but still following the caret. */
 		liveSelection?: SelectionChip;
 		chips: readonly ContextChip[];
 		mentionCandidates: readonly ResourceChip[];
+		/** The project a candidate lives in, shown beside it so same-named items differ. */
+		mentionPlace: (candidate: ResourceChip) => string | undefined;
 		highlighted: number;
 		selectedImages: readonly ConversationImageInput[];
 		agentAvailable: boolean;
@@ -260,8 +266,10 @@
 					>
 						{@const kind = resourceKinds[candidate.kind]}
 						<kind.icon class="size-3.5 shrink-0 text-muted-foreground" />
-						<span class="truncate">{candidate.name}</span>
-						<span class="ml-auto text-xs text-muted-foreground">{kind.label}</span>
+						<span class="min-w-0 truncate">{candidate.name}</span>
+						<span class="ml-auto shrink-0 text-label text-muted-foreground"
+							>{mentionPlace(candidate) ?? kind.label}</span
+						>
 					</Button>
 				{/each}
 			</div>
@@ -319,9 +327,7 @@
 				id="chat-composer"
 				bind:value={prompt}
 				bind:ref={textareaRef}
-				placeholder={connection === 'offline'
-					? 'Reconnect to send'
-					: 'Ask the agent… (@ to add context)'}
+				placeholder={connection === 'offline' ? 'Reconnect to send' : placeholder}
 				rows={2}
 				class="max-h-56 min-h-16 px-3 overflow-y-auto"
 				{onkeydown}

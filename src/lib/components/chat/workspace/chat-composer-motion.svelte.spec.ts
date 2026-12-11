@@ -27,8 +27,10 @@ const flash: AgentModel = {
 };
 
 const base = {
+	placeholder: 'Ask the agent… (@ to add context)',
 	chips: [],
 	mentionCandidates: [],
+	mentionPlace: () => undefined,
 	highlighted: 0,
 	selectedImages: [],
 	agentAvailable: true,

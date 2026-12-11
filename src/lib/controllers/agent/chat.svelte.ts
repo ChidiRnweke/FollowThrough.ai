@@ -765,11 +765,33 @@ export class Chat implements ChatSession {
 	 * resume the run between each, so the second decision would arrive at a run that is no
 	 * longer awaiting approval and be rejected.
 	 */
-	async decideAll(
+	decideAll(
 		reply: ChatEntry,
 		tools: readonly ChatToolActivity[],
 		decision: 'approve' | 'reject'
 	): Promise<void> {
+		return this.submitDecision(reply, tools, { decision });
+	}
+
+	/**
+	 * Rejects every parked call with a message the agent reads in place of the result, such as the
+	 * findings of a check that refused the proposal, so it can propose again.
+	 */
+	rejectWithReason(
+		reply: ChatEntry,
+		tools: readonly ChatToolActivity[],
+		message: string
+	): Promise<void> {
+		return this.submitDecision(reply, tools, { decision: 'reject', message });
+	}
+
+	private async submitDecision(
+		reply: ChatEntry,
+		tools: readonly ChatToolActivity[],
+		answer:
+			{ readonly decision: 'approve' } | { readonly decision: 'reject'; readonly message?: string }
+	): Promise<void> {
+		const decision = answer.decision;
 		if (!this.canExecute || this.deciding) return;
 		// Only a parked call can be decided, and only a parked call carries a
 		// catalog name the decision can be replayed under.
@@ -790,7 +812,7 @@ export class Chat implements ChatSession {
 			const snapshot = await this.transport.decideMany({
 				runId: runId as AgentRunId,
 				callIds,
-				decision
+				...answer
 			});
 			if (generation !== this.generation) return;
 			// Replaced, not edited: an approved call is `running` and a refused one is

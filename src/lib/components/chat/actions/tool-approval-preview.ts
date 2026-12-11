@@ -13,13 +13,19 @@ import {
 	widgetLayoutSchema,
 	type Widget,
 	type WidgetEdit,
-	type WidgetId
+	type WidgetId,
+	type WidgetIssue,
+	type WidgetPart,
+	type WidgetProposalAction,
+	type WidgetValueChange
 } from '$lib/models/widgets';
 import type { UserId } from '$lib/models/identity';
 import type { ProjectId } from '$lib/models/projects';
 import type { DateTime } from '$lib/models/workspace';
 import { createWidgetEditingController } from '$lib/factories/widgets/editing';
+import { createWidgetPresentationController } from '$lib/factories/widgets/presentation';
 const widgetEditing = createWidgetEditingController();
+const widgetPresentation = createWidgetPresentationController();
 import { readJsonText } from '$lib/client/widgets/json-text';
 
 /**
@@ -67,15 +73,55 @@ export type ApprovalBaseline =
  * "there was nothing to remove from".
  */
 /**
- * What a widget approval shows: the widget as the shared rule would leave it, beside what it is
- * now for an edit. A proposal the rule would refuse says why, so approving it is not a surprise.
+ * What a widget approval shows: the widget as the shared rule would leave it, and for an edit what
+ * it is now. A proposal the rule would refuse says why in plain words and cannot be approved; the
+ * check's own words stay with it, for the reader who opens them and for the agent asked again.
  */
 export type WidgetApprovalChange =
-	| { readonly kind: 'created'; readonly after: Widget }
-	| { readonly kind: 'edited'; readonly before: Widget; readonly after: Widget }
-	| { readonly kind: 'refused'; readonly problems: readonly string[] }
-	/** The edited widget is not on this device yet, so there is nothing to compare. */
-	| { readonly kind: 'unavailable' };
+	| {
+			readonly kind: 'created';
+			readonly after: Widget;
+			/** What the widget holds, worked out from its layout: "4 inputs, a chart and a table". */
+			readonly contents: string;
+			/** What the check notices that does not refuse it, such as a heading that shows nothing. */
+			readonly noticed: readonly string[];
+	  }
+	| {
+			readonly kind: 'edited';
+			readonly part: WidgetPart;
+			readonly before: Widget;
+			readonly after: Widget;
+			/** Each value or part that moves, in the words the widget shows. */
+			readonly changes: readonly WidgetValueChange[];
+			/** What the check notices after the edit that it did not before, and that does not refuse it. */
+			readonly noticed: readonly string[];
+	  }
+	| {
+			readonly kind: 'refused';
+			readonly action: WidgetProposalAction;
+			/** The proposed widget's title, or the edited widget's. */
+			readonly title: string;
+			/** One sentence a person can read. */
+			readonly reason: string;
+			/** The check's own words, one finding per line. */
+			readonly problems: readonly string[];
+			/**
+			 * `certain` when the server is bound to refuse too: this device's copy is newer than the
+			 * one the agent read, and the replica is never ahead of the server. `predicted` when this
+			 * tab's check could be wrong (an older tab, an older catalog), so the person may still
+			 * send the approval and let the server decide.
+			 */
+			readonly certainty: 'certain' | 'predicted';
+	  }
+	/**
+	 * This device's copy of the edited widget is older than the one the agent read, so this
+	 * device cannot check the change. The server can; the approval stays offered.
+	 */
+	| { readonly kind: 'unchecked'; readonly part: WidgetPart; readonly title: string }
+	/** The edited widget is not on this device, so there is nothing to check against. */
+	| { readonly kind: 'unavailable'; readonly part: WidgetPart };
+
+export type WidgetRefusal = Extract<WidgetApprovalChange, { kind: 'refused' }>;
 
 export type ApprovalPreview =
 	| { readonly kind: 'note'; readonly change: NoteChange }
@@ -169,8 +215,21 @@ const DIAGRAM_TOOLS = new Set(['create_diagram', 'edit_diagram']);
 /** Tools whose arguments describe a widget the shared rule can apply here. */
 const WIDGET_TOOLS = new Set(['create_widget', 'edit_widget_data', 'edit_widget_layout']);
 
-const problemsOf = (issues: readonly { path: string; message: string }[]) =>
+const problemsOf = (issues: readonly WidgetIssue[]) =>
 	issues.map((issue) => `${issue.path}: ${issue.message}`);
+
+const refused = (
+	action: WidgetProposalAction,
+	title: string,
+	issues: readonly WidgetIssue[]
+): WidgetApprovalChange => ({
+	kind: 'refused',
+	action,
+	title,
+	reason: widgetPresentation.refusalReason(issues, action),
+	problems: problemsOf(issues),
+	certainty: 'predicted'
+});
 
 const text = (value: AgentPayloadObject[string]): string =>
 	typeof value === 'string' ? value : '';
@@ -182,18 +241,16 @@ const widgetChange = (
 ): WidgetApprovalChange => {
 	const now = new Date().toISOString() as DateTime;
 	if (name === 'create_widget') {
+		const title = text(args.title) || 'Widget';
 		const layout = readJsonText(text(args.layout), widgetLayoutSchema, 'layout');
 		const data = readJsonText(text(args.data), widgetDataSchema, 'data');
 		if (layout.kind === 'failure' || data.kind === 'failure')
-			return {
-				kind: 'refused',
-				problems: problemsOf([
-					...(layout.kind === 'failure' ? layout.issues : []),
-					...(data.kind === 'failure' ? data.issues : [])
-				])
-			};
+			return refused('create', title, [
+				...(layout.kind === 'failure' ? layout.issues : []),
+				...(data.kind === 'failure' ? data.issues : [])
+			]);
 		const created = widgetEditing.createWidget(
-			{ title: text(args.title) || 'Widget', layout: layout.value, data: data.value },
+			{ title, layout: layout.value, data: data.value },
 			{
 				id: '00000000-0000-4000-8000-000000000000' as WidgetId,
 				userId: '00000000-0000-4000-8000-000000000000' as UserId,
@@ -202,35 +259,122 @@ const widgetChange = (
 			},
 			widgetCatalog
 		);
-		return created.kind === 'applied'
-			? { kind: 'created', after: created.widget }
-			: { kind: 'refused', problems: created.kind === 'invalid' ? problemsOf(created.issues) : [] };
+		switch (created.kind) {
+			case 'applied':
+				return {
+					kind: 'created',
+					after: created.widget,
+					contents: widgetPresentation.summarizeContents(created.widget.layout),
+					noticed: widgetPresentation.noticed(created.widget.layout, created.widget.data)
+				};
+			case 'invalid':
+				return refused('create', title, created.issues);
+			case 'stale':
+				throw new Error('A new widget has no revision to be stale against');
+		}
 	}
-	if (baseline.kind !== 'widget') return { kind: 'unavailable' };
+	const part: WidgetPart = name === 'edit_widget_data' ? 'data' : 'layout';
+	if (baseline.kind !== 'widget') return { kind: 'unavailable', part };
+	const current = baseline.widget;
 	const patch = readJsonText(text(args.patch), jsonPatchSchema, 'patch');
-	if (patch.kind === 'failure') return { kind: 'refused', problems: problemsOf(patch.issues) };
-	const revision = typeof args.expectedDataRevision === 'number' ? args.expectedDataRevision : 0;
-	const layoutRevision =
-		typeof args.expectedLayoutRevision === 'number' ? args.expectedLayoutRevision : 0;
+	if (patch.kind === 'failure') return refused('edit', current.title, patch.issues);
+	const expected =
+		part === 'data'
+			? typeof args.expectedDataRevision === 'number'
+				? args.expectedDataRevision
+				: 0
+			: typeof args.expectedLayoutRevision === 'number'
+				? args.expectedLayoutRevision
+				: 0;
+	const held = part === 'data' ? current.dataRevision : current.layoutRevision;
+	// The browser only predicts; the server decides. This device's check is trusted only on the
+	// copy the agent read. A newer copy here means the server's is newer too, so the edit is
+	// stale for certain; an older one means this device has not caught up, and cannot judge.
+	if (held > expected)
+		return {
+			kind: 'refused',
+			action: 'edit',
+			title: current.title,
+			reason: `The widget's ${part} changed since the agent read it, so this edit would be refused.`,
+			problems: [`The ${part} is at revision ${held}; the agent read revision ${expected}.`],
+			certainty: 'certain'
+		};
+	if (held < expected) return { kind: 'unchecked', part, title: current.title };
 	const edit: WidgetEdit =
-		name === 'edit_widget_data'
-			? { kind: 'data', patch: patch.value, expectedDataRevision: revision }
-			: { kind: 'layout', patch: patch.value, expectedLayoutRevision: layoutRevision };
-	const result = widgetEditing.applyWidgetEdit(baseline.widget, edit, widgetCatalog, now);
+		part === 'data'
+			? { kind: 'data', patch: patch.value, expectedDataRevision: expected }
+			: { kind: 'layout', patch: patch.value, expectedLayoutRevision: expected };
+	const result = widgetEditing.applyWidgetEdit(current, edit, widgetCatalog, now);
 	switch (result.kind) {
-		case 'applied':
-			return { kind: 'edited', before: baseline.widget, after: result.widget };
+		case 'applied': {
+			const already = new Set(widgetPresentation.noticed(current.layout, current.data));
+			const noticed = widgetPresentation
+				.noticed(result.widget.layout, result.widget.data)
+				.filter((said) => !already.has(said));
+			return edit.kind === 'data'
+				? {
+						kind: 'edited',
+						part: 'data',
+						before: current,
+						after: result.widget,
+						changes: widgetPresentation.valueChanges(
+							current.layout,
+							current.data,
+							result.widget.data
+						),
+						noticed
+					}
+				: {
+						kind: 'edited',
+						part: 'layout',
+						before: current,
+						after: result.widget,
+						changes: widgetPresentation.layoutChanges(current.layout, result.widget.layout),
+						noticed
+					};
+		}
 		case 'invalid':
-			return { kind: 'refused', problems: problemsOf(result.issues) };
+			return refused('edit', current.title, result.issues);
 		case 'stale':
-			return {
-				kind: 'refused',
-				problems: [
-					`The widget's ${result.part} changed since the agent read it, so this edit would be refused.`
-				]
-			};
+			throw new Error('An edit checked on the revision the agent read cannot be stale');
 	}
 };
+
+/**
+ * What the agent is told when the reader rejects a refused proposal and asks for another: the
+ * check's own words, which the reader was spared, and the request to try again.
+ */
+const proposal = (change: WidgetRefusal) => (change.action === 'create' ? 'widget' : 'change');
+
+export const askAgainMessage = (change: WidgetRefusal) =>
+	[
+		`The widget check refused this ${proposal(change)} before the user could approve it. What the check found:`,
+		...change.problems,
+		`Fix these problems and propose the ${proposal(change)} again.`
+	].join('\n');
+
+/** A refused call of a bundle, named so the agent knows which of its calls the words are about. */
+export interface BundleRefusal {
+	readonly callId: string;
+	readonly tool: string;
+	readonly change: WidgetRefusal;
+}
+
+/**
+ * What the agent is told when the reader rejects a whole bundle to ask again. Every call of the
+ * bundle receives this one message, so it names the refused calls by id and says why the rest
+ * were rejected too.
+ */
+export const askAgainForBundle = (calls: number, refusals: readonly BundleRefusal[]) =>
+	[
+		`The user rejected all ${calls} calls in this group so that you can propose them again.`,
+		...refusals.flatMap(({ callId, tool, change }) => [
+			`The widget check refused call ${callId} (${tool} “${change.title}”) before the user could approve it. What the check found:`,
+			...change.problems,
+			`Fix these problems and propose the ${proposal(change)} again.`
+		]),
+		'The other calls were rejected only because they came in the same group.'
+	].join('\n');
 
 export const approvalPreview = (
 	name: string,
