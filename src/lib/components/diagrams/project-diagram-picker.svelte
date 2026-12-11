@@ -74,8 +74,12 @@
 							class="flex h-auto w-full flex-col items-stretch justify-start gap-item p-2 text-left font-normal whitespace-normal"
 							onclick={() => pick(diagram.id)}
 						>
+							<!-- A draw.io drawing keeps its white page in both themes ("Diagram paper"). -->
 							<span
-								class="block h-28 w-full overflow-hidden rounded-md ring-1 ring-inset ring-border"
+								class="block h-28 w-full overflow-hidden rounded-md ring-1 ring-border ring-inset {diagram.kind ===
+								'drawio'
+									? 'bg-diagram-paper p-2'
+									: ''}"
 							>
 								<DiagramPreview
 									kind={diagram.kind}

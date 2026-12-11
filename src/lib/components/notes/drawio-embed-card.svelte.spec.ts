@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { DrawioEmbedRuleService } from '$lib/services/diagrams/embeds';
+/** Embeds resolved by the one rule, as the app resolves them. */
+const embedRule = new DrawioEmbedRuleService();
 import { render } from 'vitest-browser-svelte';
 import NoteEditor from './note-editor.svelte';
-import NoteDiffEditor from './note-diff-editor.svelte';
 import '../../../routes/layout.css';
 import type { DiagramId, DrawioEmbedResolution } from '$lib/models/diagrams';
 import type { ProseMirrorDocument } from '$lib/models/notes';
@@ -42,21 +44,25 @@ const showEmbed = (resolution: DrawioEmbedResolution) =>
 
 describe('A draw.io embed in a note', () => {
 	it('shows the published preview of a diagram in the note’s project', async () => {
-		const screen = showEmbed({ kind: 'resolved', diagram: drawioDiagramBuilder(madeInStudio) });
+		const screen = showEmbed(
+			embedRule.resolve(testProjectId(), drawioDiagramBuilder(madeInStudio))
+		);
 		await expect
 			.element(screen.getByRole('img', { name: 'Preview of Request flow' }))
 			.toBeVisible();
 	});
 
 	it('says a diagram that was never published has no preview yet', async () => {
-		showEmbed({
-			kind: 'resolved',
-			diagram: drawioDiagramBuilder(madeInStudio, {
-				renderedSvg: undefined,
-				publishedRevision: 0,
-				publishedAt: undefined
-			})
-		});
+		showEmbed(
+			embedRule.resolve(
+				testProjectId(),
+				drawioDiagramBuilder(madeInStudio, {
+					renderedSvg: undefined,
+					publishedRevision: 0,
+					publishedAt: undefined
+				})
+			)
+		);
 		await expect
 			.poll(cardText)
 			.toBe(
@@ -83,20 +89,5 @@ describe('A draw.io embed in a note', () => {
 			.toBe(
 				'draw.io diagram Unavailable This diagram is not available. It was deleted, belongs to another project, or is not on this device yet.'
 			);
-	});
-
-	it('says a pane without the note’s diagrams does not show it', async () => {
-		render(NoteDiffEditor, {
-			document: embedding(testDiagramId()),
-			kinds: [
-				{ index: 0, kind: 'context' },
-				{ index: 1, kind: 'added' }
-			],
-			label: 'Proposed change',
-			tone: 'added'
-		});
-		await expect
-			.poll(cardText)
-			.toBe('draw.io diagram Not shown here Open the note to see this diagram.');
 	});
 });

@@ -183,6 +183,7 @@ export default defineConfig({
 						'src/lib/components/notes/drawio-embed-card.svelte.spec.ts',
 						'src/lib/components/shared/safe-svg-preview.svelte.spec.ts',
 						'src/lib/components/shared/workspace-write-review.svelte.spec.ts',
+						'src/lib/components/shared/workspace-record-preview.svelte.spec.ts',
 						'src/lib/components/layout/error-boundary.svelte.spec.ts',
 						'src/lib/client/repositories/workspace/database.svelte.spec.ts',
 						'src/lib/client/clipboard/transfer.svelte.spec.ts',
@@ -200,6 +201,8 @@ export default defineConfig({
 						'src/lib/controllers/agent/chat-mention-context.svelte.spec.ts',
 						'src/lib/components/chat/workspace/mention-input.svelte.spec.ts',
 						'src/lib/components/chat/actions/tool-approval-card.svelte.spec.ts',
+						// A note's draw.io diagrams in an approval, drawn where they sit in the note.
+						'src/lib/components/chat/actions/tool-approval-note-diagrams.svelte.spec.ts',
 						// A widget approval is measured: Approve beside the name, the widget behind a disclosure.
 						'src/lib/components/chat/actions/widget-approval.svelte.spec.ts',
 						// Removing a widget embed is reported and can be undone, in a real editor.

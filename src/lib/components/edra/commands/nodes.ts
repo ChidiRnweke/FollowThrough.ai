@@ -78,30 +78,48 @@ export const MermaidNode = MermaidSchema.extend<MermaidOptions>({
 /** What the card draws of a diagram. */
 export interface DrawioCardDiagram {
 	readonly title?: string;
-	/** The preview its last publish stored; a diagram never published has none. */
-	readonly renderedSvg?: string;
 }
+
+/** The size a stored preview states; one that states none is laid out at a default ratio. */
+export type DrawioCardPreviewSize =
+	| { readonly kind: 'sized'; readonly width: number; readonly height: number }
+	| { readonly kind: 'unsized' };
+
+/** What the card can draw in place: the stored preview, or nothing published yet. */
+export type DrawioCardPreview =
+	| { readonly kind: 'stored'; readonly svg: string; readonly size: DrawioCardPreviewSize }
+	| { readonly kind: 'unpublished' };
 
 /**
  * Which diagram a draw.io embed shows, as the app decides it for the note. The editor draws
  * the answer and never decides it: every reader of a note shares the one rule.
  */
 export type DrawioEmbedView =
-	| { readonly kind: 'resolved'; readonly diagram: DrawioCardDiagram }
+	| {
+			readonly kind: 'resolved';
+			readonly diagram: DrawioCardDiagram;
+			/** The preview its last publish stored, with the size it states. */
+			readonly preview: DrawioCardPreview;
+	  }
 	| { readonly kind: 'trashed'; readonly diagram: DrawioCardDiagram }
 	| { readonly kind: 'unavailable' };
 
 export interface DrawioOptions {
 	/**
-	 * Which diagram the embed with this id shows, for the note this editor holds. A pane that
-	 * renders a document without its note's diagrams (a review or a comparison) has none.
+	 * Which diagram the embed with this id shows, for the note this editor holds. Every editor
+	 * and read-only pane that draws a note's content supplies it; only the skill editor has none.
 	 */
 	getDiagram?: (reference: string) => DrawioEmbedView;
 	resolveHref?: (reference: string) => string | undefined;
+	/**
+	 * `bounded` for a pane with a height cap (a compact approval half, a sync review side): the
+	 * card is its title row and the drawing scaled to fit, never a clipped slice of it.
+	 */
+	fit: 'full' | 'bounded';
 }
 
 export const DrawioNode = DrawioSchema.extend<DrawioOptions>({
 	addOptions() {
-		return { getDiagram: undefined, resolveHref: undefined };
+		return { getDiagram: undefined, resolveHref: undefined, fit: 'full' };
 	}
 });

@@ -113,13 +113,15 @@
 						{#if selectedFailure}
 							<p role="alert" class="text-sm text-destructive">{selectedFailure}</p>
 						{:else if selected}
-							<DiagramPreview
-								kind="drawio"
-								source={selected.source}
-								renderedSvg={selected.renderedSvg}
-								title={selected.title}
-								class="max-w-full"
-							/>
+							<div class="diagram-paper">
+								<DiagramPreview
+									kind="drawio"
+									source={selected.source}
+									renderedSvg={selected.renderedSvg}
+									title={selected.title}
+									class="max-w-full"
+								/>
+							</div>
 						{:else}<p class="text-sm text-muted-foreground">Loading publication.</p>{/if}
 					</section>
 					<section class="min-w-0">
