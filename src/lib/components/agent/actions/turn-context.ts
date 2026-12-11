@@ -660,6 +660,7 @@ export function sourcesRowLabel(context: TurnContext): string {
 		project: ['project', 'projects'],
 		skill: ['skill', 'skills'],
 		diagram: ['diagram', 'diagrams'],
+		widget: ['widget', 'widgets'],
 		artifact: ['file', 'files'],
 		memory: ['remembered fact', 'remembered facts'],
 		suggestion: ['suggestion', 'suggestions'],

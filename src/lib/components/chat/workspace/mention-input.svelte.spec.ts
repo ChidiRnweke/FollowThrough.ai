@@ -23,7 +23,9 @@ it('uses the real textarea selection to remove the first of two identical mentio
 	const screen = await render(ChatComposer, {
 		prompt: history.present.text,
 		chips: [first, second],
+		placeholder: 'Ask the agent… (@ to add context)',
 		mentionCandidates: [],
+		mentionPlace: () => undefined,
 		highlighted: 0,
 		selectedImages: [],
 		agentAvailable: true,

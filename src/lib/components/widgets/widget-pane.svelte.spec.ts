@@ -79,6 +79,23 @@ describe('The header carries the one title', () => {
 			.toEqual(['Month-end checklist', 'Month-end checklist']);
 	});
 
+	it('keeps a name given elsewhere when Enter is pressed in the untouched rename field', async () => {
+		const screen = await open();
+		await screen.getByRole('button', { name: 'Rename widget' }).click();
+		await expect.element(screen.getByLabelText('Widget name')).toBeVisible();
+		await fixture.store(
+			{ type: 'widgets', value: { ...checklist, title: 'Renamed by the agent' } },
+			++version
+		);
+		await expect
+			.poll(() => fixture.graph.views.widget(checklist.id)?.title)
+			.toBe('Renamed by the agent');
+		await screen.getByLabelText('Widget name').click();
+		await userEvent.keyboard('{Enter}');
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(fixture.graph.views.widget(checklist.id)?.title).toBe('Renamed by the agent');
+	});
+
 	it('offers rename beside the title at rest; the button starts the edit and Escape cancels it', async () => {
 		const screen = await open();
 		const rename = screen.getByRole('button', { name: 'Rename widget' });
@@ -207,6 +224,24 @@ describe('A change made elsewhere', () => {
 		await expect
 			.element(screen.getByRole('heading', { level: 1 }))
 			.toHaveTextContent('Renamed by the agent');
+	});
+
+	it('waits while a tick of its own is still being written, as an embed does', async () => {
+		const screen = await open();
+		const [first] = widgetTemplates.checklist.data.items;
+		const box = screen.getByRole('checkbox', { name: first!.label });
+		await expect.element(box).not.toBeChecked();
+		const held = fixture.replica.pauseTransaction();
+		await box.click();
+		await held.started;
+		await fixture.store(
+			{ type: 'widgets', value: { ...checklist, title: 'Renamed by the agent', dataRevision: 2 } },
+			++version
+		);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		const checked = box.element().getAttribute('aria-checked');
+		held.release();
+		expect(checked).toBe('true');
 	});
 
 	it('keeps Edit JSON from writing the opened text over a tick made since it opened', async () => {

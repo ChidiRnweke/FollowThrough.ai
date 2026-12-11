@@ -4,6 +4,8 @@ import ChatComposer from './chat-composer.svelte';
 import type { ContextChip, SelectionChip } from '$lib/stores/agent/chat.svelte';
 import type { AgentModel } from '$lib/models/agent';
 import type { NoteId } from '$lib/models/notes';
+import type { ResourceChip } from '$lib/models/chat';
+import { testWidgetId } from '$lib/testing/widgets/fixtures/widgets';
 
 const skillChip: ContextChip = { kind: 'skill', id: '1' as NoteId, name: 'Note analyzer' };
 const noteChip: ContextChip = { kind: 'note', id: '2' as NoteId, name: 'Reviewed draft' };
@@ -49,8 +51,10 @@ const flash: AgentModel = {
 };
 
 const base = {
+	placeholder: 'Ask the agent… (@ to add context)',
 	chips: [],
 	mentionCandidates: [],
+	mentionPlace: () => undefined,
 	highlighted: 0,
 	selectedImages: [],
 	agentAvailable: true,
@@ -324,4 +328,30 @@ it('does not offer to send a prepared message while offline', async () => {
 	await expect
 		.element(screen.getByRole('button', { name: 'Send message', exact: true }))
 		.toBeDisabled();
+});
+
+describe('What the composer asks for, and how the @ menu names its candidates', () => {
+	it('tells two widgets with one name apart by their projects', async () => {
+		const household = { kind: 'widget' as const, id: testWidgetId(1), name: 'Checklist' };
+		const acme = { kind: 'widget' as const, id: testWidgetId(2), name: 'Checklist' };
+		const projects = new Map([
+			[household.id, 'Household finances'],
+			[acme.id, 'Acme rebrand']
+		]);
+		const screen = await render(ChatComposer, {
+			...base,
+			mentionCandidates: [household, acme],
+			mentionPlace: (candidate: ResourceChip) =>
+				candidate.kind === 'widget' ? projects.get(candidate.id) : undefined
+		});
+		const options = [...screen.container.querySelectorAll('[role="option"]')].map((option) =>
+			option.textContent?.replace(/\s+/g, ' ').trim()
+		);
+		expect(options).toEqual(['Checklist Household finances', 'Checklist Acme rebrand']);
+	});
+
+	it('asks for a change when the chat was opened on a widget', async () => {
+		const screen = await render(ChatComposer, { ...base, placeholder: 'Ask for a change…' });
+		await expect.element(screen.getByPlaceholder('Ask for a change…')).toBeVisible();
+	});
 });

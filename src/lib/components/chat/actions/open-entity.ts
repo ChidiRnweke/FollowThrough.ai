@@ -6,7 +6,8 @@ import type { DiagramId } from '$lib/models/diagrams';
 import type { NoteId } from '$lib/models/notes';
 import type { EntityKind, EntityRef } from '$lib/components/agent';
 import { workbench } from '$lib/stores/workbench/workbench.svelte';
-import { diagramTab } from '$lib/stores/workbench/tab-ref';
+import { diagramTab, widgetTab } from '$lib/stores/workbench/tab-ref';
+import type { WidgetId } from '$lib/models/widgets';
 import * as Icon from '$lib/components/icons';
 
 /**
@@ -25,6 +26,8 @@ export const entityIcon: Readonly<Record<EntityKind, typeof Icon.Document>> = {
 	skill: Icon.Skill,
 	// The same mark the project overview and the sidebar give Diagrams.
 	diagram: Icon.Diagram,
+	// A widget is a small app used inside a note, so it takes its own mark, never the book.
+	widget: Icon.Widget,
 	artifact: Icon.Artifact,
 	memory: Icon.Memory,
 	suggestion: Icon.Suggestion,
@@ -33,7 +36,7 @@ export const entityIcon: Readonly<Record<EntityKind, typeof Icon.Document>> = {
 };
 
 /** Kinds that have somewhere to be opened. The rest are named but not offered as links. */
-const routable = new Set<EntityKind>(['note', 'skill', 'todo', 'project', 'diagram']);
+const routable = new Set<EntityKind>(['note', 'skill', 'todo', 'project', 'diagram', 'widget']);
 
 export const canOpenEntity = (entity: Pick<EntityRef, 'kind' | 'id' | 'destination'>): boolean =>
 	Boolean(entity.destination) || (Boolean(entity.id) && routable.has(entity.kind));
@@ -69,6 +72,11 @@ export function openEntity(entity: Pick<EntityRef, 'kind' | 'id' | 'destination'
 		void workbench.openTab(diagramTab(id as DiagramId));
 		return;
 	}
+	// A widget opens as its own workbench tab, the same tab its Open action in a note opens.
+	if (entity.kind === 'widget') {
+		void workbench.openTab(widgetTab(id as WidgetId));
+		return;
+	}
 	if (entity.kind === 'todo') {
 		const returnTo = `${page.url.pathname}${page.url.search}`;
 		void goto(`/todos/${id}?returnTo=${encodeURIComponent(returnTo)}`);
@@ -92,5 +100,5 @@ export function entityActionLabel(entity: EntityRef): string {
 	if (entity.destination?.kind === 'download') return `Download ${entity.title}`;
 	if (entity.destination?.kind === 'page') return `${entity.destination.label}: ${entity.title}`;
 	if (entity.destination?.kind === 'note') return `Open note for ${entity.title} in a tab`;
-	return `Open ${entity.title}${['note', 'skill', 'diagram'].includes(entity.kind) ? ' in a tab' : ''}`;
+	return `Open ${entity.title}${['note', 'skill', 'diagram', 'widget'].includes(entity.kind) ? ' in a tab' : ''}`;
 }

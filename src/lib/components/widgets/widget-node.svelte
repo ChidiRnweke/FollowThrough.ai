@@ -1,42 +1,80 @@
 <script lang="ts">
-	import { workspaceViews } from '$lib/factories/workspace/session';
 	import type { NodeViewProps } from '@tiptap/core';
 	import { untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
 	import { workbench } from '$lib/stores/workbench/workbench.svelte';
 	import { widgetTab } from '$lib/stores/workbench/tab-ref';
-	import type { WidgetId } from '$lib/models/widgets';
+	import type { WidgetChange, WidgetId } from '$lib/models/widgets';
 	import NodeViewWrapper from '$lib/components/edra/NodeViewWrapper.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import * as Icon from '$lib/components/icons';
 	import { workspaceSession } from '$lib/factories/workspace/session';
-	import { widgetEdits } from './widget-edits';
+	import { askAgent } from '$lib/client/shell/responsive-surfaces';
+	import { widgetEdits, type WidgetEditOutcome } from './widget-edits';
+	import { SyncFollower } from './follow-sync.svelte';
+	import { widgetEmbedState, type WidgetEmbedState } from './widget-embed';
 	import WidgetView from './widget-view.svelte';
-	import WidgetFrame from './widget-frame.svelte';
+	import WidgetPlaceholder, { type WidgetPlaceholderActions } from './widget-placeholder.svelte';
 	import type { Widget } from '$lib/models/widgets';
 	import { workspaceViews as sourceViews } from '$lib/factories/workspace/session';
 	import { todayLocalDate } from '$lib/client/todos/local-date';
 	const widgetSources = (widget: Widget) => sourceViews.widgetSources(widget, todayLocalDate());
 
-	let { node, editor }: NodeViewProps = $props();
+	let { node, editor, deleteNode }: NodeViewProps = $props();
 
 	// Review panes render notes read-only and without the per-note stores. There the widget
 	// is shown as it is saved, and nothing in it can change. Both facts are fixed for the
 	// lifetime of a mounted node view, so they are read once.
 	const editable = untrack(() => editor.isEditable && editor.perNote !== undefined);
 	const widgetId = untrack(() => node.attrs.widgetId as WidgetId | null);
-	const draft =
-		widgetId && editable && workspaceSession.current ? widgetEdits.editor(widgetId) : null;
+	const resources = workspaceSession.current?.resources;
+	const draft = widgetId && editable && resources ? widgetEdits.editor(widgetId) : null;
 	if (draft) void draft.open();
+	// A read-only pane reads the same record without a draft; the view downloads it when it is
+	// not on this device yet, so a miss is answered here too rather than waiting forever.
+	const view =
+		widgetId && !draft && resources ? resources.view({ type: 'widgets', id: [widgetId] }) : null;
 
-	const widget = $derived(
-		draft
-			? draft.state.kind === 'ready'
-				? draft.value
-				: null
-			: widgetId
-				? (workspaceViews.get('widgets', widgetId) ?? null)
-				: null
-	);
+	/**
+	 * One state for everything the embed can show. A note with no id names nothing, so it is
+	 * not found; a workspace that has not opened yet is still loading.
+	 */
+	const embed = $derived.by((): WidgetEmbedState => {
+		if (!widgetId) return { kind: 'not-found' };
+		const access = draft?.state ?? view?.state;
+		if (!access || !resources) return { kind: 'loading' };
+		// A draft's own value carries the edits this view staged; its record may lag them.
+		const reach = !resources.active ? 'closed' : resources.online ? 'online' : 'offline';
+		if (access.kind === 'ready' && draft?.value)
+			return widgetEmbedState({ kind: 'ready', value: draft.value }, reach);
+		return widgetEmbedState(access, reach);
+	});
+
+	// A version made elsewhere (the agent's edit, the widget's page) replaces the one this embed
+	// opened with as soon as it arrives, unless the embed holds an unsent edit of its own.
+	const follower = new SyncFollower(() => draft);
+	const write = (
+		target: NonNullable<typeof draft>,
+		id: WidgetId,
+		change: WidgetChange
+	): Promise<WidgetEditOutcome> => follower.write(() => widgetEdits.stage(target, id, change));
+
+	const actions: WidgetPlaceholderActions | undefined = editable
+		? {
+				remove: () => deleteNode(),
+				rebuild: () => askAgent({ prompt: 'Rebuild the missing widget in this note so that' }),
+				restore: (widget) =>
+					void widgetEdits.changeTrash(widget.id, 'restore').then((outcome) => {
+						if (outcome.kind !== 'staged') return;
+						// The restore is staged through its own draft; this embed's draft keeps the base
+						// it observed until it adopts the workspace's, and without this the embed still
+						// read "in the trash" beside a toast saying the widget was restored.
+						draft?.adopt();
+						toast.success(`Restored “${widget.title}” from the trash.`);
+					}),
+				retry: () => void (draft ?? view)?.retry()
+			}
+		: undefined;
 </script>
 
 {#snippet open(id: WidgetId)}
@@ -67,41 +105,23 @@
      above and below. -->
 <NodeViewWrapper class="not-prose my-group" data-widget-node={widgetId}>
 	<div contenteditable="false">
-		{#if widget?.archivedAt && widgetId}
-			<!-- Shown, not dropped: the note still holds the reference and the widget can come back. -->
-			<WidgetFrame title={widget.title}>
-				<div class="flex flex-wrap items-center gap-row text-sm">
-					<p class="min-w-0 flex-1 text-muted-foreground">This widget is in the trash.</p>
-					{#if editable}
-						<Button
-							variant="outline"
-							size="sm"
-							onclick={() => void widgetEdits.changeTrash(widgetId, 'restore')}>Restore</Button
-						>
-					{/if}
-				</div>
-			</WidgetFrame>
-		{:else if widget && widgetId}
+		{#if embed.kind === 'ready'}
+			{@const widget = embed.widget}
 			<WidgetView
 				{widget}
 				sources={widgetSources(widget)}
-				onChange={draft ? (change) => widgetEdits.stage(draft, widgetId, change) : undefined}
+				onChange={draft ? (change) => write(draft, widget.id, change) : undefined}
 			>
-				{#snippet action()}{@render open(widgetId)}{/snippet}
+				{#snippet action()}{@render open(widget.id)}{/snippet}
 			</WidgetView>
 			{#if draft?.status === 'error'}
 				<p role="alert" class="mt-item text-label text-destructive">
 					{draft.lastError ?? 'The widget could not be saved'}
 				</p>
 			{/if}
-		{:else if draft?.state.kind === 'failure'}
-			<WidgetFrame title="Widget">
-				<p class="text-sm text-muted-foreground">This widget is no longer available.</p>
-			</WidgetFrame>
 		{:else}
-			<WidgetFrame title="Widget">
-				<p class="text-sm text-muted-foreground">Loading the widget…</p>
-			</WidgetFrame>
+			<!-- Shown, not dropped: the note still holds the reference, and says what became of it. -->
+			<WidgetPlaceholder state={embed} {actions} />
 		{/if}
 	</div>
 </NodeViewWrapper>

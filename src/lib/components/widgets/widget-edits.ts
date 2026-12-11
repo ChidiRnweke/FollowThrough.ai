@@ -12,10 +12,19 @@ import type {
 	WorkspaceController,
 	WorkspaceDraftController
 } from '$lib/controllers/workspace/workspace';
+import type { WorkspaceViewsController } from '$lib/controllers/workspace/views';
 import type { WidgetEditingController } from '$lib/controllers/widgets/editing';
 import { createWidgetEditingController } from '$lib/factories/widgets/editing';
-import { workspaceSession, type WorkspaceGraph } from '$lib/factories/workspace/session';
+import {
+	workspaceSession,
+	workspaceViews,
+	type WorkspaceGraph
+} from '$lib/factories/workspace/session';
+import type { WidgetRemoval } from '$lib/components/edra/commands/WidgetRemovals';
 import { toast } from 'svelte-sonner';
+
+/** How long a toast with Undo stays: long enough to read a sentence and reach the button. */
+const UNDO_TOAST_MS = 6000;
 
 /** What became of an edit handed to the workspace: staged in the outbox, or refused. */
 export type WidgetEditOutcome =
@@ -33,8 +42,12 @@ const TRASH_COMMANDS = {
  * page write the same command the same way.
  */
 export class WidgetEdits {
+	/** The toast offering Undo for each removal still open. */
+	private readonly removals = new Map<WidgetRemoval, string | number>();
+
 	constructor(
 		private readonly workspace: WorkspaceController,
+		private readonly views: WorkspaceViewsController,
 		private readonly rules: WidgetEditingController
 	) {}
 
@@ -97,6 +110,45 @@ export class WidgetEdits {
 	}
 
 	/**
+	 * Says what removing an embed did, and what it did not: the note loses the embed, the widget
+	 * stays where it is. Undo puts the embed back. A placeholder for a missing widget names no
+	 * widget, so it is named as the placeholder it was.
+	 */
+	announceRemoval(removal: WidgetRemoval): void {
+		const widget = removal.widgetId ? this.views.get('widgets', removal.widgetId) : undefined;
+		const project = widget ? this.views.get('projects', widget.projectId) : undefined;
+		const message = !widget
+			? 'Removed the missing widget from this note.'
+			: widget.archivedAt
+				? `Removed “${widget.title}” from this note. It stays in the trash.`
+				: `Removed “${widget.title}” from this note. It stays in ${project ? project.name : 'its project'}.`;
+		const id = toast(message, {
+			duration: UNDO_TOAST_MS,
+			action: {
+				label: 'Undo',
+				onClick: () => {
+					const restored = removal.restore();
+					if (restored.kind === 'failure') toast.error(restored.message);
+				}
+			},
+			onDismiss: () => this.removals.delete(removal),
+			onAutoClose: () => this.removals.delete(removal)
+		});
+		this.removals.set(removal, id);
+	}
+
+	/**
+	 * Withdraws the Undo of a removal that can no longer be undone from here: its embed is back,
+	 * the note was replaced, or the editor closed. Offered anyway, Undo added a second embed.
+	 */
+	endRemoval(removal: WidgetRemoval): void {
+		const id = this.removals.get(removal);
+		this.removals.delete(removal);
+		removal.forget();
+		if (id !== undefined) toast.dismiss(id);
+	}
+
+	/**
 	 * Create a widget from a template under the name someone chose, and return its id for the
 	 * caller to embed or open. The template's bound title takes the same name.
 	 */
@@ -123,7 +175,7 @@ export class WidgetEdits {
 }
 
 /** The edits of one workspace graph; a test supplies its own. */
-export const widgetEditsOf = (graph: Pick<WorkspaceGraph, 'workspace'>): WidgetEdits =>
-	new WidgetEdits(graph.workspace, createWidgetEditingController());
+export const widgetEditsOf = (graph: Pick<WorkspaceGraph, 'workspace' | 'views'>): WidgetEdits =>
+	new WidgetEdits(graph.workspace, graph.views, createWidgetEditingController());
 
-export const widgetEdits = widgetEditsOf({ workspace: workspaceSession });
+export const widgetEdits = widgetEditsOf({ workspace: workspaceSession, views: workspaceViews });

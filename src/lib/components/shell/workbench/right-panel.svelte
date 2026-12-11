@@ -69,11 +69,6 @@
 		closed: ''
 	} as const;
 
-	const headings = {
-		...landmarkTitles,
-		chat: 'Let FollowThrough act'
-	} as const;
-
 	// The `w-96` below is mirrored by `RIGHT_PANEL_WIDTH_PX` in `$lib/models/workspace`,
 	// which the shell reserves out of the sidebar's width budget. Change both together.
 	const open = $derived(rightPanel.mode !== 'closed');
@@ -84,6 +79,15 @@
 	// onto a fresh transcript. `resident` rather than `for`: the panel's hold is
 	// taken once, by the store itself, and must not be bumped per read.
 	const chatSession = $derived(chatRegistry.resident(rightPanel.chatSessionKey));
+	// While the chat is about changing a widget, the panel says so; the chat panel decides, as
+	// only it holds the request that opened the chat. Take the chip away and the heading goes.
+	let changing = $state<string | undefined>(undefined);
+	const onchanging = (title: string | undefined) => (changing = title);
+	const headings = $derived({
+		...landmarkTitles,
+		chat: changing ? `Change ${changing}` : 'Let FollowThrough act'
+	});
+
 	// Keep the last visible mode rendered while the close animation runs.
 	let renderedMode = $state<Exclude<typeof rightPanel.mode, 'closed'>>('chat');
 	$effect(() => {
@@ -176,6 +180,7 @@
 						{#key chatSession}
 							<ChatPanel
 								chat={chatSession}
+								{onchanging}
 								{shell}
 								{sessions}
 								{activeNoteId}
@@ -280,6 +285,7 @@
 						{#key chatSession}
 							<ChatPanel
 								chat={chatSession}
+								{onchanging}
 								{shell}
 								{sessions}
 								{activeNoteId}

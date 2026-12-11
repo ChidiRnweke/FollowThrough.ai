@@ -8,6 +8,7 @@ export type EntityKind =
 	| 'project'
 	| 'skill'
 	| 'diagram'
+	| 'widget'
 	| 'artifact'
 	| 'memory'
 	| 'suggestion'
@@ -45,6 +46,7 @@ export interface ToolResultFields {
 
 	readonly todoId?: string;
 	readonly diagramId?: string;
+	readonly widgetId?: string;
 	readonly projectId?: string;
 	readonly entryId?: string;
 	readonly artifactId?: string;
@@ -92,6 +94,7 @@ export const toolResultFieldsSchema = z.object({
 
 	todoId: label,
 	diagramId: label,
+	widgetId: label,
 	projectId: label,
 	entryId: label,
 	artifactId: label,

@@ -19,6 +19,7 @@
 	import { widgetEditsOf } from './widget-edits';
 	import WidgetView from './widget-view.svelte';
 	import WidgetJsonEditor from './widget-json-editor.svelte';
+	import { SyncFollower } from './follow-sync.svelte';
 	import { shortDate } from './library/widget-meta';
 
 	/**
@@ -55,13 +56,15 @@
 	let opening = $state(0);
 
 	// A version from sync (an agent's edit, another device) replaces what the page shows once
-	// this page has nothing of its own waiting to send, as the note and diagram panes do. The
-	// JSON editor keeps the version it opened on and says when the widget moved on.
-	$effect(() => {
-		if (!editor.newer) return;
-		untrack(() => editor.adopt());
-	});
-	let renaming = $state(false);
+	// this page has nothing of its own waiting to send or being written, by the rule an embed
+	// follows too. The JSON editor keeps the version it opened on and says when the widget moved on.
+	const follower = new SyncFollower(() => editor);
+	/**
+	 * The rename field, open with the title it opened on, or closed. The field reads its text once,
+	 * so a name given elsewhere while it is open does not reach it; Enter on that untouched text
+	 * must not rename the widget back.
+	 */
+	let renaming = $state<{ readonly from: string } | null>(null);
 
 	/** "In Planning note and Monthly budget review", or nothing while the notes are not all here. */
 	const placementLine = $derived.by(() => {
@@ -110,14 +113,15 @@
 		chips: [{ kind: 'widget' as const, id: current.id, name: current.title }]
 	});
 
-	async function rename(current: Widget, title: string): Promise<void> {
-		renaming = false;
-		const outcome = await edits.renameIn(editor, current, title);
+	async function rename(current: Widget, title: string, from: string): Promise<void> {
+		renaming = null;
+		if (title === from) return;
+		const outcome = await follower.write(() => edits.renameIn(editor, current, title));
 		if (outcome.kind === 'failure') toast.error(outcome.message);
 	}
 
 	async function applyJson(changes: readonly WidgetChange[]): Promise<void> {
-		const outcome = await edits.stageAll(editor, widgetId, changes);
+		const outcome = await follower.write(() => edits.stageAll(editor, widgetId, changes));
 		// The editor checks the same rule first, so a refusal here is a write that changed
 		// underneath it; say so and keep the text for another try.
 		if (outcome.kind === 'failure') toast.error(outcome.message);
@@ -242,11 +246,12 @@
 					{@render trail(current, 'widgets')}
 					<div class="group/title mt-1 flex min-h-9 min-w-0 items-center gap-1">
 						{#if renaming}
+							{@const from = renaming.from}
 							<InlineTitleInput
-								initialValue={current.title}
+								initialValue={from}
 								label="Widget name"
-								onsubmit={(title) => void rename(current, title)}
-								oncancel={() => (renaming = false)}
+								onsubmit={(title) => void rename(current, title, from)}
+								oncancel={() => (renaming = null)}
 							/>
 						{:else}
 							<h1 class="page-title min-w-0 break-words" data-slot="widget-page-title">
@@ -261,7 +266,7 @@
 											size="icon-sm"
 											class="size-11 shrink-0 text-muted-foreground hover:text-foreground sm:size-8"
 											aria-label="Rename widget"
-											onclick={() => (renaming = true)}
+											onclick={() => (renaming = { from: current.title })}
 										>
 											<Icon.Edit />
 										</Button>
@@ -355,7 +360,9 @@
 					surface="page"
 					widget={current}
 					sources={views.widgetSources(current, todayLocalDate())}
-					onChange={trashed ? undefined : (change) => edits.stage(editor, widgetId, change)}
+					onChange={trashed
+						? undefined
+						: (change) => follower.write(() => edits.stage(editor, widgetId, change))}
 				/>
 			</div>
 		{:else if editor.state.kind === 'deleted' || editor.state.kind === 'unavailable'}

@@ -53,6 +53,7 @@
 	import type { ComposerSelection, MentionHistory } from '$lib/models/chat';
 	import { readMentionInput } from '$lib/client/agent/mention-input';
 	import { MENTION_PATTERN } from '$lib/models/chat';
+	import { openedToChange, widgetBeingChanged } from './widget-focus';
 
 	const { chipKeyOf, contextResourceRefOf } = agentContext;
 
@@ -71,7 +72,8 @@
 		agentModels,
 		agentDefaults,
 		agentAvailable,
-		registerComposerFocus
+		registerComposerFocus,
+		onchanging
 	}: {
 		/**
 		 * The session this panel shows. Passed in rather than imported: several
@@ -99,6 +101,12 @@
 		agentDefaults: AgentModelDefaults;
 		agentAvailable: boolean;
 		registerComposerFocus?: (focus: () => void) => () => void;
+		/**
+		 * The title of the widget this chat is about changing, or undefined, each time it changes;
+		 * the panel around the chat heads itself with it. Only this panel holds the request that
+		 * opened the chat, so only it can tell a change request from a mention.
+		 */
+		onchanging?: (title: string | undefined) => void;
 	} = $props();
 	// Svelte's JS transitions run outside `layout.css`'s reduced-motion guard, so
 	// the duration is read rather than assumed. `--duration-disclosure` in ms: the
@@ -379,6 +387,25 @@
 		return note ? { kind: 'note', id: note.id, name: note.title } : undefined;
 	}
 
+	/** The widget the chat is about changing, from the chip in effect. */
+	const changing = $derived(
+		widgetBeingChanged(
+			{
+				opened: openedToChange(handoff),
+				chips: chat.chips,
+				dismissed: chat.autoChipDismissedFor,
+				openResource
+			},
+			chipKeyOf,
+			(id) => {
+				const widget = workspaceViews.widget(id);
+				return widget && !widget.archivedAt ? widget.title : undefined;
+			}
+		)
+	);
+
+	$effect(() => onchanging?.(changing?.title));
+
 	function openResourceChip(): ResourceChip | undefined {
 		if (!openResource) return undefined;
 		if (openResource.kind === 'widget') {
@@ -426,6 +453,20 @@
 
 	const mentionQuery = $derived(agentContext.query(prompt));
 	let highlighted = $state(0);
+
+	/**
+	 * The project a mention candidate lives in, so two widgets or notes with one name can be told
+	 * apart in the @ menu. A candidate with no project (a connection, say) shows its kind instead.
+	 */
+	function mentionPlace(candidate: ResourceChip): string | undefined {
+		const projectId =
+			candidate.kind === 'widget'
+				? workspaceViews.widget(candidate.id)?.projectId
+				: candidate.kind === 'note' || candidate.kind === 'skill' || candidate.kind === 'folder'
+					? shell?.noteTree.find((entry) => entry.id === candidate.id)?.projectId
+					: undefined;
+		return shell?.projects.find((project) => project.id === projectId)?.name;
+	}
 
 	const mentionCandidates = $derived(
 		mentionQuery === undefined || !shell
@@ -810,6 +851,7 @@
 	<div class="mx-auto flex w-full min-h-0 max-w-3xl flex-1 flex-col">
 		<ChatThread
 			{shell}
+			changing={openedToChange(handoff) ? changing?.title : undefined}
 			promptOrigin={scheduledOrigin}
 			preferences={agentPreferences}
 			{sessions}
@@ -835,6 +877,8 @@
 			oncanceledit={cancelEditing}
 			onapprove={(entry, tools) => void chat.decideAll(entry, tools, 'approve')}
 			onrejectapproval={(entry, tools) => void chat.decideAll(entry, tools, 'reject')}
+			onaskagainapproval={(entry, tools, message) =>
+				void chat.rejectWithReason(entry, tools, message)}
 			onretry={(entry) => void requestRetry(entry)}
 			oncopy={copyMessage}
 			onstartediting={startEditing}
@@ -864,10 +908,12 @@
 			<ChatComposer
 				bind:prompt
 				bind:textareaRef
+				placeholder={changing ? 'Ask for a change…' : 'Ask the agent… (@ to add context)'}
 				{autoChip}
 				liveSelection={liveSelectionChip}
 				chips={visibleChips}
 				{mentionCandidates}
+				{mentionPlace}
 				{highlighted}
 				{selectedImages}
 				agentAvailable={agentAvailable && chat.canExecute}

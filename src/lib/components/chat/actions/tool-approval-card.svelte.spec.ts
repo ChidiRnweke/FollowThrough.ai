@@ -44,7 +44,13 @@ const createTodos = (todos: readonly AgentPayloadObject[]): ChatToolActivity =>
 	});
 
 const renderCard = (tool: ChatToolActivity) =>
-	render(ToolApprovalCard, { tool, shell, onapprove: () => {}, onreject: () => {} });
+	render(ToolApprovalCard, {
+		tool,
+		shell,
+		onapprove: () => {},
+		onreject: () => {},
+		onaskagain: () => {}
+	});
 
 describe('The review card shows the content a call will store', () => {
 	it('shows each todo title and its stored details', async () => {
@@ -115,7 +121,8 @@ describe('The review card only offers the room a change actually needs', () => {
 			shell,
 			preferences,
 			onapprove: () => {},
-			onreject: () => {}
+			onreject: () => {},
+			onaskagain: () => {}
 		});
 
 	it('hands a settings change the control that makes it instead', async () => {
@@ -154,7 +161,8 @@ describe('Reviewed note approval controls', () => {
 				{ ...pendingCall('archive_note', { noteId: NOTE_ID }), callId: 'another-call' }
 			],
 			onapprove: () => {},
-			onreject: () => {}
+			onreject: () => {},
+			onaskagain: () => {}
 		});
 		await expect.element(screen.getByRole('button', { name: 'Approve all (2)' })).toBeDisabled();
 	});
@@ -183,7 +191,8 @@ describe('Reviewed note approval controls', () => {
 				{ ...pendingCall('archive_note', { noteId: NOTE_ID }), callId: 'another-call' }
 			],
 			onapprove: () => undefined,
-			onreject: () => undefined
+			onreject: () => undefined,
+			onaskagain: () => {}
 		});
 		await expect.element(screen.getByRole('button', { name: 'Approve all (2)' })).toBeDisabled();
 	});
@@ -199,7 +208,8 @@ describe('Reviewed note approval controls', () => {
 				}
 			],
 			onapprove: () => undefined,
-			onreject: () => undefined
+			onreject: () => undefined,
+			onaskagain: () => {}
 		});
 		await screen.getByRole('button', { name: 'Review in full' }).click();
 		await expect

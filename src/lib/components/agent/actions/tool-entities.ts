@@ -20,6 +20,7 @@ const placeholder: Readonly<Record<EntityKind, string>> = {
 	project: 'A project',
 	skill: 'A skill',
 	diagram: 'A diagram',
+	widget: 'A widget',
 	artifact: 'A file',
 	memory: 'A remembered fact',
 	suggestion: 'A suggestion',
@@ -38,6 +39,8 @@ const identify = (fields: ToolResultFields, kind: EntityKind): string | undefine
 			return fields.projectId ?? fields.id;
 		case 'diagram':
 			return fields.diagramId ?? fields.id;
+		case 'widget':
+			return fields.widgetId ?? fields.id;
 		case 'artifact':
 			return fields.artifactId ?? fields.id;
 		case 'attachment':
@@ -135,6 +138,9 @@ export function toolEntity(tool: ChatToolActivity, shell?: ShellContext): Entity
 	}
 	if (tool.name === 'promote_diagram' && returned && isAgentPayloadObject(returned.source))
 		return entityFrom(returned.source, 'diagram', shell);
+	// A widget edit answers with the whole widget, whose own id and title name the row.
+	if (kind === 'widget' && returned && isAgentPayloadObject(returned.widget))
+		return entityFrom(returned.widget, 'widget', shell);
 	if (
 		tool.name === 'propose_memory_change' &&
 		returned &&
