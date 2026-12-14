@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.16.1](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.16.0...v6.16.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **widgets:** give each widget chooser its own ids and stop timing-dependent spec failures ([#560](https://github.com/ChidiRnweke/FollowThrough.ai/issues/560)) ([cc091ab](https://github.com/ChidiRnweke/FollowThrough.ai/commit/cc091abf2d8d7e6696a9c9a09be0d8af02b82bfe))
+
 ## [6.16.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.15.4...v6.16.0) (2026-12-14)
 
 
