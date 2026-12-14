@@ -71,6 +71,16 @@
 		onpick: (pick: WidgetPick) => void;
 	} = $props();
 
+	// Two choosers can be open at once (the gallery's and a note's, side by side in a split
+	// workspace), so every id a label or the listbox points at is scoped to this one.
+	const uid = $props.id();
+	const ids = {
+		describe: `${uid}-describe`,
+		name: `${uid}-name`,
+		templates: `${uid}-templates`,
+		option: (key: string) => `${uid}-option-${key.replace(':', '-')}`
+	};
+
 	const editing = createWidgetEditingController();
 	const views = $derived(graph.views);
 	const projectName = $derived(views.get('projects', projectId)?.name ?? 'this project');
@@ -218,7 +228,7 @@
 	<!-- The listbox owns the keyboard (arrows, Enter); a row only takes the pointer. -->
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<div
-		id="widget-option-{option.key.replace(':', '-')}"
+		id={ids.option(option.key)}
 		data-key={option.key}
 		role="option"
 		tabindex="-1"
@@ -257,11 +267,11 @@
 
 		<div class="min-h-0 flex-1 overflow-y-auto px-6 pt-group pb-6">
 			<div class="flex flex-col gap-item">
-				<Label for="widget-describe" class="text-sm font-semibold text-foreground"
+				<Label for={ids.describe} class="text-sm font-semibold text-foreground"
 					>Describe what you need</Label
 				>
 				<Textarea
-					id="widget-describe"
+					id={ids.describe}
 					bind:value={description}
 					class="min-h-19"
 					placeholder="A tracker for our quarterly tax receipts, by person and category…"
@@ -283,7 +293,7 @@
 			</div>
 
 			<div class="flex flex-col gap-item pt-7">
-				<p id="widget-templates-label" class="text-sm font-semibold text-foreground">
+				<p id={ids.templates} class="text-sm font-semibold text-foreground">
 					Or start from a template
 				</p>
 				<div class="grid gap-6 sm:grid-cols-[260px_minmax(0,1fr)]">
@@ -291,10 +301,8 @@
 						bind:this={list}
 						role="listbox"
 						tabindex="0"
-						aria-labelledby="widget-templates-label"
-						aria-activedescendant={focused
-							? `widget-option-${focused.key.replace(':', '-')}`
-							: undefined}
+						aria-labelledby={ids.templates}
+						aria-activedescendant={focused ? ids.option(focused.key) : undefined}
 						class="flex flex-col gap-0.5 rounded-lg outline-offset-2"
 						{onkeydown}
 					>
@@ -334,9 +342,9 @@
 				</p>
 			{:else}
 				<div class="flex flex-col gap-bind sm:w-70">
-					<Label for="widget-name">Name</Label>
+					<Label for={ids.name}>Name</Label>
 					<Input
-						id="widget-name"
+						id={ids.name}
 						bind:value={name}
 						autocomplete="off"
 						oninput={() => (named = true)}

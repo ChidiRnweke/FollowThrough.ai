@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { WeeklyReads } from '$lib/models/context-usage';
 import type { DateTime } from '$lib/models/workspace';
@@ -17,6 +18,9 @@ const activity: WeeklyReads[] = [
 
 it('splits the weeks by kind with a legend naming each kind', async () => {
 	const screen = await render(UsageOverTimeChart, { activity });
+	// The pointer stays where an earlier spec file left it. Resting over a bar of the chart drawn
+	// By kind, it opened that bar's tooltip, which names "Notes" too. Rest it on the heading.
+	await userEvent.hover(screen.getByText('What the agent read each week'));
 	// Test pages carry no app stylesheet, so the chart has no height and its tooltip layer lies
 	// over the toggle; click the element itself rather than whatever is at its position.
 	const byKind = screen.getByRole('radio', { name: 'By kind' });
