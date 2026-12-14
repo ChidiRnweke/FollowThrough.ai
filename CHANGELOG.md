@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.16.0](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.15.4...v6.16.0) (2026-12-14)
+
+
+### Features
+
+* **widgets:** show authors a whole record picker and keep every record ([#558](https://github.com/ChidiRnweke/FollowThrough.ai/issues/558)) ([69894ca](https://github.com/ChidiRnweke/FollowThrough.ai/commit/69894ca8d49ddd395b19e1073bbe672227bb1773))
+
 ## [6.15.4](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.15.3...v6.15.4) (2026-12-14)
 
 
