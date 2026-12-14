@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { ShellContext } from '$lib/models/workspace-views';
 	import type { DrawioEmbedViews } from '$lib/controllers/workspace/views';
+	import type { NewNoteBodies } from '$lib/models/note-markdown';
 
 	import { workspaceSession } from '$lib/factories/workspace/session';
 	import type { AgentPreferenceValues } from '$lib/models/agent';
@@ -37,6 +38,7 @@
 		tool,
 		shell,
 		drawioEmbeds,
+		noteBodies,
 		preferences,
 		onapprove,
 		onreject,
@@ -53,6 +55,8 @@
 		 * uses, so the person sees the diagrams of the note they approve.
 		 */
 		drawioEmbeds: DrawioEmbedViews;
+		/** Reads a proposed new note's body, and reports a read that failed by a fault. */
+		noteBodies: NewNoteBodies;
 		/** The settings in force, so a change to them can be shown as a change and not a value. */
 		preferences?: AgentPreferenceValues;
 		onapprove: () => void;
@@ -142,6 +146,7 @@
 				saved: saved?.type === 'widgets' ? saved.value : null
 			};
 		}
+		if (tool.name === 'create_note') return { kind: 'new_note', bodies: noteBodies };
 		if (isNoteBodyTool(tool.name))
 			return {
 				kind: 'note_review',
@@ -154,6 +159,19 @@
 	});
 
 	const preview = $derived(approvalPreview(tool.name, tool.arguments, approvalBaseline));
+	/**
+	 * A read of the new note's body that failed by a fault, not a limit of this device, reaches
+	 * an operator once for this card. The preview is derived again when its inputs change, and
+	 * each derivation reads the body again; a report per derivation would repeat one fault.
+	 */
+	let reportedFailure = false;
+	$effect(() => {
+		if (reportedFailure) return;
+		if (preview.kind !== 'note' || preview.change.kind !== 'unpreviewed') return;
+		if (preview.change.why.kind !== 'failed') return;
+		reportedFailure = true;
+		noteBodies.reportFailure(preview.change.why.error);
+	});
 	const approvalUnavailable = $derived(
 		preview.kind === 'note' && preview.change.kind === 'failure'
 	);
@@ -343,9 +361,11 @@
 			<!-- A prediction this device could not make is not a refusal: the server reads the
 			     Markdown again and decides, so Approve and Reject stay. -->
 			<p class="text-sm text-muted-foreground">
-				{preview.change.reason === 'too_large'
+				{preview.change.why.kind === 'too_large'
 					? 'This note is too large to preview here. The server checks it when you approve.'
-					: 'This note cannot be previewed here. The server checks it when you approve.'}
+					: preview.change.why.kind === 'too_deep'
+						? 'This note cannot be previewed here. The server checks it when you approve.'
+						: 'The preview failed here. The server checks it when you approve.'}
 			</p>
 			<Collapsible.Root>
 				<Collapsible.Trigger class="flex items-center gap-1 text-sm text-muted-foreground">

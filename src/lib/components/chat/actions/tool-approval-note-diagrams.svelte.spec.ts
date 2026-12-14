@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import '../../../../routes/layout.css';
 import { createWorkspaceViews } from '$lib/factories/workspace/views';
+import { recordingNoteBodies } from '$lib/testing/agent/fixtures/note-bodies';
 import type { AgentPayloadObject } from '$lib/models/agent/payload';
 import type { AgentToolName } from '$lib/models/agent/tool-catalog';
 import type { NoteChangeReview, ProseMirrorDocument, ProseMirrorNode } from '$lib/models/notes';
@@ -91,6 +92,7 @@ const show = (tool: ChatToolActivity) =>
 	render(ToolApprovalCard, {
 		tool,
 		drawioEmbeds: views,
+		noteBodies: recordingNoteBodies().bodies,
 		onapprove: () => {},
 		onreject: () => {},
 		onaskagain: () => {}
@@ -212,6 +214,7 @@ describe('A new note this device cannot preview', () => {
 				unreadable
 			],
 			drawioEmbeds: views,
+			noteBodies: recordingNoteBodies().bodies,
 			onapprove: () => {},
 			onreject: () => {},
 			onaskagain: () => {}
@@ -274,5 +277,79 @@ describe('A new note the card can only describe', () => {
 			.toBeVisible();
 		expect(document.body.textContent).not.toContain('Untitled note');
 		await expect.element(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+	});
+});
+
+/**
+ * A reader that fails by a fault, not a limit of this device. The fault was rethrown from the
+ * card's preview, outside its own error boundary, so the whole chat turn was replaced by
+ * "Couldn't display this turn", Approve and Reject with it, and the run stalled on a call
+ * nobody could answer.
+ */
+describe('A new note whose preview fails by a fault', () => {
+	const failing = () =>
+		recordingNoteBodies(() => {
+			throw new TypeError('The reader broke');
+		});
+	const proposal = pending('create_note', {
+		projectId: testProjectId(),
+		title: 'Ingest runbook',
+		markdown: 'When ingest backs up, check each hop.'
+	});
+
+	it('says the preview failed, keeps Approve and Reject, and reports the fault once', async () => {
+		const { bodies, reported } = failing();
+		const screen = render(ToolApprovalCard, {
+			tool: proposal,
+			drawioEmbeds: views,
+			noteBodies: bodies,
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+		await expect
+			.element(
+				screen.getByText('The preview failed here. The server checks it when you approve.', {
+					exact: true
+				})
+			)
+			.toBeVisible();
+		await expect.element(screen.getByText('Create note · Ingest runbook')).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+		await expect.element(screen.getByRole('button', { name: 'Reject' })).toBeEnabled();
+		expect(reported.map((error) => `${error.name}: ${error.message}`)).toEqual([
+			'TypeError: The reader broke'
+		]);
+	});
+
+	it('keeps the rest of the bundle it is part of', async () => {
+		const screen = render(ToolApprovalGroup, {
+			tools: [
+				{
+					...pending('create_todos', {
+						requestId: '00000000-0000-4000-8000-0000000000bb',
+						projectId: testProjectId(),
+						todos: [{ title: 'Read the runbook' }]
+					}),
+					callId: '00000000-0000-4000-8000-0000000000ab'
+				},
+				proposal
+			],
+			drawioEmbeds: views,
+			noteBodies: failing().bodies,
+			onapprove: () => {},
+			onreject: () => {},
+			onaskagain: () => {}
+		});
+		await expect.element(screen.getByText('Read the runbook', { exact: true })).toBeVisible();
+		await expect
+			.element(
+				screen.getByText('The preview failed here. The server checks it when you approve.', {
+					exact: true
+				})
+			)
+			.toBeVisible();
+		await expect.element(screen.getByRole('button', { name: 'Approve all (2)' })).toBeEnabled();
+		await expect.element(screen.getByRole('button', { name: 'Reject all' })).toBeEnabled();
 	});
 });

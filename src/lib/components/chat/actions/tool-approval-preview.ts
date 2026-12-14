@@ -1,6 +1,5 @@
 import type { Note, NoteChangeReview, NoteId } from '$lib/models/notes';
-import { NoteMarkdownCodec } from '$lib/infrastructure/notes/markdown';
-const noteMarkdown = new NoteMarkdownCodec();
+import type { NoteMarkdownReader } from '$lib/models/note-markdown';
 import type { AgentPreferenceValues } from '$lib/models/agent';
 import type { AgentPayloadObject } from '$lib/models/agent/payload';
 import type { FieldChange } from '$lib/components/agent';
@@ -56,6 +55,8 @@ export type ApprovalBaseline =
 	/** Nothing to compare — still loading, or this tool has no before-image. */
 	| { readonly kind: 'none' }
 	| { readonly kind: 'note_review'; readonly review: NoteChangeReview }
+	/** A new note: its body is read on this device, with the reader the server uses. */
+	| { readonly kind: 'new_note'; readonly bodies: NoteMarkdownReader }
 	| { readonly kind: 'diagram'; readonly labels: readonly string[]; readonly title: string }
 	| { readonly kind: 'preferences'; readonly preferences: AgentPreferenceValues }
 	/** The widget an edit names, as this device holds it now. */
@@ -230,18 +231,26 @@ export type NoteChange =
 			readonly document: Note['document'];
 	  }
 	/**
-	 * A new note whose Markdown this device does not read into a note: too large to read here
-	 * without stalling the page, or nested past this browser's stack. The server reads it again
+	 * A new note whose Markdown this device did not read into a note. The server reads it again
 	 * and decides; the browser only predicts, so the person can still approve. The card says
 	 * why there is no preview and shows the Markdown as it was sent.
 	 */
 	| {
 			readonly kind: 'unpreviewed';
-			readonly reason: 'too_large' | 'too_deep';
+			readonly why: UnpreviewedBody;
 			readonly title: NewNoteTitle;
 			readonly markdown: string;
 	  }
 	| { readonly kind: 'failure'; readonly problems: readonly string[] };
+
+/** Why a new note's body was not read into a preview here. */
+export type UnpreviewedBody =
+	/** Too large to read without stalling the page. */
+	| { readonly kind: 'too_large' }
+	/** Nested past this browser's stack; the server's reader need not overflow. */
+	| { readonly kind: 'too_deep' }
+	/** The reader failed for another reason: a bug, kept for the card to report. */
+	| { readonly kind: 'failed'; readonly error: Error };
 
 /**
  * The title a new note was sent with, as sent. A blank one is no title: the server trims it
@@ -258,25 +267,33 @@ export type NewNoteTitle =
  */
 const PREVIEWABLE_MARKDOWN = 200_000;
 
-/** A new note's body as this device reads it, with the codec the server uses. */
+/** A new note's body as this device reads it, with the reader the server uses. */
 const readNewBody = (
-	markdown: string
+	markdown: string,
+	bodies: NoteMarkdownReader
 ):
 	| { readonly kind: 'read'; readonly document: Note['document'] }
-	| { readonly kind: 'failure'; readonly reason: 'too_large' | 'too_deep' } => {
-	if (markdown.length > PREVIEWABLE_MARKDOWN) return { kind: 'failure', reason: 'too_large' };
+	| { readonly kind: 'failure'; readonly why: UnpreviewedBody } => {
+	if (markdown.length > PREVIEWABLE_MARKDOWN)
+		return { kind: 'failure', why: { kind: 'too_large' } };
 	try {
-		return { kind: 'read', document: noteMarkdown.read(markdown).document };
+		return { kind: 'read', document: bodies.read(markdown).document };
 	} catch (error) {
 		// A body nested past this browser's stack overflows it here, where the server's reader
-		// need not; the server checks the write anyway. Any other throw is not a limit of this
-		// device, and is not dressed as one.
-		if (error instanceof RangeError) return { kind: 'failure', reason: 'too_deep' };
-		throw error;
+		// need not. Anything else is a fault in the reader, not a limit of this device: it is
+		// kept for the card to report and to say plainly. Rethrown, it took down the whole turn,
+		// Approve and Reject with it, and a pending call nobody can answer stalls the run.
+		return {
+			kind: 'failure',
+			why:
+				error instanceof RangeError
+					? { kind: 'too_deep' }
+					: { kind: 'failed', error: error instanceof Error ? error : new Error(String(error)) }
+		};
 	}
 };
 
-const createdNote = (args: AgentPayloadObject): ApprovalPreview => {
+const createdNote = (args: AgentPayloadObject, bodies: NoteMarkdownReader): ApprovalPreview => {
 	const { projectId, title, markdown } = args;
 	// A note without a body is its title and place, which the argument fields already say; a
 	// call without a project fails on the server, which lists the projects to choose from.
@@ -285,7 +302,7 @@ const createdNote = (args: AgentPayloadObject): ApprovalPreview => {
 		typeof title === 'string' && title.trim()
 			? { kind: 'titled', text: title }
 			: { kind: 'untitled' };
-	const body = readNewBody(markdown);
+	const body = readNewBody(markdown, bodies);
 	return {
 		kind: 'note',
 		change:
@@ -296,7 +313,7 @@ const createdNote = (args: AgentPayloadObject): ApprovalPreview => {
 						title: sent,
 						document: body.document
 					}
-				: { kind: 'unpreviewed', reason: body.reason, title: sent, markdown }
+				: { kind: 'unpreviewed', why: body.why, title: sent, markdown }
 	};
 };
 
@@ -515,7 +532,11 @@ export const approvalPreview = (
 			)
 		};
 	if (WIDGET_TOOLS.has(name)) return { kind: 'widget', change: widgetChange(name, args, baseline) };
-	if (name === 'create_note') return createdNote(args);
+	// Without a reader for its body, a new note is described by its arguments.
+	if (name === 'create_note')
+		return baseline.kind === 'new_note'
+			? createdNote(args, baseline.bodies)
+			: { kind: 'arguments' };
 	if (!NOTE_BODY_TOOLS.has(name)) return { kind: 'arguments' };
 	if (baseline.kind !== 'note_review')
 		return {

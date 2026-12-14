@@ -36,12 +36,13 @@ const length = (value: number | undefined): value is number =>
  * shape before the image decodes. draw.io writes a viewBox; a width and height in pixels serve
  * when it does not. The SVG was sanitised when it was stored, so this only reads two attributes.
  *
- * The root is found with `indexOf`, once: a pattern over the whole text rescanned it from
+ * The root is found by one search for `<svg` and one `indexOf` for its `>`: a pattern over the whole text rescanned it from
  * every `<svg` without a `>`, and 2 MB of them did not finish. The check that every number is
  * finite mirrors the viewBox reader of the export preparation, which services may not import.
  */
 const previewSize = (svg: string): DrawioPreviewSize => {
-	const start = svg.toLowerCase().indexOf('<svg');
+	// A literal pattern searches in place; lower-casing first copied the whole SVG per embed.
+	const start = svg.search(/<svg/i);
 	const end = start === -1 ? -1 : svg.indexOf('>', start);
 	const root = end === -1 ? '' : svg.slice(start, end + 1);
 	const attribute = (name: string) =>

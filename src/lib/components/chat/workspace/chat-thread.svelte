@@ -22,6 +22,7 @@
 	import ChatStarters from '../chat-starters.svelte';
 	import ToolApprovalGroup from '../actions/tool-approval-group.svelte';
 	import { workspaceViews } from '$lib/factories/workspace/session';
+	import { newNoteBodies } from '$lib/factories/agent/note-bodies';
 	import TurnActivity from '../actions/turn-activity.svelte';
 	import { chatPartGroupKey, groupChatParts } from '../chat-parts';
 	import ChatHistoryList from './chat-history-list.svelte';
@@ -326,6 +327,7 @@
 											tools={group.tools}
 											{shell}
 											drawioEmbeds={workspaceViews}
+											noteBodies={newNoteBodies}
 											{preferences}
 											busy={deciding || executionDisabled}
 											onapprove={() => onapprove(entry, group.tools)}

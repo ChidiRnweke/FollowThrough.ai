@@ -17,9 +17,11 @@ import ToolApprovalGroup from './tool-approval-group.svelte';
 import WidgetApproval from './widget-approval.svelte';
 import { approvalPreview, type WidgetApprovalChange } from './tool-approval-preview';
 import { createWorkspaceViews } from '$lib/factories/workspace/views';
+import { recordingNoteBodies } from '$lib/testing/agent/fixtures/note-bodies';
 
 /** No diagrams: these calls embed none. */
 const drawioEmbeds = createWorkspaceViews(new Map());
+const noteBodies = recordingNoteBodies().bodies;
 
 const PROJECT_ID = 'e0d3f07c-460b-40c3-9b8c-a8dc00ddc565' as ProjectId;
 const NOTE_ID = '9e8e1812-0a7c-474d-96e4-65c5b60b3f75' as NoteId;
@@ -69,6 +71,7 @@ const renderCard = (tool: ChatToolActivity, onaskagain = (_: string) => {}) =>
 		tool,
 		shell,
 		drawioEmbeds,
+		noteBodies,
 		onapprove: () => {},
 		onreject: () => {},
 		onaskagain
@@ -227,6 +230,7 @@ describe('A refused widget proposal', () => {
 		const approvals: string[] = [];
 		const screen = await render(ToolApprovalCard, {
 			drawioEmbeds,
+			noteBodies,
 			tool: timelineProposal,
 			shell,
 			onapprove: () => void approvals.push('approved'),
@@ -248,6 +252,7 @@ describe('Turning a refused proposal down', () => {
 		const decisions: string[] = [];
 		const screen = await render(ToolApprovalCard, {
 			drawioEmbeds,
+			noteBodies,
 			tool: timelineProposal,
 			shell,
 			onapprove: () => {},
@@ -270,6 +275,7 @@ describe('A bundle that holds a refused widget proposal', () => {
 	const bundle = (onaskagain: (message: string) => void) =>
 		render(ToolApprovalGroup, {
 			drawioEmbeds,
+			noteBodies,
 			tools: [todos, { ...timelineProposal, callId: 'widget-call' }],
 			shell,
 			onapprove: () => {},
@@ -290,6 +296,7 @@ describe('A bundle that holds a refused widget proposal', () => {
 	it('says on its Approve that a change did not pass the check here', async () => {
 		const screen = await render(ToolApprovalGroup, {
 			drawioEmbeds,
+			noteBodies,
 			tools: [
 				todos,
 				{ ...savingsProposal, callId: 'savings-call' },

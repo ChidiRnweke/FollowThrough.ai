@@ -5,6 +5,7 @@ const embedRule = new DrawioEmbedRuleService();
 import { render } from 'vitest-browser-svelte';
 import NoteEditor from './note-editor.svelte';
 import NoteDiffEditor from './note-diff-editor.svelte';
+import NoteVersionDiff from './note-version-diff.svelte';
 import '../../../routes/layout.css';
 import type { DiagramId, DrawioEmbedResolution } from '$lib/models/diagrams';
 import type { ProseMirrorDocument } from '$lib/models/notes';
@@ -132,5 +133,32 @@ describe('A draw.io preview that states no size', () => {
 			resolveDrawio: () => tall
 		});
 		await expect.poll(drawnHeight).toBeLessThanOrEqual(48);
+	});
+});
+
+/**
+ * A read-only pane has no selection to show. Loading a document left the selection at its
+ * end, and a document that ends in a diagram drew that card with the editor's teal outline
+ * for a selected block, as if the reader had picked it.
+ */
+describe('A read-only pane whose document ends in a diagram', () => {
+	const endsInFigure = embedding(testDiagramId());
+	const resolved = embedRule.resolve(testProjectId(), drawioDiagramBuilder(madeInStudio));
+	/** How many blocks are drawn as selected, once the cards are on the page. */
+	const selectedBlocks = () =>
+		document.querySelectorAll('.diagram-node').length === 0
+			? 'not drawn'
+			: document.querySelectorAll('.ProseMirror-selectednode').length;
+
+	it.each(['candidate', 'split'] as const)('selects no block in the %s layout', async (layout) => {
+		render(NoteVersionDiff, {
+			base: endsInFigure,
+			candidate: endsInFigure,
+			baseLabel: 'Reviewed note',
+			candidateLabel: 'Proposed change',
+			layout,
+			resolveDrawio: () => resolved
+		});
+		await expect.poll(selectedBlocks).toBe(0);
 	});
 });
