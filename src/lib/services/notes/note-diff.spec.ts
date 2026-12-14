@@ -105,6 +105,52 @@ describe('diffNoteDocuments', () => {
 	});
 });
 
+// The editor inserts an empty paragraph between a heading and a diagram when it loads a note,
+// and its next save stores it. A note an agent wrote has none, so the person's first edit
+// added one they never typed or saw. A conflict review once washed it as a change.
+describe('an empty paragraph on one side only', () => {
+	const figure: ProseMirrorNode = { type: 'drawio', attrs: { diagramId: 'flow' } };
+	const empty: ProseMirrorParagraphNode = { type: 'paragraph' };
+
+	// Each pane counts what it folds. Counted on one side only, the panes disagreed:
+	// "6 unchanged blocks" over "7 unchanged blocks" for the same stretch of the note.
+	it('is left out of what a folded stretch counts, so both sides say the same', () => {
+		const before = ['One', 'Two', 'Three', 'Four', 'Five'].map(para);
+		const base = doc(...before, heading('Request path'), figure, para('alpha beta'));
+		const candidate = doc(...before, heading('Request path'), empty, figure, para('alpha gamma'));
+		const result = comparison.compare(base, candidate, { focus: true });
+		const folds = (side: typeof result.base) =>
+			side.kinds.flatMap((block) =>
+				block.kind === 'elided' ? [JSON.stringify(side.document.content?.[block.index])] : []
+			);
+		expect(folds(result.candidate)).toEqual(folds(result.base));
+	});
+
+	// A replacement run pairs its blocks by position. Counting the empty paragraph, the edited
+	// paragraph was paired with it and read as one block removed and another added.
+	it('is skipped when the blocks of a replacement are paired', () => {
+		const base = doc(heading('Request path'), para('alpha beta'), figure);
+		const candidate = doc(heading('Request path'), empty, para('alpha gamma'), figure);
+		expect(kindsOf(diffNoteDocuments(base, candidate))).toEqual({
+			base: ['context', 'edited', 'context'],
+			candidate: ['context', 'context', 'edited', 'context']
+		});
+	});
+
+	it('is not a change', () => {
+		const base = doc(heading('Request path'), figure, para('Each hop retries.'));
+		const candidate = doc(heading('Request path'), empty, figure, para('Each hop retries.'));
+		const result = comparison.compare(base, candidate, { focus: false });
+		expect({
+			counts: result.counts,
+			candidate: result.candidate.kinds.map((block) => block.kind)
+		}).toEqual({
+			counts: { added: 0, removed: 0 },
+			candidate: ['context', 'context', 'context', 'context']
+		});
+	});
+});
+
 describe('comparison summary', () => {
 	it('counts added and removed blocks', () => {
 		expect(

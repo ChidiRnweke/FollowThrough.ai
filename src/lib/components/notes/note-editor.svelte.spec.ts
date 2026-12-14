@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { DrawioEmbedRuleService } from '$lib/services/diagrams/embeds';
+/** Embeds resolved by the one rule, as the app resolves them. */
+const embedRule = new DrawioEmbedRuleService();
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { Editor, Node } from '@tiptap/core';
@@ -15,7 +18,8 @@ import {
 import type { DiagramId, DrawioEmbedResolution } from '$lib/models/diagrams';
 import {
 	drawioDiagramBuilder,
-	madeInStudio
+	madeInStudio,
+	testProjectId
 } from '$lib/testing/workspace/fixtures/domain-builders';
 import type { NoteId, ProseMirrorDocument } from '$lib/models/notes';
 import type { ProjectId } from '$lib/models/projects';
@@ -318,10 +322,11 @@ describe('Note editor keyboard integration', () => {
 					throw new Error('Not used by this test');
 				},
 				onrejectDrawio: async () => undefined,
-				resolveDrawio: (reference) => ({
-					kind: 'resolved',
-					diagram: drawioDiagramBuilder(madeInStudio, { id: reference as DiagramId })
-				})
+				resolveDrawio: (reference) =>
+					embedRule.resolve(
+						testProjectId(),
+						drawioDiagramBuilder(madeInStudio, { id: reference as DiagramId })
+					)
 			});
 			screen.component.focusEnd();
 			await userEvent.keyboard('{Backspace}');

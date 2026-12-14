@@ -278,6 +278,9 @@ type PairedKinds =
 	| { readonly kind: 'paired'; readonly base: DiffSideBlock; readonly candidate: DiffSideBlock }
 	| { readonly kind: 'unpaired' };
 
+const isEmptyParagraph = (block: ProseMirrorNode): boolean =>
+	block.type === 'paragraph' && (!('content' in block) || !block.content?.length);
+
 /**
  * How a replaced block reads against its replacement, when the two are versions of one
  * block rather than two different blocks: the same type, the same identity, and some text
@@ -346,24 +349,41 @@ const diffNoteDocuments = (base: ProseMirrorDocument, candidate: ProseMirrorDocu
 		const removed = change.removed ? change.value : [];
 		const added = change.removed && next?.added ? next.value : change.added ? change.value : [];
 		if (change.removed && next?.added) position += 1;
-		const removedKinds: DiffSideBlock[] = removed.map((_block, offset) => ({
+		// An empty paragraph says nothing a reader can weigh. The editor inserts one between a
+		// heading and a diagram when it loads a note, and its next save stores it, so a note an
+		// agent wrote gains one with the person's first edit. Marked, it was a change they never
+		// made; it reads as context on its side instead.
+		const removedKinds: DiffSideBlock[] = removed.map((block, offset) => ({
 			index: baseIndex + offset,
-			kind: 'removed'
+			kind: isEmptyParagraph(block) ? 'context' : 'removed'
 		}));
-		const addedKinds: DiffSideBlock[] = added.map((_block, offset) => ({
+		const addedKinds: DiffSideBlock[] = added.map((block, offset) => ({
 			index: candidateIndex + offset,
-			kind: 'added'
+			kind: isEmptyParagraph(block) ? 'context' : 'added'
 		}));
-		for (let offset = 0; offset < Math.min(removed.length, added.length); offset += 1) {
+		// Paired by position among the blocks that say something: an empty paragraph on one
+		// side would otherwise shift every pair after it, and an edited paragraph read as one
+		// block removed and another added.
+		const said = (blocks: readonly ProseMirrorNode[]) =>
+			blocks.flatMap((block, offset) => (isEmptyParagraph(block) ? [] : [offset]));
+		const removedSaid = said(removed);
+		const addedSaid = said(added);
+		for (
+			let pairIndex = 0;
+			pairIndex < Math.min(removedSaid.length, addedSaid.length);
+			pairIndex += 1
+		) {
+			const removedOffset = removedSaid[pairIndex]!;
+			const addedOffset = addedSaid[pairIndex]!;
 			const pair = pairBlocks(
-				removed[offset],
-				added[offset],
-				baseIndex + offset,
-				candidateIndex + offset
+				removed[removedOffset],
+				added[addedOffset],
+				baseIndex + removedOffset,
+				candidateIndex + addedOffset
 			);
 			if (pair.kind === 'unpaired') continue;
-			removedKinds[offset] = pair.base;
-			addedKinds[offset] = pair.candidate;
+			removedKinds[removedOffset] = pair.base;
+			addedKinds[addedOffset] = pair.candidate;
 		}
 		baseBlocks.push(...removedKinds);
 		candidateBlocks.push(...addedKinds);
@@ -381,9 +401,6 @@ const countNoteDiff = (diff: NoteDiff): NoteDiffCounts => {
 	for (const block of diff.base) if (block.kind !== 'context') removed += 1;
 	return { added, removed };
 };
-
-const isEmptyParagraph = (block: ProseMirrorNode): boolean =>
-	block.type === 'paragraph' && (!('content' in block) || !block.content?.length);
 
 /** One rendered top-level block, as much of it as alignment needs. */
 
@@ -461,6 +478,9 @@ const focusNoteDiffSide = (
 	});
 	const content: ProseMirrorNode[] = [];
 	const focused: FocusedSideBlock[] = [];
+	// An empty paragraph is folded away but not counted. It can be on one side only (the
+	// editor stores one between a heading and a diagram), and counted, the two panes named
+	// different numbers for the same stretch of the note.
 	let folded = 0;
 	const fold = () => {
 		if (folded === 0) return;
@@ -470,7 +490,7 @@ const focusNoteDiffSide = (
 	};
 	blocks.forEach((block, index) => {
 		if (!kept[index]) {
-			folded += 1;
+			if (!isEmptyParagraph(block)) folded += 1;
 			return;
 		}
 		fold();

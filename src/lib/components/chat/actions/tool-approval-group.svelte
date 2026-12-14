@@ -8,6 +8,8 @@
 	} from './tool-approval-preview';
 	import * as Icon from '$lib/components/icons';
 	import type { ShellContext } from '$lib/models/workspace-views';
+	import type { DrawioEmbedViews } from '$lib/controllers/workspace/views';
+	import type { NewNoteBodies } from '$lib/models/note-markdown';
 
 	import type { AgentPreferenceValues } from '$lib/models/agent';
 
@@ -18,6 +20,8 @@
 	let {
 		tools,
 		shell,
+		drawioEmbeds,
+		noteBodies,
 		preferences,
 		busy = false,
 		onapprove,
@@ -26,6 +30,10 @@
 	}: {
 		tools: readonly ChatToolActivity[];
 		shell?: ShellContext;
+		/** Which diagram each draw.io embed in a proposed note shows. */
+		drawioEmbeds: DrawioEmbedViews;
+		/** Reads a proposed new note's body, and reports a read that failed by a fault. */
+		noteBodies: NewNoteBodies;
 		preferences?: AgentPreferenceValues;
 		busy?: boolean;
 		onapprove: () => void;
@@ -82,6 +90,8 @@
 			<ToolApprovalCard
 				{tool}
 				{shell}
+				{drawioEmbeds}
+				{noteBodies}
 				{preferences}
 				showFooter={false}
 				framed={false}
@@ -113,6 +123,8 @@
 	<ToolApprovalCard
 		tool={tools[0]}
 		{shell}
+		{drawioEmbeds}
+		{noteBodies}
 		{preferences}
 		{busy}
 		{onapprove}

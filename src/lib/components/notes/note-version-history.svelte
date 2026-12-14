@@ -39,7 +39,7 @@
 		/** Per-note stores so embedded todos resolve against this note. */
 		perNote?: PerNoteEditorSlot;
 		/** Which diagram each draw.io block shows, so the panes draw them as the note does. */
-		resolveDrawio?: (reference: string) => DrawioEmbedResolution;
+		resolveDrawio: (reference: string) => DrawioEmbedResolution;
 		noteId?: NoteId;
 		onselect: (revisionId: NoteRevision['id']) => void;
 		onrestore: (revisionId: NoteRevision['id']) => Promise<boolean>;

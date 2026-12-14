@@ -55,8 +55,11 @@
 		 */
 		compact?: boolean;
 		perNote?: PerNoteEditorSlot;
-		/** Which diagram each draw.io block shows; without it a block says it is not shown here. */
-		resolveDrawio?: (reference: string) => DrawioEmbedResolution;
+		/**
+		 * Which diagram each draw.io block shows, by the rule the note's editor uses. Every pane
+		 * that draws a note's content has one, so a diagram reads the same here as in the note.
+		 */
+		resolveDrawio: (reference: string) => DrawioEmbedResolution;
 		noteId?: NoteId;
 		class?: string;
 	} = $props();
@@ -75,9 +78,11 @@
 				// Note links stay inert in a review pane: there is no pane to open them in,
 				// and a click must not navigate away from the comparison.
 				onOpenNoteLink: () => true,
-				// Fixed when the editor is built: `createEditor` runs once, and a pane is mounted
-				// either with its note's diagrams or without them for its lifetime.
-				...(resolveDrawio ? { getDrawioDiagram: resolveDrawio } : {}),
+				// Asked per embed when its card draws, so the answer follows the device's diagrams.
+				getDrawioDiagram: (reference) => resolveDrawio(reference),
+				// A compact pane has a height cap, so a diagram there is drawn whole at a small size
+				// rather than cut off; the full review and the note draw it at full size.
+				drawioFit: compact ? 'bounded' : 'full',
 				resolveDrawioHref: (reference) =>
 					noteId ? `/notes/${noteId}/diagrams/${reference}` : undefined
 			},

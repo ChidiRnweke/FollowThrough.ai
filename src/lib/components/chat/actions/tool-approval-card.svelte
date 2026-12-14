@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { ShellContext } from '$lib/models/workspace-views';
+	import type { DrawioEmbedViews } from '$lib/controllers/workspace/views';
+	import type { NewNoteBodies } from '$lib/models/note-markdown';
 
 	import { workspaceSession } from '$lib/factories/workspace/session';
 	import type { AgentPreferenceValues } from '$lib/models/agent';
@@ -9,6 +11,7 @@
 	const diagramReviews = createDiagramReviews();
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
+	import * as Collapsible from '$lib/components/ui/collapsible';
 	import { Tip } from '$lib/components/ui/tooltip';
 	import * as Icon from '$lib/components/icons';
 	import NoteVersionDiff from '../../notes/note-version-diff.svelte';
@@ -23,8 +26,10 @@
 	import { ConnectorLogo } from '$lib/components/connectors';
 	import {
 		approvalPreview,
+		firstPreviewFaultReport,
 		isNoteBodyTool,
 		type ApprovalBaseline,
+		type NewNoteTitle,
 		type WidgetRefusal
 	} from './tool-approval-preview';
 	import { approvalFields, argumentLabel, noteTitle } from './tool-approval-fields';
@@ -33,6 +38,8 @@
 	let {
 		tool,
 		shell,
+		drawioEmbeds,
+		noteBodies,
 		preferences,
 		onapprove,
 		onreject,
@@ -44,6 +51,13 @@
 	}: {
 		tool: ChatToolActivity;
 		shell?: ShellContext;
+		/**
+		 * Which diagram each draw.io embed in a proposed note shows, by the rule the note's editor
+		 * uses, so the person sees the diagrams of the note they approve.
+		 */
+		drawioEmbeds: DrawioEmbedViews;
+		/** Reads a proposed new note's body, and reports a read that failed by a fault. */
+		noteBodies: NewNoteBodies;
 		/** The settings in force, so a change to them can be shown as a change and not a value. */
 		preferences?: AgentPreferenceValues;
 		onapprove: () => void;
@@ -133,6 +147,7 @@
 				saved: saved?.type === 'widgets' ? saved.value : null
 			};
 		}
+		if (tool.name === 'create_note') return { kind: 'new_note', bodies: noteBodies };
 		if (isNoteBodyTool(tool.name))
 			return {
 				kind: 'note_review',
@@ -145,6 +160,18 @@
 	});
 
 	const preview = $derived(approvalPreview(tool.name, tool.arguments, approvalBaseline));
+	/**
+	 * A read of the new note's body that failed by a fault, not a limit of this device, reaches
+	 * an operator once for this call on this page. The preview is derived again when its inputs
+	 * change, and the card is drawn again when the turn's calls regroup into a bundle; each would
+	 * otherwise report the one fault again.
+	 */
+	$effect(() => {
+		if (preview.kind !== 'note' || preview.change.kind !== 'unpreviewed') return;
+		if (preview.change.why.kind !== 'failed') return;
+		const call = tool.callId ?? `${tool.name}\u0000${preview.change.markdown}`;
+		if (firstPreviewFaultReport(call)) noteBodies.reportFailure(preview.change.why.error);
+	});
 	const approvalUnavailable = $derived(
 		preview.kind === 'note' && preview.change.kind === 'failure'
 	);
@@ -191,9 +218,14 @@
 	const fields = $derived(approvalFields(tool.arguments, shell));
 	const subject = $derived(
 		preview.kind === 'note'
-			? preview.change.kind === 'prepared'
-				? preview.change.title
-				: 'Note'
+			? preview.change.kind === 'failure'
+				? 'Note'
+				: preview.change.kind === 'prepared'
+					? preview.change.title
+					: // A blank title is no title; the card names nothing the server will not.
+						preview.change.title.kind === 'titled'
+						? preview.change.title.text
+						: undefined
 			: preview.kind === 'diagram'
 				? preview.change.title
 				: preview.kind === 'widget' &&
@@ -217,7 +249,7 @@
 	 */
 	const expandable = $derived(
 		preview.kind === 'note'
-			? preview.change.kind === 'prepared'
+			? preview.change.kind === 'prepared' || preview.change.kind === 'created'
 			: preview.kind === 'arguments' && (fields.items?.length ?? 0) > COMPACT_ITEM_CAP
 	);
 	const consequence = $derived(approvalConsequence(tool));
@@ -247,7 +279,7 @@
 
 	/** Long string payloads are prose the model wrote, so they read as prose. */
 	const proseFields = $derived(
-		isNoteBodyTool(tool.name)
+		isNoteBodyTool(tool.name) || preview.kind === 'note'
 			? []
 			: Object.entries(tool.arguments)
 					.filter(([, value]) => typeof value === 'string' && value.length > 120)
@@ -260,6 +292,15 @@
 		<span class="text-muted-foreground">{title}</span>
 		{labels.join(', ')}
 	</p>
+{/snippet}
+
+{#snippet untitled(title: NewNoteTitle)}
+	{#if title.kind === 'untitled'}
+		<!-- Said, not decided: the server refuses it, and the person may still send it. -->
+		<p class="text-sm text-destructive">
+			This note has no title. The server refuses a note without one.
+		</p>
+	{/if}
 {/snippet}
 
 {#snippet changeBody(compact: boolean)}
@@ -299,7 +340,8 @@
 			{#each preview.change.problems as problem (problem)}
 				<p class="text-sm text-destructive">{problem}</p>
 			{/each}
-		{:else}
+		{:else if preview.change.kind === 'prepared'}
+			{@const noteId = preview.change.noteId}
 			<NoteVersionDiff
 				base={preview.change.body.base}
 				candidate={preview.change.body.candidate}
@@ -309,10 +351,53 @@
 				frame={compact ? 'bare' : 'box'}
 				focus={compact}
 				{compact}
+				resolveDrawio={(reference) => drawioEmbeds.noteDrawioEmbed(noteId, reference)}
 			/>
 			<p class="text-sm text-muted-foreground">
 				Reviewed revision {preview.change.revision}. If the note changes, a new review is required.
 			</p>
+		{:else if preview.change.kind === 'unpreviewed'}
+			{@render untitled(preview.change.title)}
+			<!-- A prediction this device could not make is not a refusal: the server reads the
+			     Markdown again and decides, so Approve and Reject stay. -->
+			<p class="text-sm text-muted-foreground">
+				{preview.change.why.kind === 'too_large'
+					? 'This note is too large to preview here. The server checks it when you approve.'
+					: preview.change.why.kind === 'too_deep'
+						? 'This note cannot be previewed here. The server checks it when you approve.'
+						: 'The preview failed here. The server checks it when you approve.'}
+			</p>
+			<Collapsible.Root>
+				<Collapsible.Trigger class="flex items-center gap-1 text-sm text-muted-foreground">
+					<Icon.ChevronDown class="size-3.5" />Markdown as sent
+				</Collapsible.Trigger>
+				<Collapsible.Content class="pt-2">
+					<pre
+						class="max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs break-all whitespace-pre-wrap">{preview
+							.change.markdown}</pre>
+				</Collapsible.Content>
+			</Collapsible.Root>
+			{#if fields.location}
+				<p class="provenance-caption pt-1">{fields.location}</p>
+			{/if}
+		{:else}
+			<!-- The whole new note, as it will read: there is nothing before it to compare with. -->
+			{@render untitled(preview.change.title)}
+			{@const projectId = preview.change.projectId}
+			<NoteVersionDiff
+				base={preview.change.document}
+				candidate={preview.change.document}
+				baseLabel="New note"
+				candidateLabel="New note"
+				layout="candidate"
+				frame={compact ? 'bare' : 'box'}
+				showCounts={false}
+				{compact}
+				resolveDrawio={(reference) => drawioEmbeds.drawioEmbed(projectId, reference)}
+			/>
+			{#if fields.location}
+				<p class="provenance-caption pt-1">{fields.location}</p>
+			{/if}
 		{/if}
 	{:else if preview.kind === 'settings'}
 		<!-- The same `from → to` renderer the settled row uses, so the question asked before the

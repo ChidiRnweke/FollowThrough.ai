@@ -29,7 +29,7 @@ const setup = async (
 	const { resources } = fixture;
 	if (status === 'queued') {
 		await resources.create({ kind: 'createProject', id: project.id, name: project.name });
-		return { resources, project, identity };
+		return { resources, views: fixture.views, project, identity };
 	}
 	await fixture.store({ type: 'projects', value: { ...project, name: 'Original' } });
 	const draft = resources.draft({ type: 'projects', id: [project.id] });
@@ -60,12 +60,12 @@ const setup = async (
 			throw new Error('The server has not answered yet');
 	});
 	resources.setOnline(false);
-	return { resources, project, identity };
+	return { resources, views: fixture.views, project, identity };
 };
 
 it('discards an explicitly reviewed new local project', async () => {
-	const { resources } = await setup();
-	const screen = render(WorkspaceWriteReview, { resources, open: true });
+	const { resources, views } = await setup();
+	const screen = render(WorkspaceWriteReview, { resources, drawioEmbeds: views, open: true });
 	await screen.getByRole('button', { name: 'Review My project', exact: true }).click();
 	await screen.getByRole('button', { name: 'Discard…', exact: true }).click();
 	await screen.getByRole('button', { name: 'Discard change', exact: true }).click();
@@ -73,15 +73,15 @@ it('discards an explicitly reviewed new local project', async () => {
 });
 
 it('shows the server rejection while preserving the local edit', async () => {
-	const { resources } = await setup('rejected');
-	const screen = render(WorkspaceWriteReview, { resources, open: true });
+	const { resources, views } = await setup('rejected');
+	const screen = render(WorkspaceWriteReview, { resources, drawioEmbeds: views, open: true });
 	await screen.getByRole('button', { name: 'Review My project', exact: true }).click();
 	await expect.element(screen.getByRole('alert')).toHaveTextContent('The project is archived');
 });
 
 it('compares the authoritative conflict value before keeping a change', async () => {
-	const { resources } = await setup('conflict');
-	const screen = render(WorkspaceWriteReview, { resources, open: true });
+	const { resources, views } = await setup('conflict');
+	const screen = render(WorkspaceWriteReview, { resources, drawioEmbeds: views, open: true });
 	await screen.getByRole('button', { name: 'Review My project', exact: true }).click();
 	await expect
 		.poll(async () => ({
@@ -95,8 +95,8 @@ it('compares the authoritative conflict value before keeping a change', async ()
 });
 
 it('refuses to discard dependent input added after review started', async () => {
-	const { resources, project, identity } = await setup();
-	const screen = render(WorkspaceWriteReview, { resources, open: true });
+	const { resources, views, project, identity } = await setup();
+	const screen = render(WorkspaceWriteReview, { resources, drawioEmbeds: views, open: true });
 	await screen.getByRole('button', { name: 'Review My project', exact: true }).click();
 	const draft = resources.draft(identity);
 	await draft.read();
@@ -109,16 +109,16 @@ it('refuses to discard dependent input added after review started', async () => 
 });
 
 it('closes retained change details when the account session stops', async () => {
-	const { resources } = await setup();
-	const screen = render(WorkspaceWriteReview, { resources, open: true });
+	const { resources, views } = await setup();
+	const screen = render(WorkspaceWriteReview, { resources, drawioEmbeds: views, open: true });
 	await screen.getByRole('button', { name: 'Review My project', exact: true }).click();
 	started.forEach((workspace) => workspace.stop());
 	await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
 });
 
 it('offers no send action for an offline queued change', async () => {
-	const { resources } = await setup();
-	const screen = render(WorkspaceWriteReview, { resources, open: true });
+	const { resources, views } = await setup();
+	const screen = render(WorkspaceWriteReview, { resources, drawioEmbeds: views, open: true });
 	await screen.getByRole('button', { name: 'Review My project', exact: true }).click();
 	await expect
 		.element(screen.getByRole('button', { name: /Send now|Sync now/ }))
@@ -126,8 +126,8 @@ it('offers no send action for an offline queued change', async () => {
 });
 
 it('cancels the destructive decision without changing saved intent', async () => {
-	const { resources } = await setup();
-	const screen = render(WorkspaceWriteReview, { resources, open: true });
+	const { resources, views } = await setup();
+	const screen = render(WorkspaceWriteReview, { resources, drawioEmbeds: views, open: true });
 	await screen.getByRole('button', { name: 'Review My project', exact: true }).click();
 	await screen.getByRole('button', { name: /^Discard/ }).click();
 	const beforeCancel = resources.pending.length;

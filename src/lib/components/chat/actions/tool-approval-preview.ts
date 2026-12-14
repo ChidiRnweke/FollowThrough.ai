@@ -1,4 +1,5 @@
-import type { Note, NoteChangeReview } from '$lib/models/notes';
+import type { Note, NoteChangeReview, NoteId } from '$lib/models/notes';
+import type { NoteMarkdownReader } from '$lib/models/note-markdown';
 import type { AgentPreferenceValues } from '$lib/models/agent';
 import type { AgentPayloadObject } from '$lib/models/agent/payload';
 import type { FieldChange } from '$lib/components/agent';
@@ -54,6 +55,8 @@ export type ApprovalBaseline =
 	/** Nothing to compare — still loading, or this tool has no before-image. */
 	| { readonly kind: 'none' }
 	| { readonly kind: 'note_review'; readonly review: NoteChangeReview }
+	/** A new note: its body is read on this device, with the reader the server uses. */
+	| { readonly kind: 'new_note'; readonly bodies: NoteMarkdownReader }
 	| { readonly kind: 'diagram'; readonly labels: readonly string[]; readonly title: string }
 	| { readonly kind: 'preferences'; readonly preferences: AgentPreferenceValues }
 	/** The widget an edit names, as this device holds it now. */
@@ -207,14 +210,125 @@ const settingsChange = (
 	return { changes, settingsHref: href };
 };
 
+/**
+ * What a note approval shows. Each arm names where the note lives, so the card can say which
+ * diagram each draw.io embed in it shows by the same rule as the note's editor.
+ */
 export type NoteChange =
+	/** A change to a note's body, as the server reviewed it. */
 	| {
 			readonly kind: 'prepared';
+			readonly noteId: NoteId;
 			readonly title: string;
 			readonly body: { readonly base: Note['document']; readonly candidate: Note['document'] };
 			readonly revision: number;
 	  }
+	/** A new note with a body, read from the Markdown the server will read it from. */
+	| {
+			readonly kind: 'created';
+			readonly projectId: ProjectId;
+			readonly title: NewNoteTitle;
+			readonly document: Note['document'];
+	  }
+	/**
+	 * A new note whose Markdown this device did not read into a note. The server reads it again
+	 * and decides; the browser only predicts, so the person can still approve. The card says
+	 * why there is no preview and shows the Markdown as it was sent.
+	 */
+	| {
+			readonly kind: 'unpreviewed';
+			readonly why: UnpreviewedBody;
+			readonly title: NewNoteTitle;
+			readonly markdown: string;
+	  }
 	| { readonly kind: 'failure'; readonly problems: readonly string[] };
+
+/** Why a new note's body was not read into a preview here. */
+export type UnpreviewedBody =
+	/** Too large to read without stalling the page. */
+	| { readonly kind: 'too_large' }
+	/** Nested past this browser's stack; the server's reader need not overflow. */
+	| { readonly kind: 'too_deep' }
+	/** The reader failed for another reason: a bug, kept for the card to report. */
+	| { readonly kind: 'failed'; readonly error: Error };
+
+/**
+ * The title a new note was sent with, as sent. A blank one is no title: the server trims it
+ * and refuses the note, so the card says so rather than naming the note itself.
+ */
+export type NewNoteTitle =
+	{ readonly kind: 'titled'; readonly text: string } | { readonly kind: 'untitled' };
+
+/**
+ * The longest body this device reads into a preview. The codec is super-linear and runs on
+ * the main thread while the card renders; measured with it in the review of #554: 100 KB in
+ * 100 ms, 300 KB in 774 ms, 1 MB in 8.2 s. At 200,000 characters a preview costs a few hundred
+ * milliseconds at most; past it the card says the note is too large to preview here.
+ */
+const PREVIEWABLE_MARKDOWN = 200_000;
+
+/** A new note's body as this device reads it, with the reader the server uses. */
+const readNewBody = (
+	markdown: string,
+	bodies: NoteMarkdownReader
+):
+	| { readonly kind: 'read'; readonly document: Note['document'] }
+	| { readonly kind: 'failure'; readonly why: UnpreviewedBody } => {
+	if (markdown.length > PREVIEWABLE_MARKDOWN)
+		return { kind: 'failure', why: { kind: 'too_large' } };
+	try {
+		return { kind: 'read', document: bodies.read(markdown).document };
+	} catch (error) {
+		// A body nested past this browser's stack overflows it here, where the server's reader
+		// need not. Anything else is a fault in the reader, not a limit of this device: it is
+		// kept for the card to report and to say plainly. Rethrown, it took down the whole turn,
+		// Approve and Reject with it, and a pending call nobody can answer stalls the run.
+		return {
+			kind: 'failure',
+			why:
+				error instanceof RangeError
+					? { kind: 'too_deep' }
+					: { kind: 'failed', error: error instanceof Error ? error : new Error(String(error)) }
+		};
+	}
+};
+
+const createdNote = (args: AgentPayloadObject, bodies: NoteMarkdownReader): ApprovalPreview => {
+	const { projectId, title, markdown } = args;
+	// A note without a body is its title and place, which the argument fields already say; a
+	// call without a project fails on the server, which lists the projects to choose from.
+	if (typeof markdown !== 'string' || typeof projectId !== 'string') return { kind: 'arguments' };
+	const sent: NewNoteTitle =
+		typeof title === 'string' && title.trim()
+			? { kind: 'titled', text: title }
+			: { kind: 'untitled' };
+	const body = readNewBody(markdown, bodies);
+	return {
+		kind: 'note',
+		change:
+			body.kind === 'read'
+				? {
+						kind: 'created',
+						projectId: projectId as ProjectId,
+						title: sent,
+						document: body.document
+					}
+				: { kind: 'unpreviewed', why: body.why, title: sent, markdown }
+	};
+};
+
+/**
+ * The calls whose preview fault this page has reported. A call's card is drawn again when the
+ * turn's calls regroup (one card becomes part of a bundle), and the fault is still one fault.
+ */
+const reportedPreviewFaults = new Set<string>();
+
+/** Whether this is the first report of a preview fault for this call on this page. */
+export const firstPreviewFaultReport = (call: string): boolean => {
+	if (reportedPreviewFaults.has(call)) return false;
+	reportedPreviewFaults.add(call);
+	return true;
+};
 
 export const isNoteBodyTool = (name: string): boolean => NOTE_BODY_TOOLS.has(name);
 
@@ -431,6 +545,11 @@ export const approvalPreview = (
 			)
 		};
 	if (WIDGET_TOOLS.has(name)) return { kind: 'widget', change: widgetChange(name, args, baseline) };
+	// Without a reader for its body, a new note is described by its arguments.
+	if (name === 'create_note')
+		return baseline.kind === 'new_note'
+			? createdNote(args, baseline.bodies)
+			: { kind: 'arguments' };
 	if (!NOTE_BODY_TOOLS.has(name)) return { kind: 'arguments' };
 	if (baseline.kind !== 'note_review')
 		return {
@@ -448,6 +567,7 @@ export const approvalPreview = (
 		kind: 'note',
 		change: {
 			kind: 'prepared',
+			noteId: review.change.noteId,
 			title: base.title,
 			body: { base: base.document, candidate: result.document },
 			revision: base.revision
