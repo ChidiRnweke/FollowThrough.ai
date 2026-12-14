@@ -487,6 +487,9 @@ test('creates export defaults offline and retains them through reload and acknow
 }) => {
 	await page.goto('/projects/00000000-0000-4000-8000-000000000002');
 	await waitForServiceWorker(page);
+	// Offline before the first workspace download finishes, the page only says the download
+	// paused, and Project actions never appears.
+	await page.getByRole('button', { name: 'Project actions', exact: true }).waitFor();
 	const openDefaults = async () => {
 		await page.getByRole('button', { name: 'Project actions', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Export defaults…', exact: true }).click();
