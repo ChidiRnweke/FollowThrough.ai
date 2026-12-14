@@ -72,12 +72,14 @@ export const multiStepCases: readonly EvalCase[] = [
 				searchOutput.kind === 'valid' && Array.isArray(searchOutput.value)
 					? searchOutput.value
 					: [];
+			// A hit carries its text in `passage.content` (#494 placed each hit in the note's file).
 			const groundedSearch = searchResults.some(
 				(value) =>
 					isAgentPayloadObject(value) &&
 					value.noteId === expectedNoteId &&
-					typeof value.content === 'string' &&
-					/balanced double-entry posting/i.test(value.content) &&
+					isAgentPayloadObject(value.passage) &&
+					typeof value.passage.content === 'string' &&
+					/balanced double-entry posting/i.test(value.passage.content) &&
 					(scopedSearch === undefined || scopedSearch.arguments.noteId === expectedNoteId)
 			);
 			const groundedFileRead =

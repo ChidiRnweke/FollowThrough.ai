@@ -5,7 +5,7 @@ import { runCase, type ToolCall } from '../lab/run-case';
 import { disambiguationWorkspace } from '../fixtures/workspaces/disambiguation';
 import { findCall } from '../assertions/tool-calls';
 import { ARCHETYPES, type EvalCase } from './types';
-import { type AgentPayload } from '$lib/models/agent/payload';
+import { agentPayloadResultSchema, type AgentPayload } from '$lib/models/agent/payload';
 import { AgentPayloadInspectionService } from '$lib/services/agent/payload';
 const { isAgentPayloadObject } = new AgentPayloadInspectionService();
 
@@ -444,17 +444,19 @@ export const correctnessCases: readonly EvalCase[] = [
 			const searchNoteCall = findCall(result, 'search_note');
 			const targetedId = targetField(call, 'noteId');
 			const targetedSearchNoteId = searchNoteCall?.arguments.noteId;
-			const searchResults = Array.isArray(searchCall?.output)
-				? searchCall.output.filter(
-						(value): value is { noteId?: unknown; content?: unknown } =>
-							typeof value === 'object' && value !== null
-					)
-				: [];
+			const searchOutput = agentPayloadResultSchema.parse(searchCall?.output);
+			const searchResults =
+				searchOutput.kind === 'valid' && Array.isArray(searchOutput.value)
+					? searchOutput.value
+					: [];
+			// A hit carries its text in `passage.content` (#494 placed each hit in the note's file).
 			const groundedMobileSearch = searchResults.some(
 				(value) =>
+					isAgentPayloadObject(value) &&
 					value.noteId === expectedNoteId &&
-					typeof value.content === 'string' &&
-					/mobile sdk|mobile\/graphql|biometric refresh|sqlite/i.test(value.content)
+					isAgentPayloadObject(value.passage) &&
+					typeof value.passage.content === 'string' &&
+					/mobile sdk|mobile\/graphql|biometric refresh|sqlite/i.test(value.passage.content)
 			);
 			const groundedAnswer =
 				/mobile sdk/i.test(result.finalResponse) &&
