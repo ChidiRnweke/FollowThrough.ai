@@ -27,6 +27,7 @@
 		approvalPreview,
 		isNoteBodyTool,
 		type ApprovalBaseline,
+		type NewNoteTitle,
 		type WidgetRefusal
 	} from './tool-approval-preview';
 	import { approvalFields, argumentLabel, noteTitle } from './tool-approval-fields';
@@ -201,7 +202,12 @@
 		preview.kind === 'note'
 			? preview.change.kind === 'failure'
 				? 'Note'
-				: preview.change.title
+				: preview.change.kind === 'prepared'
+					? preview.change.title
+					: // A blank title is no title; the card names nothing the server will not.
+						preview.change.title.kind === 'titled'
+						? preview.change.title.text
+						: undefined
 			: preview.kind === 'diagram'
 				? preview.change.title
 				: preview.kind === 'widget' &&
@@ -270,6 +276,15 @@
 	</p>
 {/snippet}
 
+{#snippet untitled(title: NewNoteTitle)}
+	{#if title.kind === 'untitled'}
+		<!-- Said, not decided: the server refuses it, and the person may still send it. -->
+		<p class="text-sm text-destructive">
+			This note has no title. The server refuses a note without one.
+		</p>
+	{/if}
+{/snippet}
+
 {#snippet changeBody(compact: boolean)}
 	{#if preview.kind === 'widget'}
 		<!-- A widget proposal is WidgetApproval's to describe; only its loading state comes here. -->
@@ -324,9 +339,14 @@
 				Reviewed revision {preview.change.revision}. If the note changes, a new review is required.
 			</p>
 		{:else if preview.change.kind === 'unpreviewed'}
+			{@render untitled(preview.change.title)}
 			<!-- A prediction this device could not make is not a refusal: the server reads the
 			     Markdown again and decides, so Approve and Reject stay. -->
-			<p class="text-sm text-muted-foreground">This note cannot be previewed here.</p>
+			<p class="text-sm text-muted-foreground">
+				{preview.change.reason === 'too_large'
+					? 'This note is too large to preview here. The server checks it when you approve.'
+					: 'This note cannot be previewed here. The server checks it when you approve.'}
+			</p>
 			<Collapsible.Root>
 				<Collapsible.Trigger class="flex items-center gap-1 text-sm text-muted-foreground">
 					<Icon.ChevronDown class="size-3.5" />Markdown as sent
@@ -342,6 +362,7 @@
 			{/if}
 		{:else}
 			<!-- The whole new note, as it will read: there is nothing before it to compare with. -->
+			{@render untitled(preview.change.title)}
 			{@const projectId = preview.change.projectId}
 			<NoteVersionDiff
 				base={preview.change.document}

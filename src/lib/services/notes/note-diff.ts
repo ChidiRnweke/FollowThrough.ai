@@ -361,16 +361,29 @@ const diffNoteDocuments = (base: ProseMirrorDocument, candidate: ProseMirrorDocu
 			index: candidateIndex + offset,
 			kind: isEmptyParagraph(block) ? 'context' : 'added'
 		}));
-		for (let offset = 0; offset < Math.min(removed.length, added.length); offset += 1) {
+		// Paired by position among the blocks that say something: an empty paragraph on one
+		// side would otherwise shift every pair after it, and an edited paragraph read as one
+		// block removed and another added.
+		const said = (blocks: readonly ProseMirrorNode[]) =>
+			blocks.flatMap((block, offset) => (isEmptyParagraph(block) ? [] : [offset]));
+		const removedSaid = said(removed);
+		const addedSaid = said(added);
+		for (
+			let pairIndex = 0;
+			pairIndex < Math.min(removedSaid.length, addedSaid.length);
+			pairIndex += 1
+		) {
+			const removedOffset = removedSaid[pairIndex]!;
+			const addedOffset = addedSaid[pairIndex]!;
 			const pair = pairBlocks(
-				removed[offset],
-				added[offset],
-				baseIndex + offset,
-				candidateIndex + offset
+				removed[removedOffset],
+				added[addedOffset],
+				baseIndex + removedOffset,
+				candidateIndex + addedOffset
 			);
 			if (pair.kind === 'unpaired') continue;
-			removedKinds[offset] = pair.base;
-			addedKinds[offset] = pair.candidate;
+			removedKinds[removedOffset] = pair.base;
+			addedKinds[addedOffset] = pair.candidate;
 		}
 		baseBlocks.push(...removedKinds);
 		candidateBlocks.push(...addedKinds);
@@ -465,6 +478,9 @@ const focusNoteDiffSide = (
 	});
 	const content: ProseMirrorNode[] = [];
 	const focused: FocusedSideBlock[] = [];
+	// An empty paragraph is folded away but not counted. It can be on one side only (the
+	// editor stores one between a heading and a diagram), and counted, the two panes named
+	// different numbers for the same stretch of the note.
 	let folded = 0;
 	const fold = () => {
 		if (folded === 0) return;
@@ -474,7 +490,7 @@ const focusNoteDiffSide = (
 	};
 	blocks.forEach((block, index) => {
 		if (!kept[index]) {
-			folded += 1;
+			if (!isEmptyParagraph(block)) folded += 1;
 			return;
 		}
 		fold();

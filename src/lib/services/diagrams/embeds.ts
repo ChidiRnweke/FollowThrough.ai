@@ -27,13 +27,23 @@ export interface DrawioEmbedRules {
 /** A length on a stored preview's root element: a number of pixels, with or without the unit. */
 const PIXELS = /^\s*(\d+(?:\.\d+)?)(?:px)?\s*$/;
 
+/** A finite, positive length; `Infinity` from an overlong number is no size at all. */
+const length = (value: number | undefined): value is number =>
+	value !== undefined && Number.isFinite(value) && value > 0;
+
 /**
  * The size a stored preview states on its root element, so a reader can hold the drawing's
  * shape before the image decodes. draw.io writes a viewBox; a width and height in pixels serve
  * when it does not. The SVG was sanitised when it was stored, so this only reads two attributes.
+ *
+ * The root is found with `indexOf`, once: a pattern over the whole text rescanned it from
+ * every `<svg` without a `>`, and 2 MB of them did not finish. The check that every number is
+ * finite mirrors the viewBox reader of the export preparation, which services may not import.
  */
 const previewSize = (svg: string): DrawioPreviewSize => {
-	const root = /<svg\b[^>]*>/i.exec(svg)?.[0] ?? '';
+	const start = svg.toLowerCase().indexOf('<svg');
+	const end = start === -1 ? -1 : svg.indexOf('>', start);
+	const root = end === -1 ? '' : svg.slice(start, end + 1);
 	const attribute = (name: string) =>
 		new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(root)?.[1];
 	const box =
@@ -42,11 +52,11 @@ const previewSize = (svg: string): DrawioPreviewSize => {
 			.split(/[\s,]+/)
 			.map(Number) ?? [];
 	const [, , boxWidth, boxHeight] = box;
-	if (box.length === 4 && boxWidth! > 0 && boxHeight! > 0)
-		return { kind: 'sized', width: boxWidth!, height: boxHeight! };
+	if (box.length === 4 && length(boxWidth) && length(boxHeight))
+		return { kind: 'sized', width: boxWidth, height: boxHeight };
 	const width = Number(PIXELS.exec(attribute('width') ?? '')?.[1]);
 	const height = Number(PIXELS.exec(attribute('height') ?? '')?.[1]);
-	return width > 0 && height > 0 ? { kind: 'sized', width, height } : { kind: 'unsized' };
+	return length(width) && length(height) ? { kind: 'sized', width, height } : { kind: 'unsized' };
 };
 
 const preview = (svg: string | undefined): DrawioPreview =>

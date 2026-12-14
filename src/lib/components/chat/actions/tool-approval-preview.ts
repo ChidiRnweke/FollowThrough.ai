@@ -226,32 +226,53 @@ export type NoteChange =
 	| {
 			readonly kind: 'created';
 			readonly projectId: ProjectId;
-			readonly title: string;
+			readonly title: NewNoteTitle;
 			readonly document: Note['document'];
 	  }
 	/**
-	 * A new note whose Markdown this device could not read into a note. The server reads it
-	 * again and decides; the browser only predicts, so the person can still approve. The card
-	 * says it cannot preview the note and shows the Markdown as it was sent.
+	 * A new note whose Markdown this device does not read into a note: too large to read here
+	 * without stalling the page, or nested past this browser's stack. The server reads it again
+	 * and decides; the browser only predicts, so the person can still approve. The card says
+	 * why there is no preview and shows the Markdown as it was sent.
 	 */
 	| {
 			readonly kind: 'unpreviewed';
-			readonly title: string;
+			readonly reason: 'too_large' | 'too_deep';
+			readonly title: NewNoteTitle;
 			readonly markdown: string;
 	  }
 	| { readonly kind: 'failure'; readonly problems: readonly string[] };
+
+/**
+ * The title a new note was sent with, as sent. A blank one is no title: the server trims it
+ * and refuses the note, so the card says so rather than naming the note itself.
+ */
+export type NewNoteTitle =
+	{ readonly kind: 'titled'; readonly text: string } | { readonly kind: 'untitled' };
+
+/**
+ * The longest body this device reads into a preview. The codec is super-linear and runs on
+ * the main thread while the card renders; measured with it in the review of #554: 100 KB in
+ * 100 ms, 300 KB in 774 ms, 1 MB in 8.2 s. At 200,000 characters a preview costs a few hundred
+ * milliseconds at most; past it the card says the note is too large to preview here.
+ */
+const PREVIEWABLE_MARKDOWN = 200_000;
 
 /** A new note's body as this device reads it, with the codec the server uses. */
 const readNewBody = (
 	markdown: string
 ):
-	{ readonly kind: 'read'; readonly document: Note['document'] } | { readonly kind: 'failure' } => {
+	| { readonly kind: 'read'; readonly document: Note['document'] }
+	| { readonly kind: 'failure'; readonly reason: 'too_large' | 'too_deep' } => {
+	if (markdown.length > PREVIEWABLE_MARKDOWN) return { kind: 'failure', reason: 'too_large' };
 	try {
 		return { kind: 'read', document: noteMarkdown.read(markdown).document };
-	} catch {
-		// Not a refusal: the reader here can fail where the server's does not (a body nested
-		// past this browser's stack), and the server checks the write anyway.
-		return { kind: 'failure' };
+	} catch (error) {
+		// A body nested past this browser's stack overflows it here, where the server's reader
+		// need not; the server checks the write anyway. Any other throw is not a limit of this
+		// device, and is not dressed as one.
+		if (error instanceof RangeError) return { kind: 'failure', reason: 'too_deep' };
+		throw error;
 	}
 };
 
@@ -260,7 +281,10 @@ const createdNote = (args: AgentPayloadObject): ApprovalPreview => {
 	// A note without a body is its title and place, which the argument fields already say; a
 	// call without a project fails on the server, which lists the projects to choose from.
 	if (typeof markdown !== 'string' || typeof projectId !== 'string') return { kind: 'arguments' };
-	const named = typeof title === 'string' && title.trim() ? title : 'Untitled note';
+	const sent: NewNoteTitle =
+		typeof title === 'string' && title.trim()
+			? { kind: 'titled', text: title }
+			: { kind: 'untitled' };
 	const body = readNewBody(markdown);
 	return {
 		kind: 'note',
@@ -269,10 +293,10 @@ const createdNote = (args: AgentPayloadObject): ApprovalPreview => {
 				? {
 						kind: 'created',
 						projectId: projectId as ProjectId,
-						title: named,
+						title: sent,
 						document: body.document
 					}
-				: { kind: 'unpreviewed', title: named, markdown }
+				: { kind: 'unpreviewed', reason: body.reason, title: sent, markdown }
 	};
 };
 

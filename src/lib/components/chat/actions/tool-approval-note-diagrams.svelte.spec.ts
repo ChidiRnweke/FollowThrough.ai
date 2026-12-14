@@ -187,7 +187,14 @@ describe('A new note this device cannot preview', () => {
 
 	it('says it cannot be previewed and keeps Approve', async () => {
 		const screen = show(unreadable);
-		await expect.element(screen.getByText('This note cannot be previewed here.')).toBeVisible();
+		await expect
+			.element(
+				screen.getByText(
+					'This note cannot be previewed here. The server checks it when you approve.',
+					{ exact: true }
+				)
+			)
+			.toBeVisible();
 		await expect.element(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
 	});
 
@@ -209,7 +216,63 @@ describe('A new note this device cannot preview', () => {
 			onreject: () => {},
 			onaskagain: () => {}
 		});
-		await expect.element(screen.getByText('This note cannot be previewed here.')).toBeVisible();
+		await expect
+			.element(
+				screen.getByText(
+					'This note cannot be previewed here. The server checks it when you approve.',
+					{ exact: true }
+				)
+			)
+			.toBeVisible();
 		await expect.element(screen.getByRole('button', { name: 'Approve all (2)' })).toBeEnabled();
+	});
+});
+
+/**
+ * The server decides; the card predicts and never stands in for it. A body this device would
+ * take seconds to read, and a title the server will refuse, are said as they are, with Approve
+ * and Reject kept.
+ */
+describe('A new note the card can only describe', () => {
+	// Measured with this codec on the main thread: 100 KB in 100 ms, 300 KB in 774 ms, 1 MB in
+	// 8.2 s. A body past 200,000 characters is not read here.
+	it('says a body too large to read here is too large, and keeps Approve', async () => {
+		const screen = show(
+			pending('create_note', {
+				projectId: testProjectId(),
+				title: 'Ingest log',
+				markdown: 'Request accepted. '.repeat(11_200)
+			})
+		);
+		await expect
+			.element(
+				screen.getByText(
+					'This note is too large to preview here. The server checks it when you approve.',
+					{ exact: true }
+				)
+			)
+			.toBeVisible();
+		await expect.element(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+	});
+
+	// The server trims the title and answers "Note title is required". Named "Untitled note"
+	// here, the card offered a note that approving would fail to create.
+	it('says a blank title is no title, without naming the note', async () => {
+		const screen = show(
+			pending('create_note', {
+				projectId: testProjectId(),
+				title: '   ',
+				markdown: 'When ingest backs up, check each hop.'
+			})
+		);
+		await expect
+			.element(
+				screen.getByText('This note has no title. The server refuses a note without one.', {
+					exact: true
+				})
+			)
+			.toBeVisible();
+		expect(document.body.textContent).not.toContain('Untitled note');
+		await expect.element(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
 	});
 });

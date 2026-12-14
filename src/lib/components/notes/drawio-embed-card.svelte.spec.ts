@@ -4,6 +4,7 @@ import { DrawioEmbedRuleService } from '$lib/services/diagrams/embeds';
 const embedRule = new DrawioEmbedRuleService();
 import { render } from 'vitest-browser-svelte';
 import NoteEditor from './note-editor.svelte';
+import NoteDiffEditor from './note-diff-editor.svelte';
 import '../../../routes/layout.css';
 import type { DiagramId, DrawioEmbedResolution } from '$lib/models/diagrams';
 import type { ProseMirrorDocument } from '$lib/models/notes';
@@ -89,5 +90,47 @@ describe('A draw.io embed in a note', () => {
 			.toBe(
 				'draw.io diagram Unavailable This diagram is not available. It was deleted, belongs to another project, or is not on this device yet.'
 			);
+	});
+});
+
+/**
+ * A stored preview that states its size in points and has no viewBox: the rule cannot read a
+ * size from it, so the card lays it out in a default box. Once the image decoded, the base
+ * style's `height: auto` gave it back its own height, 480px tall in a card that allows 48.
+ */
+describe('A draw.io preview that states no size', () => {
+	const tall = embedRule.resolve(
+		testProjectId(),
+		drawioDiagramBuilder(madeInStudio, {
+			renderedSvg:
+				'<svg xmlns="http://www.w3.org/2000/svg" width="200pt" height="1000pt"><rect width="200" height="1000" fill="#dae8fc"/></svg>'
+		})
+	);
+	/** The drawn height, once the image has decoded. */
+	const drawnHeight = () => {
+		const image = document.querySelector<HTMLImageElement>('img[alt="Preview of Request flow"]');
+		return image?.complete && image.naturalHeight > 0
+			? image.getBoundingClientRect().height
+			: 'not drawn';
+	};
+
+	it('stays within the 384px a note allows', async () => {
+		showEmbed(tall);
+		await expect.poll(drawnHeight).toBeLessThanOrEqual(384);
+	});
+
+	it('stays within the 48px a pane with a height cap allows', async () => {
+		render(NoteDiffEditor, {
+			document: embedding(testDiagramId()),
+			kinds: [
+				{ index: 0, kind: 'context' },
+				{ index: 1, kind: 'added' }
+			],
+			label: 'Proposed change',
+			tone: 'added',
+			compact: true,
+			resolveDrawio: () => tall
+		});
+		await expect.poll(drawnHeight).toBeLessThanOrEqual(48);
 	});
 });

@@ -52,4 +52,17 @@ describe("A resolved draw.io embed's preview", () => {
 	it('says a diagram never published has no preview', () => {
 		expect(previewOf(undefined)).toEqual({ kind: 'unpublished' });
 	});
+
+	// A number too large for a double reads as Infinity, which no box can hold.
+	it('says it has no size when the viewBox is not a finite, positive size', () => {
+		const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1e400 100"></svg>';
+		expect(previewOf(svg)).toEqual({ kind: 'stored', svg, size: { kind: 'unsized' } });
+	});
+
+	// The root was matched with a pattern that rescanned the text from every "<svg": 80 KB of
+	// them took 543 ms and 2 MB did not finish. Read once, it is linear.
+	it('reads a preview with many unclosed "<svg" without rescanning it', () => {
+		const svg = '<svg'.repeat(100_000);
+		expect(previewOf(svg)).toEqual({ kind: 'stored', svg, size: { kind: 'unsized' } });
+	}, 1_000);
 });

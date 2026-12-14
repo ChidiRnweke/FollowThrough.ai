@@ -136,10 +136,6 @@ export interface DrawioDiagram extends DiagramBase {
 export type Diagram = MermaidDiagram | DrawioDiagram;
 
 /**
- * Which diagram a note's draw.io embed shows. The note's editor, its preview for an MCP host
- * and its export all read an embed through this one answer, so they cannot disagree.
- */
-/**
  * The size a stored draw.io preview says it is: its viewBox, or its width and height in pixels.
  * A preview that states neither is `unsized`, and a reader lays it out at a default ratio.
  */
@@ -152,6 +148,10 @@ export type DrawioPreview =
 	| { readonly kind: 'stored'; readonly svg: string; readonly size: DrawioPreviewSize }
 	| { readonly kind: 'unpublished' };
 
+/**
+ * Which diagram a note's draw.io embed shows. The note's editor, its preview for an MCP host
+ * and its export all read an embed through this one answer, so they cannot disagree.
+ */
 export type DrawioEmbedResolution =
 	/** A draw.io diagram in the note's project, with the preview its last publish stored. */
 	| { readonly kind: 'resolved'; readonly diagram: DrawioDiagram; readonly preview: DrawioPreview }
