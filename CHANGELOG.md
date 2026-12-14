@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.15.4](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.15.3...v6.15.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* **diagrams:** draw a note's diagrams in approvals and conflict reviews ([#554](https://github.com/ChidiRnweke/FollowThrough.ai/issues/554)) ([5740fca](https://github.com/ChidiRnweke/FollowThrough.ai/commit/5740fcaeda744c560fbd5e9d9363e38dbe0409f6))
+
 ## [6.15.3](https://github.com/ChidiRnweke/FollowThrough.ai/compare/v6.15.2...v6.15.3) (2026-12-11)
 
 
