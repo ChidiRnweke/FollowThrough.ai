@@ -22,6 +22,7 @@ const INSTRUCTIONS = [
 	'Notes: create_note takes the whole Markdown body. To change a note, call get_note, read the rest of a paged body with sed, then edit_note with oldText copied from that Markdown.',
 	'To-dos: list_todos, create_todo, update_todo.',
 	'Diagrams: create_diagram takes uncompressed draw.io mxfile XML, publishes the diagram and returns an embed line; insert it with edit_note. create_diagrams creates several in one call. read_project_diagram reports its revisions.',
+	'Widgets: read_widget_catalog, then create_widget with the noteId of the note that should show it, then insert the embed line it returns with edit_note. Carry every record, row and field of the source material into the widget data.',
 	'Checking your work: preview_note and preview_diagram return how a note or diagram renders.'
 ].join('\n');
 

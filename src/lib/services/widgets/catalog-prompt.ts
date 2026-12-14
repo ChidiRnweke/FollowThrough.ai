@@ -3,6 +3,7 @@ import {
 	widgetActions,
 	widgetSourceKinds,
 	widgetTemplates,
+	widgetRecordPickerExample,
 	type WidgetCatalogDescription
 } from '$lib/models/widgets';
 
@@ -71,6 +72,14 @@ const widgetCatalogPrompt = (catalog: WidgetCatalogDescription): string =>
 			null,
 			1
 		),
+		'```',
+		'',
+		'## Example: one record at a time',
+		'',
+		"To show one record at a time (a topic, a year, a product), keep every record in the data as a list, with all of its fields and rows in the source's own words: leave out no record, row or field, and do not shorten the text. A `Select` picks a record by id, a formula finds it, and the parts read its fields with `/derived/<name>/<field>`, a slash between the parts and never a dot. A record's rows go in one `Table` or one `repeat`, never one element per row. The choice starts on its first record.",
+		'',
+		'```json',
+		JSON.stringify(widgetRecordPickerExample, null, 1),
 		'```',
 		'',
 		'## Example: formulas',
