@@ -25,6 +25,8 @@ const widgetCatalogPrompt = (catalog: WidgetCatalogDescription): string =>
 		'- An element with `"repeat": { "statePath": "/items", "key": "id" }` renders its children once per array item. Inside, `{ "$item": "field" }` reads the item and `{ "$bindItem": "field" }` binds it; `{ "$index": true }` is the position.',
 		'- `{ "$template": "Hello ${/name}" }` fills a string from state.',
 		'',
+		'Every text a widget shows is plain: Markdown marks such as `**bold**` or `# Title` print as typed. Use a `Heading` for a title and `Text` with a `tone` for emphasis.',
+		'',
 		'`visible` shows an element only while a condition holds: `{ "$state": "/path", "eq": "x" }`, `{ "$item": "field", "neq": 0 }`, with `gt`, `gte`, `lt`, `lte`, `not: true`, a list (all must hold), `{ "$and": [...] }` or `{ "$or": [...] }`.',
 		'',
 		`Element \`on\` bindings may use only these actions: ${widgetActions.map((action) => `\`${action}\``).join(', ')}.`,
