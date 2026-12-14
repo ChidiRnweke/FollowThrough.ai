@@ -1315,6 +1315,76 @@ export const widgetTemplates = {
 
 export type WidgetTemplateName = keyof typeof widgetTemplates;
 
+/**
+ * One record at a time, the shape most widgets over a note's material take: the records stay in
+ * the data, a choice picks one, a formula finds it and the parts read its fields. Agents built
+ * this shape with one element per row, dropped fields and steps on the way, or wrote a pointer
+ * with the formula language's `.field`; the catalog prompt shows the shape whole. The inspection
+ * spec checks that the write rule finds nothing wrong with it.
+ */
+export const widgetRecordPickerExample: WidgetDraft = {
+	title: 'Support guide',
+	layout: {
+		root: 'guide',
+		derived: { topic: 'first(filter(@/topics, item.id == @/focus))' },
+		elements: {
+			guide: {
+				type: 'Card',
+				props: { title: 'Support guide' },
+				children: ['picker', 'purpose', 'steps']
+			},
+			picker: {
+				type: 'Select',
+				props: {
+					label: 'Topic',
+					value: { $bindState: '/focus' },
+					options: [
+						{ value: 'returns', label: 'Returns' },
+						{ value: 'repairs', label: 'Repairs' }
+					]
+				},
+				children: []
+			},
+			purpose: {
+				type: 'Text',
+				props: { text: { $state: '/derived/topic/purpose' } },
+				children: []
+			},
+			steps: {
+				type: 'Table',
+				props: {
+					columns: [
+						{ key: 'step', label: 'Step' },
+						{ key: 'owner', label: 'Owner' }
+					],
+					rows: { $state: '/derived/topic/steps' }
+				},
+				children: []
+			}
+		}
+	},
+	data: {
+		focus: 'returns',
+		topics: [
+			{
+				id: 'returns',
+				name: 'Returns',
+				purpose: 'Take a bike back within 30 days.',
+				steps: [
+					{ step: 'Check the order date', owner: 'Desk' },
+					{ step: 'Send a prepaid label', owner: 'Desk' }
+				]
+			},
+			{
+				id: 'repairs',
+				name: 'Repairs',
+				purpose: 'Fix a bike under warranty.',
+				steps: [{ step: 'Book a workshop slot', owner: 'Workshop' }]
+			}
+		]
+	}
+};
+
 /** Create a widget. The caller chooses the id, so a retried create cannot make two. */
 export interface CreateWidgetInput {
 	readonly id: WidgetId;

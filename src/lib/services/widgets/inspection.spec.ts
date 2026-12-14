@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { widgetTemplates, type WidgetDraft, type WidgetFinding } from '$lib/models/widgets';
+import {
+	widgetRecordPickerExample,
+	widgetTemplates,
+	type WidgetDraft,
+	type WidgetFinding
+} from '$lib/models/widgets';
 import {
 	failingFormulaGuide,
 	fixedTopicGuide,
@@ -165,6 +170,11 @@ describe('inspecting a widget as a layout write sees it', () => {
 			expect(atWrite({ ...draft })).toEqual([]);
 		}
 	);
+
+	// The catalog prompt shows this example to every author; a fault in it would be copied.
+	it('finds nothing wrong with the record picker the catalog prompt shows', () => {
+		expect(atWrite(widgetRecordPickerExample)).toEqual([]);
+	});
 
 	// Each was a false fault the evals' first version of these rules reported on a live run.
 	it.each([
