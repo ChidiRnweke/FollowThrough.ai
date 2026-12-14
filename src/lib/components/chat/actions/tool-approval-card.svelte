@@ -26,6 +26,7 @@
 	import { ConnectorLogo } from '$lib/components/connectors';
 	import {
 		approvalPreview,
+		firstPreviewFaultReport,
 		isNoteBodyTool,
 		type ApprovalBaseline,
 		type NewNoteTitle,
@@ -161,16 +162,15 @@
 	const preview = $derived(approvalPreview(tool.name, tool.arguments, approvalBaseline));
 	/**
 	 * A read of the new note's body that failed by a fault, not a limit of this device, reaches
-	 * an operator once for this card. The preview is derived again when its inputs change, and
-	 * each derivation reads the body again; a report per derivation would repeat one fault.
+	 * an operator once for this call on this page. The preview is derived again when its inputs
+	 * change, and the card is drawn again when the turn's calls regroup into a bundle; each would
+	 * otherwise report the one fault again.
 	 */
-	let reportedFailure = false;
 	$effect(() => {
-		if (reportedFailure) return;
 		if (preview.kind !== 'note' || preview.change.kind !== 'unpreviewed') return;
 		if (preview.change.why.kind !== 'failed') return;
-		reportedFailure = true;
-		noteBodies.reportFailure(preview.change.why.error);
+		const call = tool.callId ?? `${tool.name}\u0000${preview.change.markdown}`;
+		if (firstPreviewFaultReport(call)) noteBodies.reportFailure(preview.change.why.error);
 	});
 	const approvalUnavailable = $derived(
 		preview.kind === 'note' && preview.change.kind === 'failure'

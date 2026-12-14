@@ -2232,3 +2232,10 @@
 	padding: --spacing(2);
 	color-scheme: light;
 }
+
+/* A read-only note pane has nothing the reader picked. Loading a document selects a block when
+   it ends in one or is nothing but one, and the editor's outline drew that diagram card as if
+   the reader had chosen it. */
+.note-diff-pane .tiptap .diagram-node.ProseMirror-selectednode {
+	outline: none;
+}

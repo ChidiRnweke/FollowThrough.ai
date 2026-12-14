@@ -12,8 +12,7 @@
 	import { WidgetNode } from '$lib/components/edra/commands/BuiltinExtensions.js';
 	import { WidgetNodeView } from '$lib/components/widgets';
 	import TodoNodeView from '../todos/todo-node.svelte';
-	import { AllSelection, NodeSelection, Plugin, PluginKey, Selection } from '@tiptap/pm/state';
-	import { Extension } from '@tiptap/core';
+	import { Plugin, PluginKey } from '@tiptap/pm/state';
 	import { DecorationSet } from '@tiptap/pm/view';
 	import { cn } from '$lib/utils';
 	import { mount, unmount, untrack } from 'svelte';
@@ -65,26 +64,6 @@
 		class?: string;
 	} = $props();
 
-	/**
-	 * A read-only pane has no selection to show. Loading a document leaves the selection at its
-	 * end, and a document that ends in a diagram drew that card as a selected block, as if the
-	 * reader had picked it. A block selection moves to the first place a caret can sit, or to
-	 * the whole document when it has no text.
-	 */
-	const NoBlockSelection = Extension.create({
-		name: 'noBlockSelection',
-		addProseMirrorPlugins: () => [
-			new Plugin({
-				appendTransaction: (_transactions, _before, state) =>
-					state.selection instanceof NodeSelection
-						? state.tr.setSelection(
-								Selection.findFrom(state.doc.resolve(0), 1, true) ?? new AllSelection(state.doc)
-							)
-						: null
-			})
-		]
-	});
-
 	// The read-only editor renders the same schema and node views as the note, so
 	// diagrams, code, callouts and todos look exactly as they do in the document.
 	// The node views hide their controls because they check `editor.isEditable`.
@@ -107,7 +86,7 @@
 				resolveDrawioHref: (reference) =>
 					noteId ? `/notes/${noteId}/diagrams/${reference}` : undefined
 			},
-			[TodoNode(TodoNodeView), WidgetNode(WidgetNodeView), NoBlockSelection]
+			[TodoNode(TodoNodeView), WidgetNode(WidgetNodeView)]
 		)
 	);
 

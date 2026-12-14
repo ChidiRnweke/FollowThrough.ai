@@ -137,28 +137,46 @@ describe('A draw.io preview that states no size', () => {
 });
 
 /**
- * A read-only pane has no selection to show. Loading a document left the selection at its
- * end, and a document that ends in a diagram drew that card with the editor's teal outline
- * for a selected block, as if the reader had picked it.
+ * A read-only pane has nothing the reader picked. Loading a document selects a block when the
+ * document ends in one, or is nothing but one, and the editor drew that diagram card with its
+ * teal outline for a selected block, as if the reader had picked it.
  */
-describe('A read-only pane whose document ends in a diagram', () => {
-	const endsInFigure = embedding(testDiagramId());
+describe('A diagram card in a read-only pane', () => {
 	const resolved = embedRule.resolve(testProjectId(), drawioDiagramBuilder(madeInStudio));
-	/** How many blocks are drawn as selected, once the cards are on the page. */
-	const selectedBlocks = () =>
-		document.querySelectorAll('.diagram-node').length === 0
+	const documents = {
+		'ends in a diagram': embedding(testDiagramId()),
+		'is only a diagram': {
+			type: 'doc',
+			content: [{ type: 'drawio', attrs: { diagramId: testDiagramId() } }]
+		} satisfies ProseMirrorDocument
+	};
+	/** Each card's drawn outline, once the cards are on the page. */
+	const outlines = () => {
+		const cards = [...document.querySelectorAll('.diagram-node')];
+		return cards.length === 0
 			? 'not drawn'
-			: document.querySelectorAll('.ProseMirror-selectednode').length;
+			: cards.map((card) => {
+					const style = getComputedStyle(card);
+					return style.outlineStyle === 'none' || style.outlineWidth === '0px' ? 'none' : 'drawn';
+				});
+	};
 
-	it.each(['candidate', 'split'] as const)('selects no block in the %s layout', async (layout) => {
-		render(NoteVersionDiff, {
-			base: endsInFigure,
-			candidate: endsInFigure,
-			baseLabel: 'Reviewed note',
-			candidateLabel: 'Proposed change',
-			layout,
-			resolveDrawio: () => resolved
-		});
-		await expect.poll(selectedBlocks).toBe(0);
-	});
+	it.each(
+		(['candidate', 'split'] as const).flatMap((layout) =>
+			Object.entries(documents).map(([shape, doc]) => ({ layout, shape, doc }))
+		)
+	)(
+		'draws no selection outline when the document $shape, in the $layout layout',
+		async ({ layout, doc }) => {
+			render(NoteVersionDiff, {
+				base: doc,
+				candidate: doc,
+				baseLabel: 'Reviewed note',
+				candidateLabel: 'Proposed change',
+				layout,
+				resolveDrawio: () => resolved
+			});
+			await expect.poll(outlines).toEqual(layout === 'split' ? ['none', 'none'] : ['none']);
+		}
+	);
 });

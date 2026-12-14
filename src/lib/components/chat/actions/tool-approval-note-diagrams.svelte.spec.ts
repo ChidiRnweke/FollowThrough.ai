@@ -297,15 +297,16 @@ describe('A new note whose preview fails by a fault', () => {
 		markdown: 'When ingest backs up, check each hop.'
 	});
 
+	// The list of calls grows while the turn runs. When a second call arrives, the single card
+	// is drawn again inside a bundle; one call's fault was then reported a second time.
 	it('says the preview failed, keeps Approve and Reject, and reports the fault once', async () => {
 		const { bodies, reported } = failing();
-		const screen = render(ToolApprovalCard, {
-			tool: proposal,
+		const answers = { onapprove: () => {}, onreject: () => {}, onaskagain: () => {} };
+		const screen = render(ToolApprovalGroup, {
+			tools: [proposal],
 			drawioEmbeds: views,
 			noteBodies: bodies,
-			onapprove: () => {},
-			onreject: () => {},
-			onaskagain: () => {}
+			...answers
 		});
 		await expect
 			.element(
@@ -317,6 +318,20 @@ describe('A new note whose preview fails by a fault', () => {
 		await expect.element(screen.getByText('Create note · Ingest runbook')).toBeVisible();
 		await expect.element(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
 		await expect.element(screen.getByRole('button', { name: 'Reject' })).toBeEnabled();
+		await screen.rerender({
+			tools: [
+				proposal,
+				{
+					...pending('create_todos', {
+						requestId: '00000000-0000-4000-8000-0000000000bc',
+						projectId: testProjectId(),
+						todos: [{ title: 'Read the runbook' }]
+					}),
+					callId: '00000000-0000-4000-8000-0000000000ac'
+				}
+			]
+		});
+		await expect.element(screen.getByRole('button', { name: 'Approve all (2)' })).toBeEnabled();
 		expect(reported.map((error) => `${error.name}: ${error.message}`)).toEqual([
 			'TypeError: The reader broke'
 		]);

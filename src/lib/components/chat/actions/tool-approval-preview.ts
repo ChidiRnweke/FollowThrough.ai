@@ -317,6 +317,19 @@ const createdNote = (args: AgentPayloadObject, bodies: NoteMarkdownReader): Appr
 	};
 };
 
+/**
+ * The calls whose preview fault this page has reported. A call's card is drawn again when the
+ * turn's calls regroup (one card becomes part of a bundle), and the fault is still one fault.
+ */
+const reportedPreviewFaults = new Set<string>();
+
+/** Whether this is the first report of a preview fault for this call on this page. */
+export const firstPreviewFaultReport = (call: string): boolean => {
+	if (reportedPreviewFaults.has(call)) return false;
+	reportedPreviewFaults.add(call);
+	return true;
+};
+
 export const isNoteBodyTool = (name: string): boolean => NOTE_BODY_TOOLS.has(name);
 
 /** Tools whose payload is a whole draw.io document. */
