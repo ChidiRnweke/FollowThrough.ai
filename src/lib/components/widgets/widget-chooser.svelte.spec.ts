@@ -27,21 +27,41 @@ beforeEach(async () => {
 });
 afterEach(() => fixture.workspace.stop());
 
-const choose = (destination: 'gallery' | 'note') => {
+const mount = (destination: 'gallery' | 'note') => {
 	const picks: WidgetPick[] = [];
-	const screen = render(WidgetChooser, {
+	render(WidgetChooser, {
 		open: true,
 		projectId: project.id,
 		destination: destination === 'note' ? { kind: 'note', noteId: note.id } : { kind: 'gallery' },
 		graph: fixture.graph,
 		onpick: (pick) => picks.push(pick)
 	});
-	return { screen, picks };
+	const dialog = page
+		.getByRole('dialog')
+		.filter({ hasText: destination === 'note' ? 'Goes into' : 'Saved in' });
+	return { dialog, picks };
 };
+
+/** Opens a chooser and waits until it is ready for typing. */
+const choose = async (destination: 'gallery' | 'note') => {
+	const { dialog, picks } = mount(destination);
+	// The dialog moves focus to its first field on the frame after it opens. Text typed or a key
+	// pressed before that frame lands in whichever field has focus once it comes: in CI, a name
+	// filled into the Name field went into the description instead.
+	await focused(dialog.getByLabelText('Describe what you need').element());
+	return { dialog, picks };
+};
+
+/** Resolves once the field has focus. */
+const focused = (field: Element) =>
+	new Promise<void>((resolve) => {
+		if (document.activeElement === field) resolve();
+		else field.addEventListener('focus', () => resolve(), { once: true });
+	});
 
 describe('One chooser for a new widget', () => {
 	it('states where a widget from the gallery is saved', async () => {
-		choose('gallery');
+		await choose('gallery');
 		await expect
 			.element(page.getByText('Saved in Household finances · Not in a note yet'))
 			.toBeVisible();
@@ -49,7 +69,7 @@ describe('One chooser for a new widget', () => {
 	});
 
 	it('moves through the templates with the arrow keys, naming and previewing each', async () => {
-		choose('gallery');
+		await choose('gallery');
 		await page.getByRole('listbox').click();
 		await userEvent.keyboard('{ArrowDown}');
 		await expect.element(page.getByLabelText('Name')).toHaveValue('Progress tracker');
@@ -67,15 +87,16 @@ describe('One chooser for a new widget', () => {
 	});
 
 	it('creates the focused template under the name typed, on Enter', async () => {
-		const { picks } = choose('gallery');
+		const { picks } = await choose('gallery');
 		await page.getByLabelText('Name').fill('Steps for March');
 		await page.getByRole('listbox').click();
+		await expect.element(page.getByLabelText('Name')).toHaveValue('Steps for March');
 		await userEvent.keyboard('{Enter}');
 		expect(picks).toEqual([{ kind: 'template', template: 'checklist', title: 'Steps for March' }]);
 	});
 
 	it('in a note, says which note and offers the widgets the project already has', async () => {
-		const { picks } = choose('note');
+		const { picks } = await choose('note');
 		await expect
 			.element(page.getByText('Goes into Planning note · Household finances'))
 			.toBeVisible();
@@ -85,12 +106,40 @@ describe('One chooser for a new widget', () => {
 	});
 });
 
+// The gallery's chooser and a note's can both be open in a split workspace.
+describe('Two choosers at once', () => {
+	it('creates from the second under the name typed into its own Name field', async () => {
+		await choose('gallery');
+		const { dialog, picks } = await choose('note');
+		await dialog.getByLabelText('Name').fill('Steps for March');
+		await dialog.getByRole('option', { name: /^Checklist/ }).click();
+		await expect.element(dialog.getByLabelText('Name')).toHaveValue('Steps for March');
+		await userEvent.keyboard('{Enter}');
+		expect(picks).toEqual([{ kind: 'template', template: 'checklist', title: 'Steps for March' }]);
+	});
+
+	it('points every label and the listbox at elements of their own chooser', async () => {
+		mount('gallery');
+		mount('note');
+		const references = ['for', 'aria-labelledby', 'aria-activedescendant'];
+		const strays = [...document.querySelectorAll('[data-widget-chooser]')].flatMap((chooser) =>
+			references.flatMap((attribute) =>
+				[...chooser.querySelectorAll(`[${attribute}]`)]
+					.flatMap((element) => element.getAttribute(attribute)!.split(' '))
+					.filter((id) => !chooser.contains(document.getElementById(id)))
+					.map((id) => `${attribute}=${id}`)
+			)
+		);
+		expect(strays).toEqual([]);
+	});
+});
+
 describe('The chooser on a phone', () => {
 	// At 390px, picking a template focused the listbox, which scrolled the dialog's body to show
 	// as much of the list as fitted and took the description field's label out of view.
 	it('keeps the description label in view when a template is picked', async () => {
 		await page.viewport(390, 844);
-		choose('gallery');
+		await choose('gallery');
 		const option = page.getByRole('option', { name: /^Savings simulator/ });
 		await expect.element(option).toBeVisible();
 		// Once the dialog has finished opening, so the click lands where a person's tap would.
