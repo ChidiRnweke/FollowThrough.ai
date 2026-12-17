@@ -202,6 +202,78 @@ describe('Draw.io preview and retrieval invariants', () => {
 		}).toEqual({ png: true, svg: true, outside: false, html: false, script: false, link: 1 });
 	});
 
+	// draw.io writes a picture a diagram shows more than once as one `symbol`, and draws it with a
+	// `use` at each place. Without the `use` the picture is stored and never drawn.
+	it('keeps each place a preview draws a shared picture', () => {
+		const picture = 'data:image/svg+xml;base64,PHN2Zy8+';
+		const result = new DrawioDocumentService().sanitize(
+			[
+				'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">',
+				`<defs><symbol id="mx-image-a" viewBox="0 0 20 20"><image width="20" height="20" xlink:href="${picture}"/></symbol></defs>`,
+				'<use href="#mx-image-a" xlink:href="#mx-image-a" x="10" y="10" width="20" height="20"/>',
+				'<use href="#mx-image-a" xlink:href="#mx-image-a" x="60" y="10" width="20" height="20"/>',
+				'</svg>'
+			].join('')
+		);
+		expect(result.match(/<use [^>]*href="#mx-image-a"[^>]*x="\d+"/g)).toHaveLength(2);
+	});
+
+	// The editor's export shares one picture between two symbols that scale it differently: each
+	// symbol holds a `use` of the picture itself.
+	it('keeps a shared picture that its symbol draws by reference', () => {
+		const picture = 'data:image/png;base64,iVBORw0KGgo=';
+		const result = new DrawioDocumentService().sanitize(
+			[
+				'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">',
+				`<defs><image id="mx-data-a" width="20" height="20" xlink:href="${picture}"/>`,
+				'<symbol id="mx-image-a" viewBox="0 0 20 20"><use href="#mx-data-a" xlink:href="#mx-data-a"/></symbol></defs>',
+				'<use href="#mx-image-a" xlink:href="#mx-image-a" x="10" y="10" width="20" height="20"/>',
+				'</svg>'
+			].join('')
+		);
+		expect(result.match(/<use /g)).toHaveLength(2);
+	});
+
+	// The editor can also write an SVG picture's own shapes into the symbol, and a picture may
+	// reuse a shape of its own.
+	it('keeps a shared picture whose symbol holds its shapes', () => {
+		const result = new DrawioDocumentService().sanitize(
+			[
+				'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">',
+				'<defs><symbol id="mx-symbol-a" viewBox="0 0 20 20"><path id="mx-symbol-a-dot" d="M0 0h4v4z"/>',
+				'<use href="#mx-symbol-a-dot" y="8"/></symbol></defs>',
+				'<use href="#mx-symbol-a" xlink:href="#mx-symbol-a" x="10" y="10" width="20" height="20"/>',
+				'</svg>'
+			].join('')
+		);
+		expect(result.match(/<use /g)).toHaveLength(2);
+	});
+
+	// A reference may name only an element of the same document, and a chain of references may be
+	// no longer than draw.io writes. Nested references multiply, so a small preview could
+	// otherwise draw without end.
+	it('removes a reference that leaves the document, names nothing, loops or nests too deep', () => {
+		const result = new DrawioDocumentService().sanitize(
+			[
+				'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">',
+				'<defs><g id="shape"><rect width="4" height="4"/></g>',
+				'<symbol id="loop"><use href="#loop"/></symbol>',
+				'<symbol id="outer"><use href="#middle"/></symbol>',
+				'<symbol id="middle"><use href="#inner"/></symbol>',
+				'<symbol id="inner"><use href="#shape"/></symbol></defs>',
+				'<use href="https://tracker.example/sprite.svg#a" x="1"/>',
+				'<use href="#missing" x="2"/>',
+				'<use href="#loop" x="3"/>',
+				'<use href="#outer" x="4"/>',
+				'<use href="#shape" xlink:href="#inner" x="5"/>',
+				'<use href="#middle" x="6"/>',
+				'<use href="#inner" x="7"/>',
+				'</svg>'
+			].join('')
+		);
+		expect(result.match(/<use [^>]*x="\d"/g)).toEqual(['<use href="#inner" x="7"']);
+	});
+
 	it('extracts searchable labels from draw.io cells', () => {
 		expect(new DrawioDocumentService().read(VALID_DRAWIO_XML)).toEqual(['API & worker']);
 	});

@@ -308,6 +308,52 @@ const safeSvgAttribute = (element: Element, name: string, value: string): boolea
 	);
 };
 
+/**
+ * The longest chain of references draw.io writes. A place on the page draws a `symbol`, and the
+ * `symbol` draws the picture it shares with another (`getImageDef` and the image embedding of
+ * draw.io 32.7.7, vendored in `assets/drawio`).
+ */
+const LONGEST_REFERENCE_CHAIN = 2;
+
+/**
+ * The element a `use` draws. `safeSvgAttribute` has already removed every address that leaves the
+ * document, so what remains names an element by its id. draw.io writes the address twice, as
+ * `href` and as `xlink:href`; two that disagree name no one element.
+ */
+const referenced = (use: Element, named: ReadonlyMap<string, Element>): Element | undefined => {
+	const addresses = new Set(
+		['href', 'xlink:href'].flatMap((name) => use.getAttribute(name)?.trim() ?? [])
+	);
+	const [address] = addresses;
+	return addresses.size === 1 && address ? named.get(address.slice(1)) : undefined;
+};
+
+/**
+ * Whether the references a `use` starts end within `steps`. One that names nothing, loops, or
+ * nests deeper does not: nested references multiply, and a small preview could draw without end.
+ */
+const endsWithin = (use: Element, steps: number, named: ReadonlyMap<string, Element>): boolean => {
+	if (steps === 0) return false;
+	const target = referenced(use, named);
+	if (!target) return false;
+	const inner = target.nodeName.toLowerCase() === 'use' ? [target] : [];
+	return [...inner, ...Array.from(target.querySelectorAll('use'))].every((next) =>
+		endsWithin(next, steps - 1, named)
+	);
+};
+
+/** Every `use` a preview may not keep. A browser draws the first element that carries an id. */
+const unboundedReferences = (document: Document): Element[] => {
+	const named = new Map<string, Element>();
+	for (const element of Array.from(document.querySelectorAll('[id]'))) {
+		const id = element.getAttribute('id') ?? '';
+		if (!named.has(id)) named.set(id, element);
+	}
+	return Array.from(document.querySelectorAll('use')).filter(
+		(use) => !endsWithin(use, LONGEST_REFERENCE_CHAIN, named)
+	);
+};
+
 const purifierWindow = (window: JSDOM['window']): WindowLike => ({
 	DocumentFragment: window.DocumentFragment,
 	HTMLTemplateElement: window.HTMLTemplateElement,
@@ -330,6 +376,10 @@ const sanitizeDrawioSvg = (source: string): string => {
 		const purifier = createDOMPurify(purifierWindow(window));
 		const sanitized = purifier.sanitize(normalized, {
 			USE_PROFILES: { svg: true, svgFilters: true },
+			// draw.io draws a picture a diagram shows more than once with a `use` at each place.
+			// DOMPurify drops `use` because it can name another file; `safeSvgAttribute` and
+			// `unboundedReferences` below keep only one that stays inside this document.
+			ADD_TAGS: ['use'],
 			FORBID_TAGS: ['script', 'foreignObject', 'iframe', 'object', 'embed', 'style'],
 			FORBID_ATTR: ['onload', 'onclick', 'onerror', 'onbegin', 'onend']
 		});
@@ -343,6 +393,7 @@ const sanitizeDrawioSvg = (source: string): string => {
 					if (!safeSvgAttribute(element, attribute.name.toLowerCase(), attribute.value))
 						element.removeAttribute(attribute.name);
 			}
+			for (const use of unboundedReferences(document)) use.remove();
 			return document.documentElement.outerHTML;
 		} finally {
 			svgDom.window.close();
