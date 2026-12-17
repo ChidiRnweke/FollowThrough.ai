@@ -202,6 +202,139 @@ describe('Draw.io preview and retrieval invariants', () => {
 		}).toEqual({ png: true, svg: true, outside: false, html: false, script: false, link: 1 });
 	});
 
+	// draw.io writes a picture a diagram shows more than once as one `symbol`, and draws it with a
+	// `use` at each place. Without the `use` the picture is stored and never drawn.
+	it('keeps each place a preview draws a shared picture', () => {
+		const picture = 'data:image/svg+xml;base64,PHN2Zy8+';
+		const result = new DrawioDocumentService().sanitize(
+			[
+				'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">',
+				`<defs><symbol id="mx-image-a" viewBox="0 0 20 20"><image width="20" height="20" xlink:href="${picture}"/></symbol></defs>`,
+				'<use href="#mx-image-a" xlink:href="#mx-image-a" x="10" y="10" width="20" height="20"/>',
+				'<use href="#mx-image-a" xlink:href="#mx-image-a" x="60" y="10" width="20" height="20"/>',
+				'</svg>'
+			].join('')
+		);
+		expect(result.match(/<use [^>]*href="#mx-image-a"[^>]*x="\d+"/g)).toHaveLength(2);
+	});
+
+	// The editor's export shares one picture between two symbols that scale it differently: each
+	// symbol holds a `use` of the picture itself.
+	it('keeps a shared picture that its symbol draws by reference', () => {
+		const picture = 'data:image/png;base64,iVBORw0KGgo=';
+		const result = new DrawioDocumentService().sanitize(
+			[
+				'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">',
+				`<defs><image id="mx-data-a" width="20" height="20" xlink:href="${picture}"/>`,
+				'<symbol id="mx-image-a" viewBox="0 0 20 20"><use href="#mx-data-a" xlink:href="#mx-data-a"/></symbol></defs>',
+				'<use href="#mx-image-a" xlink:href="#mx-image-a" x="10" y="10" width="20" height="20"/>',
+				'</svg>'
+			].join('')
+		);
+		expect(result.match(/<use /g)).toHaveLength(2);
+	});
+
+	// The editor can also write an SVG picture's own shapes into the symbol, and a picture may
+	// reuse a shape of its own.
+	it('keeps a shared picture whose symbol holds its shapes', () => {
+		const result = new DrawioDocumentService().sanitize(
+			[
+				'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">',
+				'<defs><symbol id="mx-symbol-a" viewBox="0 0 20 20"><path id="mx-symbol-a-dot" d="M0 0h4v4z"/>',
+				'<use href="#mx-symbol-a-dot" y="8"/></symbol></defs>',
+				'<use href="#mx-symbol-a" xlink:href="#mx-symbol-a" x="10" y="10" width="20" height="20"/>',
+				'</svg>'
+			].join('')
+		);
+		expect(result.match(/<use /g)).toHaveLength(2);
+	});
+
+	const references = (page: string, shared: string): string[] =>
+		Array.from(
+			new DrawioDocumentService()
+				.sanitize(
+					`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs>${shared}</defs>${page}</svg>`
+				)
+				.matchAll(/<use [^>]*\bx="(\d+)"/g),
+			(match) => match[1] ?? ''
+		);
+
+	// A chain of references may be no longer than draw.io writes. A browser draws every nested
+	// reference again at each place, and Chromium took 6.7 s to draw ten references nested six deep.
+	it('removes a reference that names nothing, loops or nests deeper than draw.io writes', () => {
+		expect(
+			references(
+				[
+					'<use href="#missing" x="1"/>',
+					'<use href="#loop" x="2"/>',
+					'<use href="#outer" x="3"/>',
+					'<use href="#middle" x="4"/>',
+					'<use href="#inner" x="5"/>',
+					'<use href="#shape" x="6"/>'
+				].join(''),
+				[
+					'<g id="shape"><rect width="4" height="4"/></g>',
+					'<symbol id="loop"><use href="#loop"/></symbol>',
+					'<symbol id="outer"><use href="#middle"/></symbol>',
+					'<symbol id="middle"><use href="#inner"/></symbol>',
+					'<symbol id="inner"><use href="#shape"/></symbol>'
+				].join('')
+			)
+		).toEqual(['5', '6']);
+	});
+
+	// A browser decodes an address before it looks the element up, so `#%62` draws the element
+	// `b`. Read as written, it would name a harmless decoy and hide a chain of any length.
+	it('removes a reference whose address is not a plain id or leaves the document', () => {
+		expect(
+			references(
+				[
+					'<use href="https://tracker.example/sprite.svg#a" x="1"/>',
+					'<use href="#%62" x="2"/>',
+					'<use href="# b" x="3"/>',
+					'<use href="#b\\" x="4"/>',
+					'<use href="#b" xlink:href="#a" x="5"/>',
+					'<use href="#b" xlink:href="#b" x="6"/>'
+				].join(''),
+				'<rect id="a" width="4" height="4"/><rect id="b" width="4" height="4"/><rect id="%62" width="4" height="4"/>'
+			)
+		).toEqual(['6']);
+	});
+
+	// The check reads which element an id names, so nothing it removes may carry an id away. A
+	// `use` that names nothing could hold a harmless first `b`; once removed, `#b` would draw the
+	// second `b`, which was never checked.
+	it('removes a long chain whose first target hides inside a reference', () => {
+		expect(
+			references(
+				'<use href="#b" x="1"/>',
+				[
+					'<use href="#nothing"><rect id="b" width="4" height="4"/></use>',
+					'<g id="b"><use href="#c"/></g>',
+					'<g id="c"><use href="#d"/></g>',
+					'<rect id="d" width="4" height="4"/>'
+				].join('')
+			)
+		).toEqual([]);
+	});
+
+	// Checking a reference must not cost more as other references are added. A 36 KB preview of
+	// this shape took 12 s to check when every reference walked its own target again, and the
+	// check runs on the request that publishes a diagram.
+	it('checks a preview with many nested references in the time a request has', () => {
+		const many = Array.from({ length: 600 }, (_, index) => index);
+		expect(
+			references(
+				many.map((index) => `<use href="#all" x="${index}"/>`).join(''),
+				`<symbol id="all">${many.map(() => '<use href="#dots"/>').join('')}</symbol><g id="dots">${many
+					.map(() => '<rect width="1" height="1"/>')
+					.join('')}</g>`
+			)
+		).toHaveLength(600);
+		// The limit is stated because it is the assertion: the check that walked every target again
+		// needed 12 s here, and this one needs about 0.1 s.
+	}, 5_000);
+
 	it('extracts searchable labels from draw.io cells', () => {
 		expect(new DrawioDocumentService().read(VALID_DRAWIO_XML)).toEqual(['API & worker']);
 	});

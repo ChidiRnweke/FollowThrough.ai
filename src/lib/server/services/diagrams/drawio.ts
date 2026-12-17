@@ -308,6 +308,87 @@ const safeSvgAttribute = (element: Element, name: string, value: string): boolea
 	);
 };
 
+/**
+ * How many references may follow one another: a `use` that draws an element that holds a `use`.
+ *
+ * Two is what draw.io 32.7.7 (vendored in `assets/drawio`) writes for a picture. `getImageDef`
+ * writes one: a place on the page draws the `symbol` that holds the picture. The editor's image
+ * embedding writes two: the `symbol` draws a picture it shares with another `symbol`.
+ * `createSvgImageSymbol` copies an SVG icon's own markup into the `symbol`, so there the icon
+ * decides; an icon that nests its own references deeper is not drawn, as before `use` was kept.
+ *
+ * A browser draws a nested reference again at every place, so the work multiplies with each
+ * level: Chromium took 0.6 s to draw ten references nested five deep, and 6.7 s nested six deep.
+ * This limits what `use` adds. It is not a limit on what a preview costs to draw: the picture
+ * inside an embedded SVG `image` is not read here.
+ */
+const LONGEST_REFERENCE_CHAIN = 2;
+
+/**
+ * The address of an element of the same document, as draw.io writes its own ids. A browser
+ * decodes an address before it looks the element up, so `#%62` draws the element `b`; only an
+ * address that reads the same before and after decoding is followed.
+ */
+const PLAIN_REFERENCE = /^#[\w.:-]+$/;
+
+/**
+ * The element a `use` draws. draw.io writes the address twice, as `href` and as `xlink:href`;
+ * two that disagree name no one element.
+ */
+const referenced = (use: Element, named: ReadonlyMap<string, Element>): Element | undefined => {
+	const addresses = new Set(
+		['href', 'xlink:href'].flatMap((name) => use.getAttribute(name)?.trim() ?? [])
+	);
+	const [address] = addresses;
+	return addresses.size === 1 && address && PLAIN_REFERENCE.test(address)
+		? named.get(address.slice(1))
+		: undefined;
+};
+
+/** Each given element and everything that holds it. An element already seen ends the climb. */
+const withAncestors = (elements: readonly Element[]): ReadonlySet<Element> => {
+	const seen = new Set<Element>();
+	for (const element of elements)
+		for (let at: Element | null = element; at && !seen.has(at); at = at.parentElement) seen.add(at);
+	return seen;
+};
+
+/**
+ * Every `use` a preview may not keep: one that names nothing, loops, or starts a chain longer
+ * than `LONGEST_REFERENCE_CHAIN`.
+ *
+ * Each round finds the references that end one step later than the round before: those whose
+ * target holds no reference that is still unsettled. A reference in a loop never settles. Every
+ * round reads the document once, so the check costs the same however the references nest.
+ *
+ * Removing these is the only change after the ids are read, and a removed `use` holds nothing
+ * and is named by no kept `use`: a `use` that names an unsettled one stays unsettled itself.
+ */
+const unboundedReferences = (document: Document): Element[] => {
+	const uses = Array.from(document.querySelectorAll('use'));
+	// A `use` draws only what it names, and draw.io writes none that holds anything. Emptied, a
+	// `use` that is removed takes no id with it, so each id still names the element read here.
+	for (const use of uses) use.replaceChildren();
+	// A browser draws the first element that carries an id.
+	const named = new Map<string, Element>();
+	for (const element of Array.from(document.querySelectorAll('[id]'))) {
+		const id = element.getAttribute('id') ?? '';
+		if (!named.has(id)) named.set(id, element);
+	}
+	const targets = new Map(
+		uses.filter((use) => use.isConnected).map((use) => [use, referenced(use, named)] as const)
+	);
+	let unsettled = Array.from(targets.keys());
+	for (let step = 0; step < LONGEST_REFERENCE_CHAIN; step += 1) {
+		const holdsUnsettled = withAncestors(unsettled);
+		unsettled = unsettled.filter((use) => {
+			const target = targets.get(use);
+			return !target || holdsUnsettled.has(target);
+		});
+	}
+	return unsettled;
+};
+
 const purifierWindow = (window: JSDOM['window']): WindowLike => ({
 	DocumentFragment: window.DocumentFragment,
 	HTMLTemplateElement: window.HTMLTemplateElement,
@@ -330,6 +411,10 @@ const sanitizeDrawioSvg = (source: string): string => {
 		const purifier = createDOMPurify(purifierWindow(window));
 		const sanitized = purifier.sanitize(normalized, {
 			USE_PROFILES: { svg: true, svgFilters: true },
+			// draw.io draws a picture a diagram shows more than once with a `use` at each place.
+			// DOMPurify drops `use` because it can name another file; `safeSvgAttribute` and
+			// `unboundedReferences` below keep only one that stays inside this document.
+			ADD_TAGS: ['use'],
 			FORBID_TAGS: ['script', 'foreignObject', 'iframe', 'object', 'embed', 'style'],
 			FORBID_ATTR: ['onload', 'onclick', 'onerror', 'onbegin', 'onend']
 		});
@@ -343,6 +428,7 @@ const sanitizeDrawioSvg = (source: string): string => {
 					if (!safeSvgAttribute(element, attribute.name.toLowerCase(), attribute.value))
 						element.removeAttribute(attribute.name);
 			}
+			for (const use of unboundedReferences(document)) use.remove();
 			return document.documentElement.outerHTML;
 		} finally {
 			svgDom.window.close();
