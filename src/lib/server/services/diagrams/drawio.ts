@@ -360,8 +360,15 @@ const withAncestors = (elements: readonly Element[]): ReadonlySet<Element> => {
  * Each round finds the references that end one step later than the round before: those whose
  * target holds no reference that is still unsettled. A reference in a loop never settles. Every
  * round reads the document once, so the check costs the same however the references nest.
+ *
+ * Removing these is the only change after the ids are read, and a removed `use` holds nothing
+ * and is named by no kept `use`: a `use` that names an unsettled one stays unsettled itself.
  */
 const unboundedReferences = (document: Document): Element[] => {
+	const uses = Array.from(document.querySelectorAll('use'));
+	// A `use` draws only what it names, and draw.io writes none that holds anything. Emptied, a
+	// `use` that is removed takes no id with it, so each id still names the element read here.
+	for (const use of uses) use.replaceChildren();
 	// A browser draws the first element that carries an id.
 	const named = new Map<string, Element>();
 	for (const element of Array.from(document.querySelectorAll('[id]'))) {
@@ -369,7 +376,7 @@ const unboundedReferences = (document: Document): Element[] => {
 		if (!named.has(id)) named.set(id, element);
 	}
 	const targets = new Map(
-		Array.from(document.querySelectorAll('use'), (use) => [use, referenced(use, named)] as const)
+		uses.filter((use) => use.isConnected).map((use) => [use, referenced(use, named)] as const)
 	);
 	let unsettled = Array.from(targets.keys());
 	for (let step = 0; step < LONGEST_REFERENCE_CHAIN; step += 1) {

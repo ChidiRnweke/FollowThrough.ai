@@ -301,6 +301,23 @@ describe('Draw.io preview and retrieval invariants', () => {
 		).toEqual(['6']);
 	});
 
+	// The check reads which element an id names, so nothing it removes may carry an id away. A
+	// `use` that names nothing could hold a harmless first `b`; once removed, `#b` would draw the
+	// second `b`, which was never checked.
+	it('removes a long chain whose first target hides inside a reference', () => {
+		expect(
+			references(
+				'<use href="#b" x="1"/>',
+				[
+					'<use href="#nothing"><rect id="b" width="4" height="4"/></use>',
+					'<g id="b"><use href="#c"/></g>',
+					'<g id="c"><use href="#d"/></g>',
+					'<rect id="d" width="4" height="4"/>'
+				].join('')
+			)
+		).toEqual([]);
+	});
+
 	// Checking a reference must not cost more as other references are added. A 36 KB preview of
 	// this shape took 12 s to check when every reference walked its own target again, and the
 	// check runs on the request that publishes a diagram.
@@ -314,7 +331,9 @@ describe('Draw.io preview and retrieval invariants', () => {
 					.join('')}</g>`
 			)
 		).toHaveLength(600);
-	});
+		// The limit is stated because it is the assertion: the check that walked every target again
+		// needed 12 s here, and this one needs about 0.1 s.
+	}, 5_000);
 
 	it('extracts searchable labels from draw.io cells', () => {
 		expect(new DrawioDocumentService().read(VALID_DRAWIO_XML)).toEqual(['API & worker']);
