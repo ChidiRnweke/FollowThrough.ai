@@ -249,29 +249,71 @@ describe('Draw.io preview and retrieval invariants', () => {
 		expect(result.match(/<use /g)).toHaveLength(2);
 	});
 
-	// A reference may name only an element of the same document, and a chain of references may be
-	// no longer than draw.io writes. Nested references multiply, so a small preview could
-	// otherwise draw without end.
-	it('removes a reference that leaves the document, names nothing, loops or nests too deep', () => {
-		const result = new DrawioDocumentService().sanitize(
-			[
-				'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">',
-				'<defs><g id="shape"><rect width="4" height="4"/></g>',
-				'<symbol id="loop"><use href="#loop"/></symbol>',
-				'<symbol id="outer"><use href="#middle"/></symbol>',
-				'<symbol id="middle"><use href="#inner"/></symbol>',
-				'<symbol id="inner"><use href="#shape"/></symbol></defs>',
-				'<use href="https://tracker.example/sprite.svg#a" x="1"/>',
-				'<use href="#missing" x="2"/>',
-				'<use href="#loop" x="3"/>',
-				'<use href="#outer" x="4"/>',
-				'<use href="#shape" xlink:href="#inner" x="5"/>',
-				'<use href="#middle" x="6"/>',
-				'<use href="#inner" x="7"/>',
-				'</svg>'
-			].join('')
+	const references = (page: string, shared: string): string[] =>
+		Array.from(
+			new DrawioDocumentService()
+				.sanitize(
+					`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs>${shared}</defs>${page}</svg>`
+				)
+				.matchAll(/<use [^>]*\bx="(\d+)"/g),
+			(match) => match[1] ?? ''
 		);
-		expect(result.match(/<use [^>]*x="\d"/g)).toEqual(['<use href="#inner" x="7"']);
+
+	// A chain of references may be no longer than draw.io writes. A browser draws every nested
+	// reference again at each place, and Chromium took 6.7 s to draw ten references nested six deep.
+	it('removes a reference that names nothing, loops or nests deeper than draw.io writes', () => {
+		expect(
+			references(
+				[
+					'<use href="#missing" x="1"/>',
+					'<use href="#loop" x="2"/>',
+					'<use href="#outer" x="3"/>',
+					'<use href="#middle" x="4"/>',
+					'<use href="#inner" x="5"/>',
+					'<use href="#shape" x="6"/>'
+				].join(''),
+				[
+					'<g id="shape"><rect width="4" height="4"/></g>',
+					'<symbol id="loop"><use href="#loop"/></symbol>',
+					'<symbol id="outer"><use href="#middle"/></symbol>',
+					'<symbol id="middle"><use href="#inner"/></symbol>',
+					'<symbol id="inner"><use href="#shape"/></symbol>'
+				].join('')
+			)
+		).toEqual(['5', '6']);
+	});
+
+	// A browser decodes an address before it looks the element up, so `#%62` draws the element
+	// `b`. Read as written, it would name a harmless decoy and hide a chain of any length.
+	it('removes a reference whose address is not a plain id or leaves the document', () => {
+		expect(
+			references(
+				[
+					'<use href="https://tracker.example/sprite.svg#a" x="1"/>',
+					'<use href="#%62" x="2"/>',
+					'<use href="# b" x="3"/>',
+					'<use href="#b\\" x="4"/>',
+					'<use href="#b" xlink:href="#a" x="5"/>',
+					'<use href="#b" xlink:href="#b" x="6"/>'
+				].join(''),
+				'<rect id="a" width="4" height="4"/><rect id="b" width="4" height="4"/><rect id="%62" width="4" height="4"/>'
+			)
+		).toEqual(['6']);
+	});
+
+	// Checking a reference must not cost more as other references are added. A 36 KB preview of
+	// this shape took 12 s to check when every reference walked its own target again, and the
+	// check runs on the request that publishes a diagram.
+	it('checks a preview with many nested references in the time a request has', () => {
+		const many = Array.from({ length: 600 }, (_, index) => index);
+		expect(
+			references(
+				many.map((index) => `<use href="#all" x="${index}"/>`).join(''),
+				`<symbol id="all">${many.map(() => '<use href="#dots"/>').join('')}</symbol><g id="dots">${many
+					.map(() => '<rect width="1" height="1"/>')
+					.join('')}</g>`
+			)
+		).toHaveLength(600);
 	});
 
 	it('extracts searchable labels from draw.io cells', () => {

@@ -309,49 +309,77 @@ const safeSvgAttribute = (element: Element, name: string, value: string): boolea
 };
 
 /**
- * The longest chain of references draw.io writes. A place on the page draws a `symbol`, and the
- * `symbol` draws the picture it shares with another (`getImageDef` and the image embedding of
- * draw.io 32.7.7, vendored in `assets/drawio`).
+ * How many references may follow one another: a `use` that draws an element that holds a `use`.
+ *
+ * Two is what draw.io 32.7.7 (vendored in `assets/drawio`) writes for a picture. `getImageDef`
+ * writes one: a place on the page draws the `symbol` that holds the picture. The editor's image
+ * embedding writes two: the `symbol` draws a picture it shares with another `symbol`.
+ * `createSvgImageSymbol` copies an SVG icon's own markup into the `symbol`, so there the icon
+ * decides; an icon that nests its own references deeper is not drawn, as before `use` was kept.
+ *
+ * A browser draws a nested reference again at every place, so the work multiplies with each
+ * level: Chromium took 0.6 s to draw ten references nested five deep, and 6.7 s nested six deep.
+ * This limits what `use` adds. It is not a limit on what a preview costs to draw: the picture
+ * inside an embedded SVG `image` is not read here.
  */
 const LONGEST_REFERENCE_CHAIN = 2;
 
 /**
- * The element a `use` draws. `safeSvgAttribute` has already removed every address that leaves the
- * document, so what remains names an element by its id. draw.io writes the address twice, as
- * `href` and as `xlink:href`; two that disagree name no one element.
+ * The address of an element of the same document, as draw.io writes its own ids. A browser
+ * decodes an address before it looks the element up, so `#%62` draws the element `b`; only an
+ * address that reads the same before and after decoding is followed.
+ */
+const PLAIN_REFERENCE = /^#[\w.:-]+$/;
+
+/**
+ * The element a `use` draws. draw.io writes the address twice, as `href` and as `xlink:href`;
+ * two that disagree name no one element.
  */
 const referenced = (use: Element, named: ReadonlyMap<string, Element>): Element | undefined => {
 	const addresses = new Set(
 		['href', 'xlink:href'].flatMap((name) => use.getAttribute(name)?.trim() ?? [])
 	);
 	const [address] = addresses;
-	return addresses.size === 1 && address ? named.get(address.slice(1)) : undefined;
+	return addresses.size === 1 && address && PLAIN_REFERENCE.test(address)
+		? named.get(address.slice(1))
+		: undefined;
+};
+
+/** Each given element and everything that holds it. An element already seen ends the climb. */
+const withAncestors = (elements: readonly Element[]): ReadonlySet<Element> => {
+	const seen = new Set<Element>();
+	for (const element of elements)
+		for (let at: Element | null = element; at && !seen.has(at); at = at.parentElement) seen.add(at);
+	return seen;
 };
 
 /**
- * Whether the references a `use` starts end within `steps`. One that names nothing, loops, or
- * nests deeper does not: nested references multiply, and a small preview could draw without end.
+ * Every `use` a preview may not keep: one that names nothing, loops, or starts a chain longer
+ * than `LONGEST_REFERENCE_CHAIN`.
+ *
+ * Each round finds the references that end one step later than the round before: those whose
+ * target holds no reference that is still unsettled. A reference in a loop never settles. Every
+ * round reads the document once, so the check costs the same however the references nest.
  */
-const endsWithin = (use: Element, steps: number, named: ReadonlyMap<string, Element>): boolean => {
-	if (steps === 0) return false;
-	const target = referenced(use, named);
-	if (!target) return false;
-	const inner = target.nodeName.toLowerCase() === 'use' ? [target] : [];
-	return [...inner, ...Array.from(target.querySelectorAll('use'))].every((next) =>
-		endsWithin(next, steps - 1, named)
-	);
-};
-
-/** Every `use` a preview may not keep. A browser draws the first element that carries an id. */
 const unboundedReferences = (document: Document): Element[] => {
+	// A browser draws the first element that carries an id.
 	const named = new Map<string, Element>();
 	for (const element of Array.from(document.querySelectorAll('[id]'))) {
 		const id = element.getAttribute('id') ?? '';
 		if (!named.has(id)) named.set(id, element);
 	}
-	return Array.from(document.querySelectorAll('use')).filter(
-		(use) => !endsWithin(use, LONGEST_REFERENCE_CHAIN, named)
+	const targets = new Map(
+		Array.from(document.querySelectorAll('use'), (use) => [use, referenced(use, named)] as const)
 	);
+	let unsettled = Array.from(targets.keys());
+	for (let step = 0; step < LONGEST_REFERENCE_CHAIN; step += 1) {
+		const holdsUnsettled = withAncestors(unsettled);
+		unsettled = unsettled.filter((use) => {
+			const target = targets.get(use);
+			return !target || holdsUnsettled.has(target);
+		});
+	}
+	return unsettled;
 };
 
 const purifierWindow = (window: JSDOM['window']): WindowLike => ({

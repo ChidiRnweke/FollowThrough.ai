@@ -109,13 +109,22 @@ const iconCell = (id: string, x: number, image: string): string =>
 
 /**
  * How many pictures a preview draws on its page. draw.io draws a picture either as an `image`
- * in place, or as a `use` of a `symbol` that holds it; a `symbol` alone draws nothing.
+ * in place, or as a `use` of the `symbol` that holds it. A `symbol` alone draws nothing, and
+ * neither does a `use` of a `symbol` that lost its picture.
  */
 const picturesDrawn = (svg: string): number => {
-	const page = svg.replace(/<defs>.*?<\/defs>/s, '');
+	const embedded = /<image [^>]*href="data:image\//g;
+	const shared = /<defs>.*?<\/defs>/s.exec(svg)?.[0] ?? '';
+	const page = svg.replace(shared, '');
+	const symbols = new Set(
+		Array.from(shared.matchAll(/<symbol id="([^"]+)"[^>]*>(.*?)<\/symbol>/gs))
+			.filter(([, , held]) => (held ?? '').match(embedded))
+			.map(([, id]) => id)
+	);
 	return (
-		(page.match(/<image [^>]*href="data:image\//g) ?? []).length +
-		(page.match(/<use /g) ?? []).length
+		(page.match(embedded) ?? []).length +
+		Array.from(page.matchAll(/<use [^>]*\bhref="#([^"]+)"/g)).filter(([, id]) => symbols.has(id))
+			.length
 	);
 };
 
